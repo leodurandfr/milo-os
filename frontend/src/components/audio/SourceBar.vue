@@ -13,17 +13,22 @@
      source. -->
 <template>
   <div class="source-bar" :class="`source-bar--${size}`">
-    <span v-if="device" class="source-bar-pill">
-      <PlayingBars v-if="device.playing" :size="barsSize" class="source-bar-icon" />
-      <SvgIcon v-else :name="device.icon" :size="deviceSize" class="source-bar-icon" />
-      <span class="source-bar-label" :class="labelClass">{{ label }}</span>
-    </span>
-    <template v-else>
-      <LazyImage v-if="image !== null" :src="image" :fallback-name="label" alt=""
-        class="source-bar-icon source-bar-image" />
-      <AppIcon v-else :name="source" :size="24" class="source-bar-icon" />
-      <span class="source-bar-label" :class="labelClass">{{ label }}</span>
-    </template>
+    <!-- The source and a device's pill swap on a crossfade, the leaving one
+         short so the two overlap as little as possible: the source views' own
+         timing. Both are as tall as the AppIcon, so nothing below moves. -->
+    <Transition name="source-bar-swap" mode="out-in">
+      <span v-if="device" key="device" class="source-bar-content source-bar-pill">
+        <PlayingBars v-if="device.playing" :size="barsSize" class="source-bar-icon" />
+        <SvgIcon v-else :name="device.icon" :size="deviceSize" class="source-bar-icon" />
+        <span class="source-bar-label" :class="labelClass">{{ label }}</span>
+      </span>
+      <span v-else key="source" class="source-bar-content">
+        <LazyImage v-if="image !== null" :src="image" :fallback-name="label" alt=""
+          class="source-bar-icon source-bar-image" />
+        <AppIcon v-else :name="source" :size="24" class="source-bar-icon" />
+        <span class="source-bar-label" :class="labelClass">{{ label }}</span>
+      </span>
+    </Transition>
   </div>
 </template>
 
@@ -91,8 +96,27 @@ const labelClass = computed(() => (props.size === 'small' ? 'text-body-small' : 
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
+}
+
+.source-bar-content {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-02);
   min-width: 0;
+}
+
+.source-bar-swap-enter-active {
+  transition: opacity var(--transition-source-enter);
+}
+
+.source-bar-swap-leave-active {
+  transition: opacity var(--transition-source-leave);
+}
+
+.source-bar-swap-enter-from,
+.source-bar-swap-leave-to {
+  opacity: 0;
 }
 
 .source-bar-icon {
@@ -109,11 +133,10 @@ const labelClass = computed(() => (props.size === 'small' ? 'text-body-small' : 
 }
 
 .source-bar-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-02);
-  min-width: 0;
-  padding: 4px 14px 4px 10px;
+  /* The AppIcon's height, the plain bar's: the pill comes and goes without
+     moving the lines below it. */
+  height: 24px;
+  padding: 0 14px 0 10px;
   border-radius: var(--radius-full);
   /* The full ink, faint: white over the playing bar's dark card, gray on the
      full player's plate, with no rule for either. Its content takes the subtle
@@ -126,7 +149,7 @@ const labelClass = computed(() => (props.size === 'small' ? 'text-body-small' : 
 }
 
 .source-bar--small .source-bar-pill {
-  padding: 3px 10px 3px 8px;
+  padding: 0 10px 0 8px;
 }
 
 .source-bar-label {
