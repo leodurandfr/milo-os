@@ -923,11 +923,11 @@ class BluetoothSource(BaseAudioSource):
     async def _adopt_linked_device(self) -> None:
         """Adopt an A2DP link that predates the monitor (BlueALSA's PCM list).
 
-        Uses bluealsa-cli list-pcms instead of bluetoothctl to only detect
+        Uses bluealsactl list-pcms instead of bluetoothctl to only detect
         actual audio devices, filtering out HID devices (e.g. BT remotes).
         """
         proc = await asyncio.create_subprocess_exec(
-            "bluealsa-cli", "list-pcms",
+            "bluealsactl", "list-pcms",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL
         )

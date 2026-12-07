@@ -1,6 +1,6 @@
 [Unit]
 Description=BluezALSA daemon for Milo
-Documentation=man:bluealsa(8)
+Documentation=man:bluealsad(8)
 After=dbus.service bluetooth.service milo-backend.service
 Requires=dbus.service
 Wants=bluetooth.service
@@ -11,7 +11,7 @@ BindsTo=milo-backend.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/bluealsa -S -p a2dp-sink
+ExecStart=/usr/bin/bluealsad -S -p a2dp-sink
 User=milo
 Group=audio
 # The per-device storage bluealsa is built to keep (--localstatedir=/var in the

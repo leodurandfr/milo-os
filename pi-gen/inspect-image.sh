@@ -404,17 +404,17 @@ fi
 # never -q: under this script's pipefail, -q quitting at the match kills strings
 # with SIGPIPE, which failed the first check on a right binary and passed the
 # second on a wrong one (measured 2026-11-30); check() discards the output.
-check "bluealsa stores under /var/lib/bluealsa" \
-      "strings -a '${ROOT%/}/usr/bin/bluealsa' | grep -x /var/lib/bluealsa"
-check "bluealsa has no /usr/var path" \
-      "command -v strings && [ -f '${ROOT%/}/usr/bin/bluealsa' ] && ! strings -a '${ROOT%/}/usr/bin/bluealsa' | grep /usr/var"
+check "bluealsad stores under /var/lib/bluealsa" \
+      "strings -a '${ROOT%/}/usr/bin/bluealsad' | grep -x /var/lib/bluealsa"
+check "bluealsad has no /usr/var path" \
+      "command -v strings && [ -f '${ROOT%/}/usr/bin/bluealsad' ] && ! strings -a '${ROOT%/}/usr/bin/bluealsad' | grep /usr/var"
 # fdk-aac's license is GPL-incompatible and bluealsa links libbluetooth (GPL),
 # so a bluealsa built with AAC is not redistributable: the image ships without
 # it, and milo-bluealsa-aac builds it on the unit at BlueALSA's first start. A
 # unit in service holds both, so only an image is refused for them — and an
 # image carrying the build's marker would never build AAC at all.
-image_check "no fdk-aac in the image (bluealsa built without AAC)" \
-      "[ -f '${ROOT%/}/usr/bin/bluealsa' ] && ! compgen -G '${ROOT%/}/usr/lib/*/libfdk-aac.so*'"
+image_check "no fdk-aac in the image (bluealsad built without AAC)" \
+      "[ -f '${ROOT%/}/usr/bin/bluealsad' ] && ! compgen -G '${ROOT%/}/usr/lib/*/libfdk-aac.so*'"
 image_check "no AAC build marker in the image (the unit builds AAC itself)" \
       "! [ -e '${ROOT%/}/var/lib/milo/bluealsa-aac' ]"
 check "the unit's AAC build of BlueALSA is installed" \

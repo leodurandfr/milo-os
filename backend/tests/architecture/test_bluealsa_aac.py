@@ -3,7 +3,7 @@
 The image builds BlueALSA without AAC, because fdk-aac is not Milō's to
 redistribute (b8177b3d). `milo-bluealsa-aac`, run once as root by
 `milo-bluealsa-aac.service`, builds it again on the unit with AAC and replaces
-`/usr/bin/bluealsa`. That second build lives in a file nothing else reads, so it
+`/usr/bin/bluealsad`. That second build lives in a file nothing else reads, so it
 drifts in silence: a flag the pi-gen stage gains (a codec, the storage path
 17cca736 fixed) and the AAC build lacks is lost on every unit the moment the
 AAC binary lands, with no error, because the image's binary is the one that
@@ -131,7 +131,7 @@ def _has_aac(tmp_path: Path, ldd_out: str, strings_out: str) -> int:
         stub = stubs / name
         stub.write_text(f'#!/bin/sh\ncat "{tmp_path}/{name}.out"\n')
         stub.chmod(0o755)
-    probe = f'set -euo pipefail\n{match.group(0)}has_aac /usr/bin/bluealsa\n'
+    probe = f'set -euo pipefail\n{match.group(0)}has_aac /usr/bin/bluealsad\n'
     env = {"PATH": f"{stubs}:/usr/bin:/bin"}
     return subprocess.run(["bash", "-c", probe], env=env, check=False).returncode
 

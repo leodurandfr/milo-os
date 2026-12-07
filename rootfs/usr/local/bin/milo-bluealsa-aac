@@ -7,7 +7,7 @@
 # builds it for itself instead, as it does the Tidal Connect runtime: Debian's
 # libfdk-aac-dev from non-free, then the same bluez-alsa tag and commit as the
 # image (dependencies.env), configured as pi-gen/stage-milo/01-install-audio
-# does plus --enable-aac. Only /usr/bin/bluealsa is replaced: of everything
+# does plus --enable-aac. Only /usr/bin/bluealsad is replaced: of everything
 # `make install` stages it is the one file AAC changes.
 #
 # Run as root by milo-bluealsa-aac.service, which milo-bluealsa.service pulls
@@ -20,7 +20,7 @@ set -euo pipefail
 REPO_PATH="/home/milo/milo"
 DEPENDENCIES="$REPO_PATH/dependencies.env"
 MARKER="/var/lib/milo/bluealsa-aac"
-BLUEALSA="/usr/bin/bluealsa"
+BLUEALSA="/usr/bin/bluealsad"
 REPO_URL="https://github.com/arkq/bluez-alsa.git"
 # How long apt-get waits for another dpkg (unattended-upgrades runs at boot).
 DPKG_LOCK_TIMEOUT_S=600
@@ -38,8 +38,8 @@ die() { echo "FATAL: $*" >&2; exit 1; }
 CONFIGURE_FLAGS=(
     --prefix=/usr --localstatedir=/var --disable-systemd
     --with-alsaplugindir=/usr/lib/aarch64-linux-gnu/alsa-lib
-    --with-bluealsauser=milo --with-bluealsaaplayuser=milo
-    --enable-cli
+    --with-bluealsaduser=milo --with-bluealsaaplayuser=milo
+    --enable-ctl
     --enable-aac
     --enable-aptx --enable-aptx-hd --with-libfreeaptx
 )
@@ -106,6 +106,10 @@ autoreconf --install >"$WORK/autoreconf.log" 2>&1 || die "autoreconf failed: $(t
 mkdir build && cd build
 ../configure "${CONFIGURE_FLAGS[@]}" >"$WORK/configure.log" 2>&1 \
     || die "configure failed: $(tail -n1 "$WORK/configure.log")"
+# configure only warns on an option it does not know (5.0.0 renamed two of them).
+if grep 'unrecognized options' "$WORK/configure.log" >/dev/null; then
+    die "configure does not know an option: $(grep -m1 'unrecognized options' "$WORK/configure.log")"
+fi
 make -j2 >"$WORK/make.log" 2>&1 || die "make failed: $(tail -n1 "$WORK/make.log")"
 make install DESTDIR="$WORK/stage" >"$WORK/install.log" 2>&1 \
     || die "make install failed: $(tail -n1 "$WORK/install.log")"

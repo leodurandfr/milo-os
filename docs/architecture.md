@@ -261,13 +261,13 @@ Spotify app, and guests join the way the app offers.
 - A2DP support (Advanced Audio Distribution Profile) = high quality
 
 **How does it work?**
-- `bluealsa`: daemon that manages Bluetooth connections
+- `bluealsad`: daemon that manages Bluetooth connections
 - `bluealsa-aplay`: reads Bluetooth audio and sends to ALSA, at unity
   (`--volume=none`): the phone's volume slider scales nothing, CamillaDSP is
   the only attenuation stage
 - Milō backend automatically detects connections/disconnections
 - **Two independent feeds.** BlueALSA carries the audio and the connection
-  (`sources/bluetooth/monitor.py` scrapes `bluealsa-cli monitor`); track
+  (`sources/bluetooth/monitor.py` scrapes `bluealsactl monitor`); track
   metadata and the transport ride AVRCP, which `bluetoothd` terminates itself
   and publishes as `org.bluez.MediaPlayer1` (`sources/bluetooth/avrcp.py`).
   BlueALSA never sees a title — asking it for one is a category error
@@ -277,15 +277,15 @@ Spotify app, and guests join the way the app offers.
   and aptX HD. The decoder set is what the *sender* picks from, so an Apple device,
   which offers only AAC and SBC, streams SBC until the unit has AAC
 - **AAC is built by the unit, not shipped**: its only decoder, `fdk-aac`, carries a
-  license incompatible with the GPL (Debian ships it in `non-free`), and `bluealsa`
-  links `libbluetooth`, which is GPL and mandatory — so a `bluealsa` built with AAC
+  license incompatible with the GPL (Debian ships it in `non-free`), and `bluealsad`
+  links `libbluetooth`, which is GPL and mandatory — so a `bluealsad` built with AAC
   cannot be redistributed in the image. `milo-bluealsa.service` pulls in
   `milo-bluealsa-aac.service` (`Wants=`, no `After=`), which runs
   `/usr/local/bin/milo-bluealsa-aac` once as root: `libfdk-aac-dev` from Debian
   non-free, the same bluez-alsa tag and commit as the image (`dependencies.env`),
   the stage's configure line plus `--enable-aac` (held equal by
   `tests/architecture/test_bluealsa_aac.py`), at `Nice=19`, idle I/O and two
-  cores, then `/usr/bin/bluealsa` alone is replaced — the one file AAC changes.
+  cores, then `/usr/bin/bluealsad` alone is replaced — the one file AAC changes.
   Bluetooth plays SBC (and aptX) meanwhile, and AAC serves from BlueALSA's next
   start. The marker `/var/lib/milo/bluealsa-aac` ends it for good; a failed run
   writes none and is tried at the next start. `pi-gen/inspect-image.sh` refuses
@@ -293,7 +293,7 @@ Spotify app, and guests join the way the app offers.
 - LDAC is deliberately absent: decoding needs `ldacBT-dec`, which Debian does
   not package (only the encoder), so enabling it would advertise LDAC in the
   source role Milō never uses
-- Check what a live session actually negotiated with `bluealsa-cli info <pcm-path>`
+- Check what a live session actually negotiated with `bluealsactl info <pcm-path>`
 
 **Metadata and transport (AVRCP):**
 - `Track` gives title/artist/album/duration and `Status` gives play/pause, both

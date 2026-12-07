@@ -1,7 +1,7 @@
 # backend/tests/test_bluetooth_pcm.py
 """Golden-sample guard for the BlueALSA PCM-event contract.
 
-`bluealsa-cli monitor -p` is a stable programmatic interface, but its event
+`bluealsactl monitor -p` is a stable programmatic interface, but its event
 tokens (`PCMAdded`/`PCMRemoved`) and PCM object-path structure are still
 scraped. These tests pin the parser + prefix dispatch against verbatim samples
 so a change is a deliberate, reviewed edit — and cover the BlueZ D-Bus
@@ -17,7 +17,7 @@ from backend.sources.bluetooth.monitor import (
 )
 
 
-# --- Golden verbatim bluealsa-cli monitor lines / PCM paths ----------------
+# --- Golden verbatim bluealsactl monitor lines / PCM paths ----------------
 A2DP_SOURCE_PATH = "/org/bluealsa/hci0/dev_AA_BB_CC_DD_EE_FF/a2dpsnk/source"
 PCM_ADDED_LINE = f"{PCM_ADDED_PREFIX} {A2DP_SOURCE_PATH}"
 PCM_REMOVED_LINE = f"{PCM_REMOVED_PREFIX} {A2DP_SOURCE_PATH}"
@@ -135,7 +135,7 @@ class TestFeedDeath:
 
     @staticmethod
     def _dead_process(returncode=1, stderr=b""):
-        """A bluealsa-cli that closed its output — an empty readline is EOF."""
+        """A bluealsactl that closed its output — an empty readline is EOF."""
         proc = AsyncMock()
         proc.stdout = AsyncMock()
         proc.stdout.readline = AsyncMock(return_value=b"")

@@ -2,7 +2,7 @@
 """
 BlueALSA PCM monitor for connection detection.
 
-Monitors `bluealsa-cli monitor` output to detect device
+Monitors `bluealsactl monitor` output to detect device
 connections and disconnections via PCM add/remove events.
 """
 import asyncio
@@ -22,7 +22,7 @@ ConnectionCallback = Callable[[str, str], Awaitable[None]]
 RunningCallback = Callable[[str, bool], Awaitable[None]]
 ServiceCallback = Callable[[bool], Awaitable[None]]
 
-# bluealsa-cli monitor event tokens (the scraped programmatic contract) and the
+# bluealsactl monitor event tokens (the scraped programmatic contract) and the
 # PCM object-path structure. Pinned here + tested in test_bluetooth_pcm.py so a
 # change is a deliberate edit, not a silent break.
 PCM_ADDED_PREFIX = "PCMAdded"
@@ -46,7 +46,7 @@ class BlueAlsaMonitor:
     """
     Monitors BlueALSA PCM events.
 
-    Uses `bluealsa-cli monitor -p` to watch for PCM add/remove events
+    Uses `bluealsactl monitor -p` to watch for PCM add/remove events
     and translates them into connection/disconnection callbacks.
     """
 
@@ -115,9 +115,9 @@ class BlueAlsaMonitor:
             self._bus = None
             self._logger.warning(f"BlueZ D-Bus unavailable, names will fall back: {e}")
 
-        # Launch bluealsa-cli monitor
+        # Launch bluealsactl monitor
         self._process = await asyncio.create_subprocess_exec(
-            "bluealsa-cli", "monitor", "-p",
+            "bluealsactl", "monitor", "-p",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
         )
@@ -167,7 +167,7 @@ class BlueAlsaMonitor:
         self._logger.info("BlueALSA monitoring stopped")
 
     async def _read_output(self) -> None:
-        """Read and process bluealsa-cli output until it stops talking.
+        """Read and process bluealsactl output until it stops talking.
 
         Every way out of this loop that is not our own stop() leaves the source
         started with its connection detection permanently mute: no PCMAdded, no
@@ -176,7 +176,7 @@ class BlueAlsaMonitor:
         anywhere to say the feed had gone. `_report_lost` is that report.
         """
         if not self._process or not self._process.stdout:
-            await self._report_lost("bluealsa-cli produced no output stream")
+            await self._report_lost("bluealsactl produced no output stream")
             return
 
         try:
@@ -186,7 +186,7 @@ class BlueAlsaMonitor:
             while not self._stopped:
                 line = await self._process.stdout.readline()
                 if not line:
-                    await self._report_lost("bluealsa-cli monitor closed its output")
+                    await self._report_lost("bluealsactl monitor closed its output")
                     return
 
                 line_str = line.decode().strip()
@@ -210,7 +210,7 @@ class BlueAlsaMonitor:
         deliberately changes nothing).
 
         No automatic restart, deliberately: the client dying is not the daemon
-        dying — measured, BlueALSA killed leaves `bluealsa-cli monitor` running
+        dying — measured, BlueALSA killed leaves `bluealsactl monitor` running
         and printing `ServiceStopped` (see `_handle_service`) — so an EOF here
         is the client itself failing, and respawning it blindly could busy-loop.
         The recovery gesture is a source restart, which _do_start performs in
@@ -253,7 +253,7 @@ class BlueAlsaMonitor:
         Process a single monitor output line.
 
         Args:
-            line: Output line from bluealsa-cli monitor
+            line: Output line from bluealsactl monitor
         """
         if line.startswith(PCM_ADDED_PREFIX):
             await self._handle_pcm_added(line)
@@ -346,11 +346,11 @@ class BlueAlsaMonitor:
                     await self._on_disconnect(address, name)
 
     async def read_running(self, path: str) -> bool:
-        """Whether a PCM's stream is running now (`bluealsa-cli info`), for a
+        """Whether a PCM's stream is running now (`bluealsactl info`), for a
         link found outside the event stream. False when it cannot be read."""
         try:
             proc = await asyncio.create_subprocess_exec(
-                "bluealsa-cli", "info", path,
+                "bluealsactl", "info", path,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
             )

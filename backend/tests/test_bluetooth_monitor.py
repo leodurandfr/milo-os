@@ -20,10 +20,10 @@ Two things live only here:
   the feed had gone. The recovery gesture is a source restart, which only
   happens if someone is told.
 * **`stop()` releasing all three things it holds** — the read task, the
-  `bluealsa-cli` child, and the BlueZ bus — in that order. A child left behind
-  keeps a `bluealsa-cli monitor` alive per source switch.
+  `bluealsactl` child, and the BlueZ bus — in that order. A child left behind
+  keeps a `bluealsactl monitor` alive per source switch.
 
-Rule 5: `bluealsa-cli` is a real binary on this appliance and the BlueZ system
+Rule 5: `bluealsactl` is a real binary on this appliance and the BlueZ system
 bus is live. The package-wide `MessageBus` guard from
 `test_bluetooth_source.py` is re-declared here (it is per-module, and covering
 one module of a package is not covering the package — the B7 lesson), and no
@@ -57,7 +57,7 @@ def never_the_real_system_bus(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def never_the_real_bluealsa_cli(monkeypatch):
-    """`bluealsa-cli` exists on this host and talks to the live daemon.
+    """`bluealsactl` exists on this host and talks to the live daemon.
 
     Tests that want a monitor process install their own double; anything else
     fails loudly rather than spawning one.
@@ -120,7 +120,7 @@ class TestStartingTheFeed:
     async def test_the_monitor_child_is_spawned_with_the_documented_argv(
         self, monkeypatch
     ):
-        """`bluealsa-cli monitor -p` is the whole feed. `-p` is what makes it
+        """`bluealsactl monitor -p` is the whole feed. `-p` is what makes it
         print PCM events rather than a one-shot listing; without it the source
         starts, reports success, and never sees a phone."""
         spawned = {}
@@ -135,7 +135,7 @@ class TestStartingTheFeed:
 
         assert await mon.start() is True
 
-        assert spawned["argv"] == ["bluealsa-cli", "monitor", "-p"]
+        assert spawned["argv"] == ["bluealsactl", "monitor", "-p"]
         await mon.stop()
 
     async def test_a_bluez_bus_that_will_not_connect_does_not_fail_the_start(
@@ -164,7 +164,7 @@ class TestStartingTheFeed:
         source with no connection detection is a source that can never go
         ACTIVE."""
         async def boom(*args, **kwargs):
-            raise FileNotFoundError("bluealsa-cli")
+            raise FileNotFoundError("bluealsactl")
 
         monkeypatch.setattr(monitor_module.asyncio, "create_subprocess_exec", boom)
 
@@ -433,7 +433,7 @@ class TestStoppingTheFeed:
         assert mon._read_task is None
 
     async def test_the_monitor_child_is_terminated_and_dropped(self):
-        """A `bluealsa-cli monitor` left running per source switch accumulates
+        """A `bluealsactl monitor` left running per source switch accumulates
         against the same daemon."""
         mon = self._started()
         proc = mon._process
@@ -444,7 +444,7 @@ class TestStoppingTheFeed:
         assert mon._process is None
 
     async def test_a_child_that_ignores_terminate_is_killed(self):
-        """`bluealsa-cli` blocked on a D-Bus call does not act on SIGTERM. The
+        """`bluealsactl` blocked on a D-Bus call does not act on SIGTERM. The
         bound is what stops the source switch waiting on it."""
         mon = self._started()
         proc = mon._process

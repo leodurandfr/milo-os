@@ -60,7 +60,7 @@ These services are **NOT enabled at boot** (their `[Install]` section is never a
 
 #### milo-bluealsa-aac.service
 - **Role**: Builds BlueALSA with the AAC decoder on the unit, once (`/usr/local/bin/milo-bluealsa-aac`), because the image cannot redistribute fdk-aac
-- **Runs as**: root (`apt-get install libfdk-aac-dev`, then replaces `/usr/bin/bluealsa`)
+- **Runs as**: root (`apt-get install libfdk-aac-dev`, then replaces `/usr/bin/bluealsad`)
 - **Type**: oneshot, `Nice=19`, `IOSchedulingClass=idle`, `CPUQuota=200%`, `TimeoutStartSec=45min`
 - **Startup**: no `[Install]` — pulled in by `milo-bluealsa.service` (`Wants=`, no `After=`, so Bluetooth starts on the image's build meanwhile); `ConditionPathExists=!/var/lib/milo/bluealsa-aac` skips it once done, and a failed run is tried at BlueALSA's next start
 - **Notes**: The new binary serves from BlueALSA's next start. A satellite runs no BlueALSA, so it never builds

@@ -65,9 +65,12 @@ autoreconf --install
 mkdir build && cd build
 ../configure --prefix=/usr --localstatedir=/var --disable-systemd \
     --with-alsaplugindir=/usr/lib/aarch64-linux-gnu/alsa-lib \
-    --with-bluealsauser=milo --with-bluealsaaplayuser=milo \
-    --enable-cli \
+    --with-bluealsaduser=milo --with-bluealsaaplayuser=milo \
+    --enable-ctl \
     --enable-aptx --enable-aptx-hd --with-libfreeaptx
+# configure only warns on an option it does not know: 5.0.0 renamed
+# --with-bluealsauser, and the build then gave the D-Bus name to root, silently.
+! grep 'unrecognized options' config.log || { echo "bluez-alsa v${BLUEZ_ALSA_VERSION} does not know an option above" >&2; exit 1; }
 make -j\$(nproc)
 make install
 ldconfig

@@ -79,7 +79,7 @@ async def test_a_start_failing_after_the_adapter_opened_closes_it_again(bt):
 
 
 async def test_leaving_the_source_stops_what_it_started(bt):
-    """The monitor left running would keep a `bluealsa-cli` child per
+    """The monitor left running would keep a `bluealsactl` child per
     selection, and the agent left registered would keep accepting pairings
     for a source that is off."""
     await playing_iphone(bt)

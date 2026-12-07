@@ -1,7 +1,7 @@
 """Bluetooth's wire, scenario by scenario (see harness.py for the rules).
 
 The outside world is BlueZ and BlueALSA. Every stimulus is written as what one
-of them says: BlueALSA prints a PCMAdded/PCMRemoved line on `bluealsa-cli
+of them says: BlueALSA prints a PCMAdded/PCMRemoved line on `bluealsactl
 monitor`, BlueZ emits InterfacesAdded/InterfacesRemoved/PropertiesChanged for
 `org.bluez.MediaPlayer1`, answers a Get on Position by extrapolating from its
 last anchor, and iTunes answers the cover lookup. The adapter below decides

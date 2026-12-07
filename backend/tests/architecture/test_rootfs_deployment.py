@@ -348,7 +348,7 @@ def test_bluealsa_storage_directory_is_declared_by_its_unit():
     logs an error each time a phone leaves.
     """
     configure = _bluealsa_configure_line()
-    assert "--prefix=/usr" in configure and "--with-bluealsauser=milo" in configure, (
+    assert "--prefix=/usr" in configure and "--with-bluealsaduser=milo" in configure, (
         f"the bluez-alsa configure line was not extracted: {configure!r}"
     )
     options = dict(

@@ -482,7 +482,7 @@ def test_no_subprocess_outcome_goes_unread():
     looked at nothing, so a rollback that could not rebuild the frontend logged
     "completed successfully"; `_screen_cmd` wrote `screen_on` whatever the
     backlight did, so the brightness-apply route reported a level the panel
-    never showed; `bluealsa-cli monitor` died on EOF with no log and no exit
+    never showed; `bluealsactl monitor` died on EOF with no log and no exit
     code read, leaving the source "started" and connection detection mute.
 
     Reading the *output* counts as reading the outcome — `systemctl is-active`
@@ -837,7 +837,7 @@ def test_the_spawn_extractor_discriminates():
         "        stdout, _ = await process.communicate()\n"
         "        return stdout.decode().strip() == 'active'\n"
         "    async def start(self):\n"
-        "        self._process = await asyncio.create_subprocess_exec('bluealsa-cli')\n"
+        "        self._process = await asyncio.create_subprocess_exec('bluealsactl')\n"
         "    async def stop(self):\n"
         "        if self._process.returncode is None:\n"
         "            self._process.kill()\n",

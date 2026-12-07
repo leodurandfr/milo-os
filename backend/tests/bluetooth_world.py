@@ -3,7 +3,7 @@ BlueZ 5.82 and bluez-alsa 4.3.1, the owner's iPhone
 and Mac mini, systemd holding the units.
 
 What was measured (2026-09-24, a passive probe on the system bus, a second
-`bluealsa-cli monitor -p` and Milō's WS on one clock):
+`bluealsactl monitor -p` and Milō's WS on one clock):
 
 - A phone connecting: `PCMAdded`, then `PropertyChanged <pcm> Running true`
   once its stream opens (the iPhone opens it at connection, before playing).
@@ -17,7 +17,7 @@ What was measured (2026-09-24, a passive probe on the system bus, a second
   the PCM 7 ms later — and in both cases the daemon systemd brings back has
   the adapter closed (not discoverable, pairable nor connectable) and no
   agent, so every audio connection is refused.
-- BlueALSA killed: `bluealsa-cli monitor` prints `ServiceStopped` and keeps
+- BlueALSA killed: `bluealsactl monitor` prints `ServiceStopped` and keeps
   running (no PCMRemoved); systemd restarts BlueALSA (`ServiceRunning`) but
   not `milo-bluealsa-aplay`, which `BindsTo=` it.
 
@@ -190,7 +190,7 @@ class _Stream:
 
 
 class _MonitorProcess:
-    """`bluealsa-cli monitor -p`: prints the service's state, then PCM and
+    """`bluealsactl monitor -p`: prints the service's state, then PCM and
     property events, until terminated."""
 
     def __init__(self, service_running: bool) -> None:
@@ -231,7 +231,7 @@ class _OneShotProcess:
 
 
 class FakeBluez:
-    """BlueZ + BlueALSA as the system bus and `bluealsa-cli` show them."""
+    """BlueZ + BlueALSA as the system bus and `bluealsactl` show them."""
 
     def __init__(self, clock: VirtualClock) -> None:
         self.clock = clock
@@ -273,7 +273,7 @@ class FakeBluez:
         self.keeps_link: set = set()                 # device paths whose peer does not let go
         self.refused_methods: set = set()            # MediaPlayer1 methods the target answers NotSupported
         self.adapter_refuses: set = set()            # adapter properties BlueZ settles back on
-        self.cli_missing = False                     # `bluealsa-cli` cannot be spawned
+        self.cli_missing = False                     # `bluealsactl` cannot be spawned
         self.disconnect_gate: Optional[asyncio.Event] = None   # a Disconnect that takes its time
         self.adapter_busy = 0                        # adapter writes answered Busy (AutoEnable pending)
         self.adapter_gate: Optional[asyncio.Event] = None      # adapter writes held until set
@@ -491,14 +491,14 @@ class FakeBluez:
 
     # --- processes --------------------------------------------------------
     async def exec(self, *argv: str, **_: Any):
-        if self.cli_missing and argv[0] == "bluealsa-cli":
-            raise FileNotFoundError(2, "No such file or directory", "bluealsa-cli")
-        if argv[:2] == ("bluealsa-cli", "monitor"):
+        if self.cli_missing and argv[0] == "bluealsactl":
+            raise FileNotFoundError(2, "No such file or directory", "bluealsactl")
+        if argv[:2] == ("bluealsactl", "monitor"):
             self.monitor = _MonitorProcess(self.bluealsa_up)
             return self.monitor
-        if argv[:2] == ("bluealsa-cli", "list-pcms"):
+        if argv[:2] == ("bluealsactl", "list-pcms"):
             return _OneShotProcess("".join(f"{p}\n" for p in self.pcms))
-        if argv[:2] == ("bluealsa-cli", "info"):
+        if argv[:2] == ("bluealsactl", "info"):
             path = argv[2]
             if path not in self.pcms:
                 return _OneShotProcess("", returncode=1)
@@ -985,7 +985,7 @@ class Bluetooth(WireReader):
         await settle()
 
     async def monitor_dies(self) -> None:
-        """`bluealsa-cli monitor` itself exits (its output closes)."""
+        """`bluealsactl monitor` itself exits (its output closes)."""
         self.bluez.monitor.terminate()
         self.bluez.monitor.returncode = 1
         await settle()
