@@ -51,6 +51,13 @@ extension MiloAudioState {
     func allows(_ command: String) -> Bool {
         controls.contains(command)
     }
+
+    /// What the Spotify account plays on another device while nothing plays on Milō, if
+    /// Spotify is the chosen source and publishes one. `take_over` brings it to Milō.
+    var spotifyRemote: Details.SpotifyRemote? {
+        guard source == "spotify", case .spotify(let remote?) = details else { return nil }
+        return remote
+    }
 }
 
 /// Fallback volume bounds, used before the first /api/settings/bulk fetch

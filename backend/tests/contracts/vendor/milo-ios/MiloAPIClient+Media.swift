@@ -462,13 +462,25 @@ extension MiloAPIClient {
     /// et iOS pourrait l'adopter comme nouvelle base — ou non, ce n'est pas
     /// mesuré. Un rendu qui ne bouge pas ne pose pas la question. Voir
     /// `SystemVolumeModel`.
+    ///
+    /// **Ni égal à ce qu'iOS vient de poser** (`posed`). Depuis qu'iOS engage
+    /// un appui à partir de notre rendu, écart compris (18/11, 23:48:06 :
+    /// 0,4107 + 1/16 = 0,4732), un pas fait depuis Milō retombe pile sur sa
+    /// demande une fois l'écart rajouté : plus aucun `MPLogVolume` après la
+    /// commande, et la barre de l'écran verrouillé restait figée jusqu'au
+    /// réveil de l'écran. L'écart passe alors de l'autre côté ; il alterne
+    /// d'un appui à l'autre, et ne dérive donc pas.
     static func displayedLevel(optimistic: Double?, reported: Double,
-                               confirmed: Double? = nil) -> Double {
+                               confirmed: Double? = nil, posed: Double? = nil) -> Double {
         guard let level = requestedLevel(optimistic: optimistic, reported: reported,
                                          confirmed: confirmed)
         else { return renderedLevel(reported) }
-        let raised = level + acknowledgedOffset
-        return renderedLevel(raised <= 1 ? raised : level - acknowledgedOffset)
+        let offsets = [level + acknowledgedOffset, level - acknowledgedOffset,
+                       level - 2 * acknowledgedOffset].filter { $0 <= 1 }
+        let fresh = offsets.first { shown in
+            posed.map { abs(renderedLevel(shown) - $0) >= acknowledgedOffset / 2 } ?? true
+        }
+        return renderedLevel(fresh ?? offsets[0])
     }
 
     /// Le même niveau, sans l'écart de confirmation : celui sur lequel se
@@ -821,6 +833,12 @@ struct SystemVolumeModel: Codable, Equatable {
         let shown = displayed(base)
         let finger = { (ratio: Double) in min(max(posed / ratio, 0), 1) }
         let candidates = following ? [] : Self.candidates(posed, among: displays(shown, now: now))
+        // Dans le sillage d'un rappel, seul un pas exact depuis ce qu'iOS
+        // vient de poser, hors des bornes où le pas est rogné.
+        let repeated = following
+            ? Self.candidates(posed, among: lastPosed.map { [$0] } ?? [])
+                .filter { ($0.commit ?? 0) < 1 - Self.silent }
+            : candidates
 
         // L'appui qui s'accorde au rapport suivi fait foi. Un autre rapport —
         // le dernier reconnu, 1, ou ce qu'a supposé le rappel d'avant — peut
@@ -828,7 +846,21 @@ struct SystemVolumeModel: Codable, Equatable {
         // au rejeu, un toucher à 0,475 sous un rapport de 0,5 se lisait « − »
         // sous 1, et le glissement qui suivait plafonnait à 0,5. Un tel appui
         // fait son pas, mais ne change le rapport que confirmé par le suivant.
-        var press = recognize(candidates, priors: [ratio])
+        //
+        // Mais d'abord l'appui qu'iOS a posé **exactement** — affiché ± 1/16,
+        // à la précision d'un Float : rapport 1, aucune coïncidence possible.
+        // Le 18/11 à 19:17:35, le modèle suivait 0,835 (appris de changements
+        // faits ailleurs) quand iOS posait affiché − 1/16 au rapport 1 ; le
+        // « + » sous 0,835 s'accordait à 1,5 % près, et cinq « − » ont monté
+        // Milō.
+        //
+        // Même dans le sillage d'un rappel : sous iOS 27.2.1, un bouton
+        // maintenu se répète toutes les ~100 ms (04/12, 10:12:16), sous
+        // `dragGap`, et se lisait « doigt ». Sans effet au rapport 1, il aurait
+        // écrit posé ÷ rapport en absolu sous un autre. Seul compte alors le
+        // posé d'avant ± 1/16, exact : un doigt n'y tombe pas à 5e-5 près, et
+        // en haut de course, où le pas est rogné à 1, tout posé à 1 le serait.
+        var press = Self.exact(posed, among: repeated) ?? recognize(candidates, priors: [ratio])
         var learned = press != nil
         // Lu à tort en appui, un doigt ne coûte qu'un pas ; lu à tort en doigt,
         // un appui sous un rapport faux irait n'importe où.
@@ -846,7 +878,9 @@ struct SystemVolumeModel: Codable, Equatable {
         suspects = learned || candidates.isEmpty ? nil
             : press.flatMap { $0.ratio.map { [$0] } } ?? candidates.compactMap(\.ratio)
 
-        let expected = press.map { $0.commit ?? 0 } ?? finger(ratio)
+        // Le rapport sous lequel un doigt se lit, avant que ce rappel le change.
+        let tracked = ratio
+        let expected = press.map { $0.commit ?? 0 } ?? finger(tracked)
         if learned, let ratio = press?.ratio { anchor = ratio }
 
         // iOS vient de prendre `expected` pour plafond et ce qu'il a posé pour
@@ -860,16 +894,26 @@ struct SystemVolumeModel: Codable, Equatable {
         lastPosed = posed
         lastCommit = expected
 
+        // Milō, sauf si le rapport de Milō dit autre chose depuis plus d'une
+        // seconde sans geste de notre part : une valeur optimiste encore
+        // fraîche pouvait cacher un changement fait ailleurs.
+        var from = base
+        if let reported, now - lastAt > Self.settled, abs(reported - base) > Self.step {
+            from = reported
+        }
         var level = expected
         if let press {
-            // Milō, sauf si le rapport de Milō dit autre chose depuis plus d'une
-            // seconde sans geste de notre part : une valeur optimiste encore
-            // fraîche pouvait cacher un changement fait ailleurs.
-            var from = base
-            if let reported, now - lastAt > Self.settled, abs(reported - base) > Self.step {
-                from = reported
-            }
             level = min(max(from + (press.up ? Self.step : -Self.step), 0), 1)
+        } else if !following, tracked < 1 - Self.tolerance {
+            // Un doigt seul, qui ne suit aucun rappel, ne s'éloigne pas de plus
+            // d'un pas quand il se lit sous un rapport < 1 : posé ÷ rapport
+            // amplifie alors ce qu'iOS a posé, et sous un rapport faux va
+            // n'importe où — le 04/12 à 00:54:53, 0,0625 ÷ 0,06 a mis Milō au
+            // maximum depuis le plancher. Au rapport 1, le doigt est ce qu'iOS
+            // a posé, et un toucher loin du curseur y mène Milō. Un vrai
+            // glissement enchaîne les rappels, et ceux qui suivent écrivent
+            // le doigt en absolu.
+            level = min(max(level, from - Self.step), from + Self.step)
         }
         lastAt = now
         // Un appui reconnu vient de poser plafond et référence : `ratio` est déjà le sien.
@@ -883,12 +927,23 @@ struct SystemVolumeModel: Codable, Equatable {
     }
 
     /// Ce que la carte pouvait afficher quand l'appui est parti : notre rendu ;
-    /// celui d'avant s'il vient de changer ; et, juste après un rappel, ce
-    /// qu'iOS a posé ou attendait.
+    /// celui d'avant s'il vient de changer ; juste après un rappel, ce qu'iOS
+    /// a posé ou attendait ; et ce qu'il a posé, aussi longtemps que notre
+    /// rendu n'a pas changé depuis.
+    ///
+    /// Un rendu inchangé ne redessine rien : iOS garde ce qu'il a posé. Le
+    /// 04/12 à 00:40:09, un « − » depuis le plancher a posé 0 ; l'extension a
+    /// rendu 0,01 pendant quatorze minutes sans un `MPLogVolume`, et le « + »
+    /// de 00:54:53 est parti de 0 (posé 0,0625, rapport 1). Le modèle ne
+    /// regardait plus que 0,01, n'y a trouvé aucun appui, et a écrit un doigt.
     private func displays(_ shown: Double, now: TimeInterval) -> [Double] {
         var displays = [shown]
         if now - seenAt < Self.renderLag, let previousSeen { displays.append(previousSeen) }
-        if now - lastAt < Self.shownFor { displays += [lastCommit, lastPosed].compactMap { $0 } }
+        if now - lastAt < Self.shownFor {
+            displays += [lastCommit, lastPosed].compactMap { $0 }
+        } else if seenAt <= lastAt, let lastPosed {
+            displays.append(lastPosed)
+        }
         return displays
     }
 
@@ -911,6 +966,21 @@ struct SystemVolumeModel: Codable, Equatable {
                 return Reading(up: up, commit: commit, ratio: ratio)
             }
         }
+    }
+
+    /// En deçà, un niveau posé **est** affiché ± 1/16 : les deux sont des
+    /// Float (~6e-8 près de 0,5), et un rapport < 1 qui y tomberait par
+    /// hasard n'a qu'une chance sur des milliers.
+    static let exactness = 0.000_05
+
+    /// L'appui qu'iOS a posé exactement depuis l'un des affichages, s'ils
+    /// s'accordent tous sur son sens ; sinon rien, et le rapport tranche.
+    private static func exact(_ posed: Double, among candidates: [Reading]) -> Reading? {
+        let exact = candidates.filter { reading in
+            reading.commit.map { $0 > silent && abs($0 - posed) <= exactness } ?? false
+        }
+        guard let first = exact.first, exact.allSatisfy({ $0.up == first.up }) else { return nil }
+        return first
     }
 
     /// L'appui qui s'accorde au rapport suivi, au dernier reconnu — qu'un push

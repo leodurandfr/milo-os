@@ -588,7 +588,7 @@ def test_invariant_source_state():
             missing_decoder.append(dotted)
     details = {
         "radio": audio_wire.RadioDetails, "music_library": audio_wire.MusicLibraryDetails,
-        "cd": audio_wire.CdDetails,
+        "cd": audio_wire.CdDetails, "spotify": audio_wire.SpotifyDetails,
     }
     for kind, keys in inv["details_keys"].items():
         for dotted in keys:

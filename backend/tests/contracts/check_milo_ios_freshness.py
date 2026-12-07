@@ -101,7 +101,7 @@ VENDOR_DIR = HERE / "vendor" / "milo-ios"
 # any route literal living outside these patterns.
 SOURCE_FILES = (
     "MiloAPIClient*.swift", "Models.swift", "MiloNowPlayingBridge.swift", "MiloAudioState.swift",
-    "ViewController.swift", "MiloSessionAttributes.swift",
+    "ViewController.swift", "MiloSessionAttributes.swift", "MiloVolumeButtons.swift",
 )
 
 

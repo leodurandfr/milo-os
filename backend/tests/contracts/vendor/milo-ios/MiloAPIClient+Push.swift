@@ -447,7 +447,7 @@ extension MiloAPIClient {
     /// justement ensemble — mesuré contre un serveur de test, deux POST
     /// identiques pour un seul lancement.
     static func registerWidgetToken(_ token: Data) async {
-        await WidgetTokenRegistrar.shared.register(token)
+        await WidgetTokenRegistrar.register(token)
     }
 
     /// Retire un token du registre — quand la dernière instance d'un widget
@@ -507,42 +507,22 @@ extension MiloAPIClient {
 }
 
 
-/// Sérialise l'enregistrement du token widget.
+/// Enregistre le token widget, un appel à la fois.
 ///
-/// Un acteur seul ne suffit pas, et c'est le piège : `await` à l'intérieur d'une
-/// méthode d'acteur relâche l'isolation, si bien qu'un second appel entre
-/// pendant que le premier est encore sur le réseau. Mesuré contre un serveur de
-/// test — deux POST identiques pour un lancement, acteur ou pas, parce que les
-/// deux avaient lu la consigne avant que l'un écrive son verdict.
-///
-/// Ce qui marche, c'est de retenir la tentative en vol : le second appelant la
-/// rejoint au lieu d'en ouvrir une seconde, puis exécute la sienne — qui relit
-/// la consigne que le premier vient d'écrire et s'arrête sans rien envoyer.
-///
-/// Attendre une seule fois ne sérialisait que deux appelants. Avec un troisième
-/// — dans le widget, `pushTokenDidChange` et plusieurs `getTimeline` peuvent
-/// tomber ensemble —, B et C attendaient tous deux la tentative de A et
-/// repartaient ensemble à sa fin ; si A n'avait rien consigné (Milō
-/// injoignable), ils envoyaient chacun le même POST. D'où la boucle : on ne part
-/// que lorsque plus personne n'est en vol, et l'acteur garantit qu'entre la
-/// sortie de la boucle et la pose de `inFlight` aucun autre appelant ne passe.
-private actor WidgetTokenRegistrar {
-    static let shared = WidgetTokenRegistrar()
+/// La garde de `perform` n'est pas atomique : lire la consigne, aller sur le
+/// réseau, puis écrire le verdict laisse une fenêtre où un second appel passe
+/// aussi. Mesuré contre un serveur de test — deux POST identiques pour un
+/// lancement, parce que les deux avaient lu la consigne avant que l'un écrive
+/// son verdict. `SerialFlights` fait attendre chacun la fin du précédent : le
+/// suivant relit alors la consigne que le premier vient d'écrire et s'arrête
+/// sans rien envoyer. Dans le widget, `pushTokenDidChange` et plusieurs
+/// `getTimeline` peuvent tomber ensemble ; au lancement de l'app, le retour
+/// d'inscription APNs et le rattrapage aussi.
+private enum WidgetTokenRegistrar {
+    static let flights = SerialFlights()
 
-    private var inFlight: Task<Void, Never>?
-
-    func register(_ token: Data) async {
-        while let current = inFlight {
-            await current.value
-        }
-        let task = Task { await Self.perform(token) }
-        inFlight = task
-        await task.value
-        // Seulement si c'est encore la nôtre : effacer celle d'un autre
-        // laisserait le suivant partir pendant qu'elle est encore sur le réseau.
-        if inFlight == task {
-            inFlight = nil
-        }
+    static func register(_ token: Data) async {
+        await flights.run { await perform(token) }
     }
 
     /// Lit la consigne, interroge Milō, écrit le verdict.
@@ -572,6 +552,35 @@ private actor WidgetTokenRegistrar {
     }
 }
 
+
+/// Exécute des travaux un par un, dans l'ordre d'arrivée.
+///
+/// Chaque travail est enchaîné derrière le précédent : il attend sa fin, puis
+/// s'exécute. Il n'y a ni boucle ni tentative « en vol » à effacer.
+///
+/// C'est voulu. La version précédente bouclait tant qu'une tentative était
+/// retenue, et ne l'effaçait que depuis son lanceur. Or attendre une tâche
+/// déjà terminée rend la main sans suspendre : un appelant qui reprenait avant
+/// le lanceur bouclait sans fin en gardant l'acteur, et le lanceur ne revenait
+/// jamais. Mesuré sur l'iPhone le 10/11/2026 : un cœur à 100 % tant que l'app
+/// vivait (rapports `cpu_resource` depuis le 01/11). Une chaîne ne peut pas
+/// tourner à vide.
+///
+/// L'acteur ne protège que la lecture et l'écriture de `tail`, faites sans
+/// `await` entre elles : deux appels ne peuvent pas s'accrocher au même maillon.
+actor SerialFlights {
+    private var tail: Task<Void, Never>?
+
+    func run(_ work: @escaping @Sendable () async -> Void) async {
+        let previous = tail
+        let task = Task {
+            await previous?.value
+            await work()
+        }
+        tail = task
+        await task.value
+    }
+}
 
 extension Data {
     /// L'inverse de `map { String(format: "%02x", $0) }.joined()`, qui est la

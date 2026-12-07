@@ -154,6 +154,8 @@ struct MiloAudioState: Decodable, Sendable, Equatable {
         case musicLibrary(trackId: String?)
         /// The disc's current track, 1-based: the one playing, or the one play would start.
         case cd(currentTrack: Int?)
+        /// What the signed-in account plays on another Spotify Connect device, if anything.
+        case spotify(remote: SpotifyRemote?)
         case other(kind: String)
 
         struct Station: Decodable, Sendable, Equatable {
@@ -170,8 +172,31 @@ struct MiloAudioState: Decodable, Sendable, Equatable {
             let artwork: String?
         }
 
+        /// What the account plays on another Spotify Connect device (a phone, a computer)
+        /// while nothing plays on Milō: never a session, since none of it plays there. The
+        /// `take_over` command brings it to Milō, at the same position. Milō publishes one only
+        /// while Spotify is the chosen source and holds no session.
+        struct SpotifyRemote: Decodable, Sendable, Equatable {
+            /// As the device's own app names it ("iPhone").
+            let deviceName: String
+            /// Spotify's type for it, lowercased: smartphone, computer, tablet, speaker…
+            let deviceType: String
+            let title: String?
+            let artist: String?
+            let album: String?
+            /// An absolute URL or a path on Milō (`/api/...`).
+            let artwork: String?
+            let paused: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case title, artist, album, artwork, paused
+                case deviceName = "device_name"
+                case deviceType = "device_type"
+            }
+        }
+
         private enum CodingKeys: String, CodingKey {
-            case kind, station, track
+            case kind, station, track, remote
             case trackId = "track_id"
             case currentTrack = "current_track"
         }
@@ -187,6 +212,10 @@ struct MiloAudioState: Decodable, Sendable, Equatable {
                 self = .musicLibrary(trackId: try container.decodeIfPresent(String.self, forKey: .trackId))
             case "cd":
                 self = .cd(currentTrack: try container.decodeIfPresent(Int.self, forKey: .currentTrack))
+            case "spotify":
+                // Lenient on its own: a remote the apps cannot read costs the remote, not
+                // the rest of Spotify's details.
+                self = .spotify(remote: try? container.decodeIfPresent(SpotifyRemote.self, forKey: .remote))
             default:
                 self = .other(kind: kind)
             }

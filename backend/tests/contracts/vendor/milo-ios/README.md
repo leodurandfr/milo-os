@@ -14,11 +14,12 @@ the manifest against the real app **with no network**:
 | `MiloAudioState.swift` | no route: the one decoder of `/api/audio/state`, vendored for the payload invariants |
 | `ViewController.swift` | the app's launch probe (`probeMilo`), a whole URL to `/api/audio/state` |
 | `MiloSessionAttributes.swift` | no route: the type the system decodes Milō's Now Playing push into, vendored so the push's keys are held to it |
+| `MiloVolumeButtons.swift` | the iPhone's volume buttons while the app is open: `/api/volume/adjust`, the widget's route |
 
 Every call but one goes through `MiloAPIClient` — the three App Intents and the
 widget's timeline provider build no URL of their own — but it is **no longer one
 file**, and the vendored set is matched by the patterns
-`("MiloAPIClient*.swift", "Models.swift", "MiloNowPlayingBridge.swift", "MiloAudioState.swift", "ViewController.swift", "MiloSessionAttributes.swift")`
+`("MiloAPIClient*.swift", "Models.swift", "MiloNowPlayingBridge.swift", "MiloAudioState.swift", "ViewController.swift", "MiloSessionAttributes.swift", "MiloVolumeButtons.swift")`
 rather than a frozen list.
 
 The one exception is `ViewController.probeMilo`, which asks

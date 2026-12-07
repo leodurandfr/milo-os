@@ -113,6 +113,44 @@ enum MiloSourceCard {
     }
 }
 
+/// Les enceintes de `/api/volume/state`, telles que l'app les pousse à la
+/// carte : celles que Milō moyenne, à leur niveau normalisé 0…1.
+///
+/// **Une lecture ratée n'est pas une liste vide.** `nil` veut dire « on ne
+/// sait pas », `[]` « Milō n'a aucune enceinte à régler » ; seule la seconde
+/// se pousse. Le 25/11/2026 à 14:42:56.000, l'iPhone se verrouillait pendant
+/// une passe de l'app : `stopPump` a annulé la requête de volume (-999),
+/// `buildDevices` en a fait `[]`, et l'app a poussé `devices: []` à la session
+/// 3 ms plus tard. L'extension n'avait plus rien à rendre, la barre de
+/// l'écran verrouillé est restée vide et inerte jusqu'au push de Milō suivant,
+/// celui d'un changement de volume, deux minutes après.
+///
+/// Hors de `MiloNowPlayingBridge`, comme `MiloSourceCard`, pour être testé.
+enum MiloVolumeSpeakers {
+
+    struct Speaker: Equatable {
+        let id: String
+        let volume: Double
+    }
+
+    /// `nil` quand la réponse ne se lit pas ; sinon les enceintes disponibles
+    /// et réglables, triées par identifiant — le même filtre que `_devices`
+    /// côté Milō.
+    static func parse(_ data: Data) -> [Speaker]? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let payload = json["data"] as? [String: Any],
+              let clients = payload["clients"] as? [String: [String: Any]]
+        else { return nil }
+
+        return clients.keys.sorted().compactMap { mac -> Speaker? in
+            let client = clients[mac]
+            guard client?["available"] as? Bool ?? true else { return nil }
+            guard client?["volume_control"] as? Bool ?? true else { return nil }
+            return Speaker(id: mac, volume: client?["volume"] as? Double ?? 0)
+        }
+    }
+}
+
 /// Ouvre et entretient la session Now Playing pendant que l'app tourne.
 ///
 /// C'est le chemin **sans APNs** : `RemoteMediaSession.update(_:)` est un appel
@@ -273,7 +311,7 @@ enum MiloNowPlayingBridge {
 
             while !Task.isCancelled {
                 await refresh()
-                try? await Task.sleep(for: .seconds(2))
+                await waitForNextPass()
             }
         }
 
@@ -282,6 +320,34 @@ enum MiloNowPlayingBridge {
         // passage toutes les dix minutes.
         Task { await MiloAPIClient.primeFavoriteStationArtwork() }
     }
+
+    /// Deux secondes entre deux passes — sauf quand Milō joue et que le
+    /// système ne tient aucune carte : le rapport de la passe vient de faire
+    /// partir le `start` de Milō, et on guette la session qu'il ouvre pour la
+    /// réclamer dès qu'elle paraît.
+    ///
+    /// `requestToBecomeSystemPrimary()` exige le premier plan, et une session
+    /// née d'un push ne peut pas réclamer l'écran elle-même. Le `start` met
+    /// une seconde environ à devenir une session ici ; attendue au rythme de
+    /// deux secondes, la carte n'était réclamée que deux à trois secondes
+    /// après l'ouverture de l'app, et un aller-retour plus court la laissait
+    /// hors de l'écran verrouillé (25/11/2026).
+    private static func waitForNextPass() async {
+        guard !systemHoldsAny, playingSince != nil else {
+            try? await Task.sleep(for: .seconds(2))
+            return
+        }
+        for _ in 0..<Int(2 / startWatchInterval) {
+            try? await Task.sleep(for: .seconds(startWatchInterval))
+            if Task.isCancelled { return }
+            let held = (try? await RemoteMediaSession<MiloSessionAttributes>.sessions()) ?? []
+            if !held.isEmpty { return }
+        }
+    }
+
+    /// Un quart de seconde : à côté de la seconde du `start`, et quatre
+    /// énumérations par seconde ne durent que le temps qu'il arrive.
+    private static let startWatchInterval: TimeInterval = 0.25
 
     static func stopPump() {
         pump?.cancel()
@@ -362,7 +428,13 @@ enum MiloNowPlayingBridge {
             return
         }
 
-        let attributes = await buildAttributes(from: state)
+        // Sans le volume, rien ne part : des attributs sans enceintes vident la
+        // barre de la carte jusqu'au push de Milō suivant. Voir
+        // `MiloVolumeSpeakers`. La passe d'après, ou le push de Milō, dira tout.
+        guard let attributes = await buildAttributes(from: state) else {
+            note("volume illisible, rien poussé")
+            return
+        }
 
         // `positionJumped` met à jour son propre suivi, et n'est donc appelé
         // que sur les passes qui construisent vraiment des attributs. Les
@@ -395,6 +467,10 @@ enum MiloNowPlayingBridge {
         // partir duquel le système interpole. L'annoncer à chaque seconde ne
         // dirait rien de plus et coûterait tout.
         if signature == lastSignature, !jumped { return }
+
+        // Une passe annulée — l'app quitte le premier plan — ne pousse rien :
+        // ses requêtes ont pu échouer en route, et la carte reste à Milō.
+        if Task.isCancelled { return }
 
         do {
             // L'identifiant est celui de la session, jamais le nôtre :
@@ -719,7 +795,9 @@ enum MiloNowPlayingBridge {
     /// - la piste vient de la session, sinon de la reprise
     ///   (`MiloSourceCard.shown`), sinon de la carte de la source ou de Milō
     ///   (`MiloSourceCard`) — la même règle que `build_attributes` côté Milō.
-    private static func buildAttributes(from state: MiloAudioState) async -> MiloSessionAttributes {
+    ///
+    /// `nil` quand le volume ne se lit pas : voir `MiloVolumeSpeakers`.
+    private static func buildAttributes(from state: MiloAudioState) async -> MiloSessionAttributes? {
         let session = state.session
         let anchor = session?.position
 
@@ -764,6 +842,8 @@ enum MiloNowPlayingBridge {
             await MiloAPIClient.cacheArtwork(from: card.artwork)
         }
 
+        guard let devices = await buildDevices() else { return nil }
+
         return MiloSessionAttributes(
             // Place tenue, jamais envoyée telle quelle : `refresh()` la remplace
             // par l'identifiant de la session qu'il tient, seul que
@@ -775,7 +855,7 @@ enum MiloNowPlayingBridge {
             timestamp: anchor.map { anchorTimestamp.string(from: Date(timeIntervalSince1970: $0.at)) }
                 ?? anchorTimestamp.string(from: .now),
             currentTrack: track,
-            devices: await buildDevices(),
+            devices: devices,
             controls: MiloSourceCard.lockScreenControls(for: state)
         )
     }
@@ -806,20 +886,14 @@ enum MiloNowPlayingBridge {
     /// mêmes enceintes exactement, aux mêmes niveaux, sur la même échelle.
     /// Reconvertir `volume_db` ici avec des bornes gardées de notre côté est
     /// précisément ce qui faisait diverger l'app ouverte et l'app endormie.
-    private static func buildDevices() async -> [MiloSessionAttributes.Device] {
+    private static func buildDevices() async -> [MiloSessionAttributes.Device]? {
         guard let volumeData = try? await MiloAPIClient.get(path: "/api/volume/state"),
-              let volumeJSON = try? JSONSerialization.jsonObject(with: volumeData) as? [String: Any],
-              let payload = volumeJSON["data"] as? [String: Any],
-              let clients = payload["clients"] as? [String: [String: Any]]
-        else { return [] }
+              let speakers = MiloVolumeSpeakers.parse(volumeData)
+        else { return nil }
 
-        return clients.keys.sorted().compactMap { mac -> MiloSessionAttributes.Device? in
-            let client = clients[mac]
-            guard client?["available"] as? Bool ?? true else { return nil }
-            guard client?["volume_control"] as? Bool ?? true else { return nil }
-
-            return MiloSessionAttributes.Device(
-                id: mac,
+        return speakers.map { speaker in
+            MiloSessionAttributes.Device(
+                id: speaker.id,
                 name: "Milō",
                 type: "speaker",
                 // Le niveau brut, tel que Milō le pousse (`_devices` côté
@@ -831,7 +905,7 @@ enum MiloNowPlayingBridge {
                 // suffisait à dépasser ce que `SystemVolumeModel` tient pour un
                 // changement venu d'ailleurs, et la barre sautait d'un
                 // écrivain à l'autre.
-                volume: Float(client?["volume"] as? Double ?? 0)
+                volume: Float(speaker.volume)
             )
         }
     }

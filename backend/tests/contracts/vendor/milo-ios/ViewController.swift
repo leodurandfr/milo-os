@@ -15,6 +15,8 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     var isConnected = false {
         didSet {
             guard isConnected != oldValue else { return }
+            // Hors de la maison, capturer les boutons les rendrait muets.
+            MiloVolumeButtons.shared.setMiloShown(isConnected)
             scheduleConnectivityCheck()
             setNeedsStatusBarAppearanceUpdate()
         }
@@ -211,6 +213,9 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     func enterBackground() {
         backgroundedAt = Date()
+        // `isConnected` survit à l'arrière-plan, sur un réseau qui a pu
+        // changer : au retour, la capture des boutons attend le sondage.
+        MiloVolumeButtons.shared.setMiloShown(false)
         showReconnectingOverlay()
     }
 
@@ -315,6 +320,10 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
             // c'est déjà ce que faisait l'appel bloquant qu'elle remplace.
             if probe == .ready { Task { await MiloAPIClient.resolveAndCacheIPAddress() } }
 
+            // Page affichée et Milō qui répond : de retour d'arrière-plan,
+            // c'est ce qui rend les boutons à Milō.
+            if probe == .ready && self.isConnected { MiloVolumeButtons.shared.setMiloShown(true) }
+
             if probe == .ready && !self.isConnected {
                 // Milō répond sans que sa page soit affichée → (re)charger, sauf si
                 // une navigation est déjà en vol : la relancer l'annulerait et
@@ -390,6 +399,7 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     private func revealMilo() {
         isConnected = true
+        MiloVolumeButtons.shared.setMiloShown(true)
 
         // Annuler le timer d'erreur initial (connexion réussie)
         initialErrorTimer?.invalidate()
