@@ -479,7 +479,8 @@ function getProgramIcon(programKey) {
     'shairport-sync': 'airplay',
     'camilladsp': 'equalizer',
     'qobuz-proxy': 'qobuz',
-    'navidrome': 'music_library'
+    'navidrome': 'music_library',
+    'bluez-alsa': 'bluetooth'
   };
   return iconMap[programKey] || 'settings';
 }
@@ -491,7 +492,8 @@ function getProgramDisplayName(program, key) {
     'shairport-sync': t('audioSources.airplay'),
     'camilladsp': t('equalizer.title'),
     'qobuz-proxy': t('audioSources.qobuz'),
-    'navidrome': t('audioSources.musicLibrary')
+    'navidrome': t('audioSources.musicLibrary'),
+    'bluez-alsa': t('audioSources.bluetooth')
   };
   return nameOverrides[key] || program.name;
 }
@@ -501,7 +503,8 @@ function getVersionLabel(key) {
     'multiroom': 'snapcast',
     'shairport-sync': 'shairport-sync',
     'camilladsp': 'camilladsp',
-    'qobuz-proxy': 'qobuz-proxy'
+    'qobuz-proxy': 'qobuz-proxy',
+    'bluez-alsa': 'bluez-alsa'
   };
   return labelOverrides[key] || key;
 }
@@ -680,7 +683,8 @@ const programToDockApp = {
   'multiroom': 'multiroom',
   'shairport-sync': 'airplay',
   'qobuz-proxy': 'qobuz',
-  'navidrome': 'music_library'
+  'navidrome': 'music_library',
+  'bluez-alsa': 'bluetooth'
 };
 
 function isProgramEnabled(programKey) {

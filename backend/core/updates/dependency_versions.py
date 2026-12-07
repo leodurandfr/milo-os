@@ -15,7 +15,8 @@ install trees must source it in bash before apt has run, on an OS that ships no
 
 Fails loud on a missing file, an unparseable one, or a line that is not a
 version, a digest or a commit (`*_COMMIT`, the commit a build-time dependency's
-tag named when it was validated, which only the image build reads): a silently empty set would un-pin every dependency at once
+tag named when it was validated, which the image build checks its clone against, and the
+Update Manager too for a program it builds from a clone): a silently empty set would un-pin every dependency at once
 and put the "latest upstream release" button back, which is the exact thing the
 manifest exists to remove — and a digest misread is an install refused, or
 worse, one never checked.
@@ -64,7 +65,8 @@ def load_dependency_manifest(path: Path | None = None) -> dict[str, str]:
 
 def apply_validated_versions(programs: dict, manifest: dict[str, str] | None = None) -> dict:
     """Fill each program's `validated_version` from its `validated_version_key`,
-    and its `validated_sha256` ({asset: digest}) from its `validated_sha256_keys`.
+    its `validated_sha256` ({asset: digest}) from its `validated_sha256_keys`,
+    and its `validated_commit` from its `validated_commit_key`.
 
     `catalog.py` calls it once, at import. A Milō update reconciles the set only
     once the new release has started and held (`UpdateService.run_post_commit`),
@@ -85,4 +87,9 @@ def apply_validated_versions(programs: dict, manifest: dict[str, str] | None = N
             digest_keys = entry.get("validated_sha256_keys")
             if digest_keys:
                 entry["validated_sha256"] = {asset: resolved[k] for asset, k in digest_keys.items()}
+            # A program built from a git clone of its tag (bluez-alsa) is held to
+            # the commit that tag named, as the image build holds its clone.
+            commit_key = entry.get("validated_commit_key")
+            if commit_key:
+                entry["validated_commit"] = resolved[commit_key]
     return programs

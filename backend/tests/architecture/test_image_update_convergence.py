@@ -385,8 +385,7 @@ IMAGE_ONLY_LINES = {
     r"apt-get install -y \"\./snap(?:server|client)_":
         "the snapcast .debs dependencies.env pins; the Update Manager installs every later version",
     r"^make install$":
-        "NQPTP and shairport-sync, which the Update Manager rebuilds on the unit, and BlueALSA, "
-        "which has no update path: a bump lands with the next image (dependencies.env)",
+        "NQPTP, shairport-sync and BlueALSA, which the Update Manager rebuilds on the unit",
     r"^scons .*install$":
         "roc-toolkit, which has no update path: a bump lands with the next image (dependencies.env)",
     r"^git clone --branch v\$\{(?:BLUEZ_ALSA|ROC_TOOLKIT)_VERSION\} --depth 1 ":

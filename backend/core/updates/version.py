@@ -321,9 +321,72 @@ class VersionService:
             cache_key, lambda: self._read_latest_release(program_key, cache_key)
         )
 
+    def _stable_tags(self, program_key: str, names: List[str]) -> List[Dict[str, Any]]:
+        """The bare-version tags among `names`, newest first, as release entries.
+
+        For a repo that publishes tags and no GitHub Release (`"upstream":
+        "tags"` in the catalog — bluez-alsa): a tag is the release. It has no
+        draft or prerelease flag, so a suffixed tag ("v5.1.0-rc1") is what is
+        refused, by the same bare-version rule the release list applies; the
+        tags API orders by name, not by version, so the sort is ours.
+        """
+        version_regex = self.programs[program_key]["version_regex"]
+        repo = self.programs[program_key]["repo"]
+        tags = []
+        for tag_name in names:
+            match = re.search(version_regex, tag_name)
+            if not match or not is_stable_release(tag_name) or tag_name.removeprefix("v") != match.group(1):
+                continue
+            tags.append({
+                "version": match.group(1),
+                "tag_name": tag_name,
+                "html_url": f"https://github.com/{repo}/releases/tag/{tag_name}",
+                "published_at": None,
+            })
+        tags.sort(key=lambda t: [int(p) for p in t["version"].split(".")], reverse=True)
+        return tags
+
+    def _tags_url(self, program_key: str) -> str:
+        return f"https://api.github.com/repos/{self.programs[program_key]['repo']}/tags?per_page=100"
+
     async def _read_latest_release(self, program_key: str, cache_key: str) -> Dict[str, Any]:
         repo = self.programs[program_key]["repo"]
         current_time = time.time()
+        by_tags = self.programs[program_key].get("upstream") == "tags"
+
+        try:
+            if by_tags:
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(self._tags_url(program_key), headers=self._get_github_headers(),
+                                           timeout=aiohttp.ClientTimeout(total=10)) as response:
+                        data = await response.json() if response.status == 200 else None
+                        status = response.status
+                if status != 200:
+                    error = {"status": "error", "message": f"GitHub API error: {status}"}
+                elif not isinstance(data, list):
+                    error = {"status": "error", "message": "GitHub API answered no tag list"}
+                else:
+                    tags = self._stable_tags(program_key, [t.get("name") or "" for t in data if isinstance(t, dict)])
+                    if not tags:
+                        error = {"status": "error", "message": "GitHub lists no release tag"}
+                    else:
+                        result = {"status": "success", **tags[0], "asset_names": []}
+                        self._github_cache[cache_key] = result
+                        self._last_github_fetch[cache_key] = current_time
+                        return result
+                self._github_cache[cache_key] = error
+                self._last_github_fetch[cache_key] = current_time - self._cache_timeout + RELEASES_RETRY_S
+                return error
+        except asyncio.TimeoutError:
+            error = {"status": "error", "message": "GitHub API timeout"}
+            self._github_cache[cache_key] = error
+            self._last_github_fetch[cache_key] = current_time - self._cache_timeout + RELEASES_RETRY_S
+            return error
+        except Exception as e:
+            error = {"status": "error", "message": f"GitHub API error: {str(e)}"}
+            self._github_cache[cache_key] = error
+            self._last_github_fetch[cache_key] = current_time - self._cache_timeout + RELEASES_RETRY_S
+            return error
 
         try:
             # Call GitHub API with headers (including token if available)
@@ -425,7 +488,8 @@ class VersionService:
     async def _read_releases(self, program_key: str, cache_key: str) -> List[Dict[str, Any]]:
         now = time.time()
         repo = self.programs[program_key]["repo"]
-        url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
+        by_tags = self.programs[program_key].get("upstream") == "tags"
+        url = self._tags_url(program_key) if by_tags else f"https://api.github.com/repos/{repo}/releases?per_page=30"
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.get(url, headers=self._get_github_headers(),
@@ -444,6 +508,12 @@ class VersionService:
             self._github_cache[cache_key] = stale
             self._last_github_fetch[cache_key] = now - self._cache_timeout + RELEASES_RETRY_S
             return stale
+
+        if by_tags:
+            releases = self._stable_tags(program_key, [t.get("name") or "" for t in data])
+            self._github_cache[cache_key] = releases
+            self._last_github_fetch[cache_key] = now
+            return releases
 
         version_regex = self.programs[program_key]["version_regex"]
         releases = []

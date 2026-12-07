@@ -198,7 +198,8 @@ def test_every_asset_the_update_manager_installs_has_a_declared_digest(manifest)
     .debs each have theirs and the satellites' snapclient and CamillaDSP are
     the server's own. Fails when a program gains a pin without a digest, or a
     digest key the manifest does not declare: `UpdateService` would then
-    install that validated version unchecked, or not at all.
+    install that validated version unchecked, or not at all. A program built
+    from a clone of its tag names its `*_COMMIT` line instead.
     """
     # (label, entry, the components it installs)
     entries = [
@@ -210,6 +211,15 @@ def test_every_asset_the_update_manager_installs_has_a_declared_digest(manifest)
 
     missing = {}
     for key, entry, components in entries:
+        # Built from a git clone of its tag (bluez-alsa): no file is downloaded,
+        # and the clone is held to the commit the manifest declares instead.
+        commit_key = entry.get("validated_commit_key")
+        if commit_key:
+            if entry.get("validated_sha256_keys"):
+                missing[key] = "declares both a commit and digests"
+            elif not commit_key.endswith("_COMMIT") or entry.get("validated_commit") != manifest.get(commit_key):
+                missing[key] = f"{commit_key} not resolved against dependencies.env"
+            continue
         declared = entry.get("validated_sha256_keys") or {}
         if set(declared) != components:
             missing[key] = f"digests for {sorted(declared)}, installs {sorted(components)}"

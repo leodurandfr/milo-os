@@ -631,6 +631,63 @@ cmd_install_binary() {
     echo "OK: Installed binary $dest"
 }
 
+# BlueALSA as `make install DESTDIR=<root>` staged it (the Update Manager's
+# build, or the backup a rollback puts back): the fixed set of files a unit
+# runs, nothing else the staged tree may hold. Each is swapped by renaming a
+# .new beside it, as install-binary does, then flushed. The D-Bus policy names
+# the user that may own org.bluealsa; when it moved, the bus re-reads it.
+BLUEZ_ALSA_FILES=(
+    usr/bin/bluealsad
+    usr/bin/bluealsactl
+    usr/bin/bluealsa-aplay
+    usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_ctl_bluealsa.so
+    usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_bluealsa.so
+    usr/share/dbus-1/system.d/org.bluealsa.conf
+    usr/share/alsa/alsa.conf.d/20-bluealsa.conf
+)
+
+cmd_install_bluez_alsa() {
+    [ $# -ne 1 ] && error_exit "Usage: install-bluez-alsa <staged-root>"
+    local root="$1" rel src dest mode policy_moved=false
+
+    validate_absolute_path "$root"
+    validate_no_traversal "$root"
+    validate_temp_path "$root"
+    [ -d "$root" ] || error_exit "Staged root is not a directory: $root"
+    validate_not_symlink "$root"
+
+    # Every file present and plain before anything is swapped: half a set is a
+    # daemon and a CLI from two versions.
+    for rel in "${BLUEZ_ALSA_FILES[@]}"; do
+        src="$root/$rel"
+        [ -f "$src" ] || error_exit "Staged tree lacks $rel"
+        validate_not_symlink "$src"
+    done
+
+    for rel in "${BLUEZ_ALSA_FILES[@]}"; do
+        src="$root/$rel"
+        dest="/$rel"
+        case "$rel" in
+            usr/bin/*|*.so) mode=755 ;;
+            *) mode=644 ;;
+        esac
+        if [[ "$rel" == usr/share/dbus-1/* ]] && ! cmp -s "$src" "/$rel"; then
+            policy_moved=true
+        fi
+        mkdir -p "$(dirname "/$rel")"
+        cp -- "$src" "$dest.new"
+        chown root:root "$dest.new"
+        chmod "$mode" "$dest.new"
+        mv -f "$dest.new" "$dest"
+    done
+    sync
+
+    if $policy_moved; then
+        systemctl reload dbus.service || error_exit "Could not reload the D-Bus policy"
+    fi
+    echo "OK: Installed BlueALSA ($(/usr/bin/bluealsad --version 2>&1))"
+}
+
 # A program shipped as one binary inside a release tarball (go-librespot,
 # CamillaDSP, Navidrome): the tarball is checked, and the binary unpacked from
 # the checked copy, as root, into the same root-only directory — one named
@@ -787,6 +844,7 @@ case "$subcommand" in
     sync-system-files) cmd_sync_system_files "$@" ;;
     apply-system-manifest) cmd_apply_system_manifest "$@" ;;
     install-binary)    cmd_install_binary "$@" ;;
+    install-bluez-alsa) cmd_install_bluez_alsa "$@" ;;
     install-release-binary) cmd_install_release_binary "$@" ;;
     install-deb)       cmd_install_deb "$@" ;;
     write-config)      cmd_write_config "$@" ;;

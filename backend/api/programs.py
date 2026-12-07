@@ -37,6 +37,8 @@ PROGRAM_TO_AUDIO_SOURCE = {
     'go-librespot': AudioSource.SPOTIFY,
     'shairport-sync': AudioSource.AIRPLAY,
     'qobuz-proxy': AudioSource.QOBUZ,
+    # Stopping BlueALSA drops every A2DP link it carries.
+    'bluez-alsa': AudioSource.BLUETOOTH,
     # Stopping Navidrome mid-update kills the localhost stream mpv is playing.
     'navidrome': AudioSource.MUSIC_LIBRARY,
 }

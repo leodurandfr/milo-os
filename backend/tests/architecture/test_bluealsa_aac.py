@@ -122,6 +122,15 @@ def test_every_codec_the_image_builds_is_enabled():
         assert _CODEC_FLAGS[flag] in enabled, f"{flag} is built but milo-bluealsa.service never enables it"
 
 
+def test_the_update_managers_build_is_the_aac_build():
+    """The Update Manager builds bluez-alsa on the unit too (catalog.py), always
+    with AAC since it replaces the AAC binary: its flags are the AAC build's, so
+    an updated unit runs what the unit's first build installed."""
+    from backend.core.updates.catalog import PROGRAMS
+    catalog = PROGRAMS["bluez-alsa"]["configure_flags"]
+    assert sorted(catalog) == sorted(_script_configure_flags())
+
+
 def test_the_marker_is_one_path():
     """The unit skips once the script's marker exists: the two spellings must agree."""
     conditions = _unit_values(BUILD_UNIT, "Unit", "ConditionPathExists")

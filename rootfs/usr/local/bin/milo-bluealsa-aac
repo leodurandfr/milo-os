@@ -14,7 +14,9 @@
 # in without waiting for it: Bluetooth plays SBC (and aptX) meanwhile, and the
 # new binary serves from BlueALSA's next start. The marker it writes last makes
 # the unit a no-op from then on; a failed run writes none, so the next start of
-# BlueALSA tries again. Held by backend/tests/architecture/test_bluealsa_aac.py.
+# BlueALSA tries again. Once the marker is there, a BlueALSA update from the
+# Update Manager builds with AAC itself and replaces every installed file; it
+# refuses to run before the marker, which would put a build without AAC back. Held by backend/tests/architecture/test_bluealsa_aac.py.
 set -euo pipefail
 
 REPO_PATH="/home/milo/milo"

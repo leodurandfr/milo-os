@@ -182,6 +182,7 @@ class TestUpdateHandlerCoverage:
         "_update_multiroom",
         "_update_shairport_sync",
         "_update_qobuz_proxy",
+        "_update_bluez_alsa",
         "_update_binary_program",
     ]
 
@@ -1453,12 +1454,16 @@ class TestDependencyReconciliation:
             return _make_mock_proc(stdout=installed(args) if callable(installed) else installed)
 
         class _Response:
-            def __init__(self, status=200):
+            def __init__(self, status=200, url=""):
                 self.status = status
+                self.url = url
 
             async def json(self):
                 if self.status == 403:
                     return {"message": "API rate limit exceeded"}
+                # A repo read by its tags (bluez-alsa) is answered a tag list.
+                if "/tags" in self.url:
+                    return [{"name": tag}]
                 return {"tag_name": tag, "published_at": None, "html_url": None}
 
             async def __aenter__(self):
@@ -1477,8 +1482,8 @@ class TestDependencyReconciliation:
             def get(self, url, *a, **kw):
                 for repo, status in (unreadable or {}).items():
                     if f"/repos/{repo}/" in url:
-                        return _Response(status)
-                return _Response()
+                        return _Response(status, url)
+                return _Response(url=url)
 
         with ExitStack() as stack:
             stack.enter_context(patch("asyncio.create_subprocess_exec", side_effect=exec_))
@@ -1512,7 +1517,8 @@ class TestDependencyReconciliation:
                 stack.enter_context(patch.object(service, "_cleanup_temp_files", AsyncMock()))
                 for flow, key in (("_update_multiroom", "multiroom"),
                                   ("_update_shairport_sync", "shairport-sync"),
-                                  ("_update_qobuz_proxy", "qobuz-proxy")):
+                                  ("_update_qobuz_proxy", "qobuz-proxy"),
+                                  ("_update_bluez_alsa", "bluez-alsa")):
                     async def one_flow(status, key=key):
                         return await record(key, status)
                     stack.enter_context(patch.object(service, flow, side_effect=one_flow))

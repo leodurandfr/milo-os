@@ -97,6 +97,21 @@ QOBUZ_ADAPTER = "/usr/local/bin/milo-qobuz"
 # sha256, relative to the checkout — the file the image build installs too.
 QOBUZ_PROXY_LOCK = "qobuz-proxy.lock"
 
+# The BlueALSA files a unit runs, as `install-bluez-alsa` installs them (its
+# BLUEZ_ALSA_FILES, held equal by test_bluez_alsa_update.py): what the update
+# backs up, stages and puts back. Relative to the root.
+BLUEZ_ALSA_FILES = (
+    "usr/bin/bluealsad",
+    "usr/bin/bluealsactl",
+    "usr/bin/bluealsa-aplay",
+    "usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_ctl_bluealsa.so",
+    "usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_pcm_bluealsa.so",
+    "usr/share/dbus-1/system.d/org.bluealsa.conf",
+    "usr/share/alsa/alsa.conf.d/20-bluealsa.conf",
+)
+# Written by milo-bluealsa-aac once the unit's AAC build is installed.
+BLUEALSA_AAC_MARKER = "/var/lib/milo/bluealsa-aac"
+
 # What the root helpers read, in a digest's place, as "dependencies.env declares
 # none for this file": an install of a version past the manifest.
 NO_DIGEST = "-"
@@ -766,6 +781,8 @@ class UpdateService(VersionService):
                 return await self._update_shairport_sync(status)
             elif program_key == "qobuz-proxy":
                 return await self._update_qobuz_proxy(status)
+            elif program_key == "bluez-alsa":
+                return await self._update_bluez_alsa(status)
             elif "asset_url" in self.programs[program_key]:
                 return await self._update_binary_program(program_key, status)
             else:
@@ -2636,6 +2653,249 @@ class UpdateService(VersionService):
             return False, f"Timed out after {timeout}s"
         except Exception as e:
             return False, str(e)
+
+    # === bluez-alsa: built on the unit from a clone of its tag, with AAC ===
+
+    async def _update_bluez_alsa(self, status: Dict[str, Any]) -> Dict[str, Any]:
+        """Install a bluez-alsa release: clone, build with AAC, swap the set, verify.
+
+        The same build the image and `milo-bluealsa-aac` make — the tag cloned
+        and held to `BLUEZ_ALSA_COMMIT` (a version past the manifest has no
+        commit to be held to, as a trial has no digest), configured with the
+        catalog's flags — so an updated unit runs what a flashed one does.
+
+        Always with AAC: the binary this replaces decodes it, and installing
+        one without would be a quiet downgrade nothing builds back once the
+        AAC marker exists. So a unit whose own AAC build has not run yet (no
+        marker, no libfdk-aac-dev) is refused before anything moves; that
+        build runs at BlueALSA's first start with the network up.
+
+        The whole set moves at once (`install-bluez-alsa`): bluealsad,
+        bluealsactl and bluealsa-aplay from two versions are a daemon and two
+        clients of different interfaces. The Bluetooth session is ended once
+        the build is done, and each unit is restarted only if it ran.
+        """
+        config = self.programs["bluez-alsa"]
+        version = status["latest"]["version"]
+        tag_name = status["latest"]["tag_name"]
+        commit = config["validated_commit"] if version == config["validated_version"] else None
+        services = config["services"]
+
+        temp_dir = None
+        was_active: Dict[str, bool] = {}
+        stopped = False
+        try:
+            ready = await self._bluez_alsa_aac_ready()
+            if not ready["success"]:
+                return ready
+
+            backup = await self._backup_bluez_alsa(config)
+            if not backup["success"]:
+                return backup
+
+            temp_dir = tempfile.mkdtemp(prefix="milo-bluez-alsa-", dir="/var/tmp")
+            source_dir = str(Path(temp_dir) / "src")
+            stage_dir = str(Path(temp_dir) / "stage")
+
+            cloned = await self._clone_tag(config["repo"], tag_name, commit, source_dir)
+            if not cloned["success"]:
+                return cloned
+
+            configured = await self._configure_source(source_dir, config["configure_flags"])
+            if not configured["success"]:
+                return configured
+            # configure only warns on an option it does not know, and 5.0.0
+            # renamed two: the old spelling built a D-Bus policy for root.
+            config_log = Path(source_dir) / "config.log"
+            if "unrecognized options" in config_log.read_text(errors="replace"):
+                return {"success": False, "error": (
+                    f"bluez-alsa {version} does not know a configure option Milo passes; nothing installed"
+                )}
+
+            compiled = await self._compile_source(source_dir)
+            if not compiled["success"]:
+                return compiled
+
+            staged = await self._stage_bluez_alsa(source_dir, stage_dir, version)
+            if not staged["success"]:
+                return staged
+
+            await self._end_session_before_the_stop("bluez-alsa")
+            for service in services:
+                state = await self._systemd.probe_active(service)
+                if state is None:
+                    return self._unreadable_state(service)
+                was_active[service] = state
+
+            # The writer first: it BindsTo= the daemon.
+            stopped = True
+            for service in services:
+                if was_active[service] and not await self._stop_service(service):
+                    rolled_back = await self._rollback_bluez_alsa(config, was_active)
+                    return self._failure_after_rollback(f"Failed to stop {service}.", rolled_back)
+
+            installed = await self._install_bluez_alsa_tree(stage_dir)
+            if not installed["success"]:
+                rolled_back = await self._rollback_bluez_alsa(config, was_active)
+                return self._failure_after_rollback(f"{installed['error']}.", rolled_back)
+
+            if not await self._start_bluez_alsa(services, was_active):
+                rolled_back = await self._rollback_bluez_alsa(config, was_active)
+                return self._failure_after_rollback("BlueALSA did not start after the update.", rolled_back)
+
+            verified = await self._verify_bluez_alsa(config, version, was_active)
+            if not verified["success"]:
+                rolled_back = await self._rollback_bluez_alsa(config, was_active)
+                return self._failure_after_rollback(f"{verified['error']}.", rolled_back)
+
+            return {"success": True}
+
+        except Exception as e:
+            if not stopped:
+                return {"success": False, "error": f"bluez-alsa update failed: {e}"}
+            rolled_back = await self._rollback_bluez_alsa(config, was_active)
+            return self._failure_after_rollback(f"{e}.", rolled_back)
+        finally:
+            await self._cleanup_temp_files(temp_dir)
+
+    async def _bluez_alsa_aac_ready(self) -> Dict[str, Any]:
+        """Whether this unit can build BlueALSA with AAC, as its own build did."""
+        ok, _ = await self._run_local("pkg-config", "--exists", "fdk-aac", timeout=10)
+        if not (Path(BLUEALSA_AAC_MARKER).exists() and ok):
+            return {"success": False, "error": (
+                "BlueALSA's AAC build has not run on this unit yet (milo-bluealsa-aac, at "
+                "Bluetooth's first start with the network up); nothing installed"
+            )}
+        return {"success": True}
+
+    @_step("update.backup")
+    async def _backup_bluez_alsa(self, config: Dict[str, Any]) -> Dict[str, Any]:
+        """Copy the installed set into a tree `install-bluez-alsa` can put back.
+
+        One taken now or none: a file missing from the unit fails the backup,
+        since a rollback would then install half a set.
+        """
+        backup_root = Path(config["backup_path"]) / "root"
+        try:
+            if backup_root.exists():
+                shutil.rmtree(backup_root)
+            for rel in BLUEZ_ALSA_FILES:
+                source = Path("/") / rel
+                if not source.is_file():
+                    return {"success": False, "error": f"Backup failed: /{rel} is not installed"}
+                target = backup_root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": f"Backup failed: {e}"}
+
+    @_step("update.download")
+    async def _clone_tag(
+        self, repo: str, tag_name: str, commit: Optional[str], dest: str,
+    ) -> Dict[str, Any]:
+        """Clone one tag, held to the commit the manifest declares for it.
+
+        A tag is a pointer its owner can move; the commit is what was
+        validated, as the image build checks its own clone. `commit` None is a
+        version past the manifest, installed as the tag names it and said so.
+        """
+        ok, output = await self._run_local(
+            "git", "clone", "--quiet", "--depth", "1", "--branch", tag_name,
+            f"https://github.com/{repo}.git", dest, timeout=300,
+        )
+        if not ok:
+            return {"success": False, "error": f"Could not clone {repo} {tag_name}: {output}"}
+        ok, head = await self._run_local("git", "-C", dest, "rev-parse", "HEAD", timeout=10)
+        if not ok:
+            return {"success": False, "error": f"Could not read the commit of {repo} {tag_name}: {head}"}
+        if commit is None:
+            self.update_logger.warning(f"{repo} {tag_name} has no declared commit; built at {head}")
+        elif head != commit:
+            return {"success": False, "error": (
+                f"{repo} {tag_name} is commit {head}, dependencies.env declares {commit}; nothing installed"
+            )}
+        return {"success": True}
+
+    @_step("update.install")
+    async def _stage_bluez_alsa(self, source_dir: str, stage_dir: str, version: str) -> Dict[str, Any]:
+        """`make install` into a staging root, then check what it holds before
+        anything stops: the version asked for, decoding AAC."""
+        ok, output = await self._run_local(
+            "make", "-C", source_dir, "install", f"DESTDIR={stage_dir}", timeout=300,
+        )
+        if not ok:
+            return {"success": False, "error": f"make install failed: {output[-500:]}"}
+        daemon = str(Path(stage_dir) / "usr/bin/bluealsad")
+        ok, reported = await self._run_local(daemon, "--version", timeout=10)
+        if not ok or reported.strip() != f"v{version}":
+            return {"success": False, "error": f"the built bluealsad reports {reported!r}, not v{version}"}
+        ok, linked = await self._run_local("ldd", daemon, timeout=10)
+        if not ok or "libfdk-aac.so" not in linked:
+            return {"success": False, "error": "the built bluealsad does not decode AAC"}
+        return {"success": True}
+
+    @_step("update.install")
+    async def _install_bluez_alsa_tree(self, root: str) -> Dict[str, Any]:
+        ok, output = await self._run_deploy("install-bluez-alsa", root)
+        if not ok:
+            return {"success": False, "error": f"install-bluez-alsa failed: {output}"}
+        self.update_logger.info(output)
+        return {"success": True}
+
+    async def _start_bluez_alsa(self, services: list, was_active: Dict[str, bool]) -> bool:
+        """Start what ran, the daemon before the writer that binds to it."""
+        for service in reversed(services):
+            if was_active.get(service) and not await self._start_service(service):
+                return False
+        return True
+
+    @_step("update.verify")
+    async def _verify_bluez_alsa(
+        self, config: Dict[str, Any], version: str, was_active: Dict[str, bool],
+    ) -> Dict[str, Any]:
+        ok, reported = await self._run_local(config["binary_path"], "--version", timeout=10)
+        if not ok or reported.strip() != f"v{version}":
+            return {"success": False, "error": f"installed bluealsad reports {reported!r}, not v{version}"}
+        daemon = config["services"][-1]
+        if was_active.get(daemon):
+            # The name on the bus is what every client needs: a policy for the
+            # wrong user starts the daemon and refuses it the name.
+            for _ in range(10):
+                ok, _answer = await self._run_local("bluealsactl", "status", timeout=10)
+                if ok:
+                    break
+                await asyncio.sleep(1)
+            if not ok:
+                return {"success": False, "error": "bluealsad runs but does not answer on D-Bus"}
+        return {"success": True}
+
+    @_step("update.rollback")
+    async def _rollback_bluez_alsa(self, config: Dict[str, Any], was_active: Dict[str, bool]) -> bool:
+        """Put the backed-up set back and start what ran. Claimed only when both held."""
+        services = config["services"]
+        restore_dir = None
+        restored = False
+        try:
+            for service in services:
+                await self._stop_service(service)
+            backup_root = Path(config["backup_path"]) / "root"
+            if not all((backup_root / rel).is_file() for rel in BLUEZ_ALSA_FILES):
+                self.update_logger.error("No complete BlueALSA backup to roll back to")
+                return False
+            restore_dir = tempfile.mkdtemp(prefix="milo-bluez-alsa-restore-", dir="/var/tmp")
+            shutil.copytree(backup_root, restore_dir, dirs_exist_ok=True)
+            restored = (await self._install_bluez_alsa_tree(restore_dir))["success"]
+        except Exception as e:
+            self.update_logger.error(f"BlueALSA rollback failed: {e}")
+        finally:
+            await self._cleanup_temp_files(restore_dir)
+            wanted = {s: await self._restart_after_rollback(s, was_active.get(s, False)) for s in services}
+            started = await self._start_bluez_alsa(services, wanted)
+        if not started:
+            self.update_logger.error("BlueALSA did not start after the rollback")
+            return False
+        return restored
 
     async def _update_qobuz_proxy(self, status: Dict[str, Any]) -> Dict[str, Any]:
         """Updates the qobuz-proxy sidecar (a pip package installed from its tag).

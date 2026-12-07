@@ -334,6 +334,11 @@ BINARY_INSTALLERS = {
         "cmd_install_binary",
         "dest",
     ),
+    "milo-deploy-update install-bluez-alsa": (
+        REPO_ROOT / "rootfs" / "usr" / "local" / "bin" / "milo-deploy-update",
+        "cmd_install_bluez_alsa",
+        "dest",
+    ),
     "milo-client-install-camilladsp": (
         REPO_ROOT / "milo-client" / "rootfs" / "usr" / "local" / "bin" / "milo-client-install-camilladsp",
         None,

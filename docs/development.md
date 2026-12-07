@@ -1223,12 +1223,13 @@ line, nothing to notice. "Audio plays" would have passed it.
    nowhere — every installer refuses a file that is not the declared one. Nothing else — a
    version or digest literal anywhere else fails CI
    (`backend/tests/architecture/test_dependency_manifest.py`). The override is dropped on its
-   own once the manifest declares that version, so nothing is left to clean up. A build-time
-   dependency the image clones by tag (`BLUEZ_ALSA_VERSION`, `ROC_TOOLKIT_VERSION`) has no
-   digest but a `*_COMMIT` line beside it instead, the commit the tag names
+   own once the manifest declares that version, so nothing is left to clean up. A dependency
+   built from a clone of its tag (`BLUEZ_ALSA_VERSION`, `ROC_TOOLKIT_VERSION`) has no digest
+   but a `*_COMMIT` line beside it instead, the commit the tag names
    (`git ls-remote <repo> 'refs/tags/v<version>*'`, the `^{}` line for an annotated tag): the
-   image build refuses a clone whose HEAD is another, so a bump that leaves it stale fails the
-   build. A `QOBUZ_PROXY_VERSION` bump also compiles `qobuz-proxy.lock` again
+   image build, and for bluez-alsa the Update Manager, refuse a clone whose HEAD is another, so
+   a bump that leaves it stale fails the build. roc-toolkit has no in-app update: skip step 1
+   and flash an image built with the new manifest. A `QOBUZ_PROXY_VERSION` bump also compiles `qobuz-proxy.lock` again
    ([The Python lock](#the-python-lock)); CI fails on a lock left at the old version.
 3. In the same edit, move the program's row of `THIRD_PARTY_NOTICES.md`: its version and its
    tag link (and the commit, for a cloned tag), which

@@ -33,6 +33,14 @@ Keys, per program:
                       every install flow checks its download against it, and the
                       root helper checks it again on its own copy. A version past
                       the manifest has none: see UpdateService.declared_sha256.
+    validated_commit_key
+                      in place of digests, for a program built from a git clone
+                      of its tag (bluez-alsa): the `*_COMMIT` line the clone's
+                      HEAD must equal, as the image build checks its own.
+                      Resolved into "validated_commit".
+    upstream          "tags" for a repo that publishes git tags and no GitHub
+                      Release (bluez-alsa): the latest version and the trial list
+                      are then read from its tags.
 
   Install layout
     log_name          the program's own name, for log lines and error strings.
@@ -215,6 +223,36 @@ PROGRAMS = {
         "service_name": "milo-qobuz.service",
         "venv_path": "/var/lib/milo/qobuz/venv",
         "backup_path": "/var/lib/milo/backups/qobuz"
+    },
+    "bluez-alsa": {
+        # The Bluetooth receiver: bluealsad, bluealsactl and bluealsa-aplay,
+        # built on the unit from a clone of the tag, with AAC (see
+        # UpdateService._update_bluez_alsa). Upstream publishes tags only.
+        "name": "Bluetooth",
+        "description": "updates.bluetooth",
+        "commands": {
+            "main": ["/usr/bin/bluealsad", "--version"]
+        },
+        "repo": "arkq/bluez-alsa",
+        "upstream": "tags",
+        "version_regex": r"v(\d+\.\d+\.\d+)",
+        "validated_version_key": "BLUEZ_ALSA_VERSION",
+        "validated_commit_key": "BLUEZ_ALSA_COMMIT",
+        "log_name": "BlueALSA",
+        "binary_path": "/usr/bin/bluealsad",
+        # Stopped writer first: milo-bluealsa-aplay BindsTo= the daemon.
+        "services": ["milo-bluealsa-aplay.service", "milo-bluealsa.service"],
+        "backup_path": "/var/lib/milo/backups/bluez-alsa",
+        # pi-gen's configure line plus --enable-aac, as milo-bluealsa-aac builds
+        # it: held equal to both by test_bluealsa_aac.py.
+        "configure_flags": [
+            "--prefix=/usr", "--localstatedir=/var", "--disable-systemd",
+            "--with-alsaplugindir=/usr/lib/aarch64-linux-gnu/alsa-lib",
+            "--with-bluealsaduser=milo", "--with-bluealsaaplayuser=milo",
+            "--enable-ctl",
+            "--enable-aac",
+            "--enable-aptx", "--enable-aptx-hd", "--with-libfreeaptx",
+        ],
     },
     "navidrome": {
         # Catalog engine behind the Music Library source. `navidrome --version`
