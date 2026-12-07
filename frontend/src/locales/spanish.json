@@ -462,8 +462,6 @@
     "accountSpotify": "Spotify de {name}",
     "jamOf": "Spotify Jam de {names}",
     "jamOthers": "{count} más",
-    "playingOn": "Reproduciendo en {device}",
-    "pausedOn": "En pausa en {device}",
     "addToPlaylist": "Añadir a una playlist",
     "album": "Álbum",
     "artist": "Artista",

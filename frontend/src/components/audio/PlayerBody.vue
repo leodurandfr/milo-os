@@ -33,7 +33,7 @@
           <div v-if="surface === 'full' || sourceOnCard" class="body-source-slot">
             <div class="body-source-row">
               <SourceBar class="body-source" :source="source" :size="surface === 'card' ? 'small' : 'medium'"
-                :label="sourceLabel" :image="sourceImage" />
+                :label="sourceLabel" :image="sourceImage" :device="sourceDevice" />
             </div>
           </div>
         </Transition>
@@ -125,7 +125,7 @@ const emit = defineEmits(['title-click', 'secondary-click']);
 const { isMobile } = useIsMobile();
 // The player's one reading of its state, made by the shell drawing this body.
 const { metadata, controls: sourceControls } = usePlayerState(props.source);
-const { title, secondaryLine, sourceLabel, sourceImage, sourceOnCard, trackKey } = metadata;
+const { title, secondaryLine, sourceLabel, sourceImage, sourceDevice, sourceOnCard, trackKey } = metadata;
 const { controls, phase, liveControls, shownControls, sendSourceCommand } = sourceControls;
 const {
   currentPosition, duration, progressPercentage, seekTo, skip, isPositionInitialized, setTrackWidth
@@ -447,8 +447,9 @@ defineExpose({ swipe });
   -webkit-line-clamp: 2;
 }
 
-/* Its label on the dark card, in the card's ink. */
-.player-body--card .body-source :deep(.source-bar-label) {
+/* Its label and a device's glyph on the dark card, in the card's ink. */
+.player-body--card .body-source {
+  --source-bar-subtle: var(--color-text-on-contrast-secondary);
   color: var(--color-text-on-contrast);
 }
 

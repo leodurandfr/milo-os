@@ -462,8 +462,6 @@
     "accountSpotify": "{name} 的 Spotify",
     "jamOf": "{names} 的 Spotify Jam",
     "jamOthers": "另外 {count} 人",
-    "playingOn": "正在 {device} 上播放",
-    "pausedOn": "已在 {device} 上暂停",
     "addToPlaylist": "添加到播放列表",
     "album": "专辑",
     "artist": "艺术家",

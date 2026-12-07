@@ -462,8 +462,6 @@
     "accountSpotify": "{name} का Spotify",
     "jamOf": "{names} का Spotify Jam",
     "jamOthers": "{count} अन्य",
-    "playingOn": "{device} पर चल रहा है",
-    "pausedOn": "{device} पर रुका हुआ",
     "addToPlaylist": "प्लेलिस्ट में जोड़ें",
     "album": "एल्बम",
     "artist": "कलाकार",

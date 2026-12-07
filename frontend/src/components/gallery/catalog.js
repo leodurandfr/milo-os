@@ -215,6 +215,12 @@ export const ENTRIES = [
     summary: 'Indeterminate spinner, drawn in currentColor at the same optical weight as an icon of the same size — so it can stand in for one. It carries no surface: the light plate it used to offer is AppIcon\'s loading state.',
   },
   {
+    id: 'PlayingBars',
+    group: 'feedback',
+    file: 'components/ui/PlayingBars.vue',
+    summary: 'Music playing: four rounded bars rising and falling about their middle, each on its own period so the four never fall back into step. currentColor, in a size × size box, so it stands in for an icon of that size: the playing track\'s row (TrackRow, in brand), another Spotify device\'s slot in the SourceBar while it plays there. Stepped thirty times a second rather than animated every frame, for the Pi\'s compositor. Milo-Mac draws the same four bars from the same table.',
+  },
+  {
     id: 'Badge',
     group: 'feedback',
     file: 'components/ui/Badge.vue',
@@ -395,7 +401,7 @@ export const ENTRIES = [
     id: 'SourceBar',
     group: 'player',
     file: 'components/audio/SourceBar.vue',
-    summary: 'Where the full player\'s music comes from: an icon at 24px and one label — the station a detected song plays on (its logo then replaces the source\'s AppIcon, or the label\'s generated avatar without one), the show an episode belongs to when the cover is the episode\'s own picture, the sending device, the Spotify account\'s owner, else the source\'s name. AudioPlayerFull decides the label and draws the bar on every source, at the centre of its top row.',
+    summary: 'Where the full player\'s music comes from: an icon at 24px and one label — the station a detected song plays on (its logo then replaces the source\'s AppIcon, or the label\'s generated avatar without one), the show an episode belongs to when the cover is the episode\'s own picture, the sending device, another Spotify device the account plays on (then a pill and no AppIcon: its kind as a glyph, or PlayingBars while it plays, and its name, in the surface\'s subtle ink), the Spotify account\'s owner, else the source\'s name. AudioPlayerFull decides the label and draws the bar on every source, at the centre of its top row.',
   },
   {
     id: 'AudioPlayerFull',

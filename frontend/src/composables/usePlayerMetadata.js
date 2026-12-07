@@ -110,13 +110,36 @@ export function linesOf(current) {
     return {
       ...none,
       barAccount: current.account ?? null,
-      barRemote: remote ? { device: remote.device_name, paused: remote.paused } : null,
+      barRemote: remote ? { device: remote.device_name, type: remote.device_type, playing: !remote.paused } : null,
       barJam: jamOf(current.jam),
       barOnCard: !!remote,
       secondary: true
     };
   }
   return { ...none, secondary: true };
+}
+
+/**
+ * The SvgIcon of a Spotify Connect device, by Spotify's type for it
+ * (`details.remote.device_type`, lowercased): one per kind of device, as
+ * Spotify draws each. Everything that only plays sound — a speaker, a receiver,
+ * a dongle, Cast audio — and every type not known here gets the speaker.
+ * Milo-Mac draws the same grouping (NowPlayingInfo.Elsewhere.symbolName).
+ *
+ * @param {string|null} type
+ * @returns {string} an SvgIcon name
+ */
+export function deviceIconOf(type) {
+  switch (type) {
+    case 'computer': case 'chromebook': return 'deviceComputer';
+    case 'smartphone': return 'deviceSmartphone';
+    case 'tablet': return 'deviceTablet';
+    case 'tv': case 'stb': case 'cast_video': return 'deviceTv';
+    case 'game_console': return 'deviceGameConsole';
+    case 'automobile': case 'car_thing': return 'deviceCar';
+    case 'smartwatch': return 'deviceWatch';
+    default: return 'deviceSpeaker';
+  }
 }
 
 /**
@@ -231,11 +254,9 @@ export function usePlayerMetadata(source) {
   // one language. Nothing identifies the sender on the other receiver channels —
   // the Qobuz proxy only knows the speaker.
   const senderNames = computed(() => formatDeviceNames(session.value?.senders));
-  const remoteLabel = computed(() => {
-    const remote = metadata.value.barRemote;
-    if (!remote) return null;
-    return t(remote.paused ? 'spotify.pausedOn' : 'spotify.playingOn', { device: remote.device });
-  });
+  // Another device is named as Spotify names it: its kind as an icon
+  // (sourceDevice), then its name — no verb, so nothing to translate.
+  const remoteLabel = computed(() => metadata.value.barRemote?.device || null);
   const jamLabel = computed(() => {
     const jam = metadata.value.barJam;
     if (!jam) return null;
@@ -252,6 +273,13 @@ export function usePlayerMetadata(source) {
   );
   // The icon's replacement: a named station's logo, a show's image.
   const sourceImage = computed(() => (senderNames.value ? null : metadata.value.barImage));
+  // When the label is another device's: its icon, drawn before its name in a
+  // pill — or, while it plays there, the playing bars (SourceBar).
+  const sourceDevice = computed(() => {
+    const remote = metadata.value.barRemote;
+    if (!remote || senderNames.value || metadata.value.barLabel) return null;
+    return { icon: deviceIconOf(remote.type), playing: remote.playing };
+  });
   // Whether the playing bar's card draws it as well — see linesOf.
   const sourceOnCard = computed(() => metadata.value.barOnCard);
 
@@ -275,7 +303,7 @@ export function usePlayerMetadata(source) {
   const trackKey = computed(() => `${metadata.value.title}|${metadata.value.artist}`);
 
   return {
-    metadata, title, secondaryLine, sourceLabel, sourceImage, sourceOnCard,
+    metadata, title, secondaryLine, sourceLabel, sourceImage, sourceDevice, sourceOnCard,
     artwork, fallback, stationAvatarSvg, artworkAnnounced, trackKey
   };
 }

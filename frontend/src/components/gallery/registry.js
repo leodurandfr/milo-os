@@ -70,6 +70,7 @@ import Dropdown from '@/components/ui/Dropdown.vue';
 import RangeSlider from '@/components/ui/RangeSlider.vue';
 import DoubleRangeSlider from '@/components/ui/DoubleRangeSlider.vue';
 import LoadingSpinner from '@/components/ui/LoadingSpinner.vue';
+import PlayingBars from '@/components/ui/PlayingBars.vue';
 import Badge from '@/components/ui/Badge.vue';
 import NoticeBox from '@/components/ui/NoticeBox.vue';
 import NotificationBanner from '@/components/ui/NotificationBanner.vue';
@@ -528,6 +529,12 @@ export const REGISTRY = {
   LoadingSpinner: {
     component: LoadingSpinner,
     args: { size: 48 },
+    overrides: { size: PIXEL_SIZE }
+  },
+
+  PlayingBars: {
+    component: PlayingBars,
+    args: { size: 24 },
     overrides: { size: PIXEL_SIZE }
   },
 

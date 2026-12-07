@@ -76,6 +76,14 @@ import userSoundIcon from '@/assets/icons/user-sound.svg?raw'
 import vinylRecordIcon from '@/assets/icons/vinyl-record.svg?raw'
 import musicNoteIcon from '@/assets/icons/music-note.svg?raw'
 import spotifyIcon from '@/assets/icons/spotify.svg?raw'
+import deviceComputerIcon from '@/assets/icons/devices/computer.svg?raw'
+import deviceSmartphoneIcon from '@/assets/icons/devices/smartphone.svg?raw'
+import deviceTabletIcon from '@/assets/icons/devices/tablet.svg?raw'
+import deviceSpeakerIcon from '@/assets/icons/devices/speaker.svg?raw'
+import deviceTvIcon from '@/assets/icons/devices/tv.svg?raw'
+import deviceGameConsoleIcon from '@/assets/icons/devices/game-console.svg?raw'
+import deviceCarIcon from '@/assets/icons/devices/car.svg?raw'
+import deviceWatchIcon from '@/assets/icons/devices/watch.svg?raw'
 
 const icons = {
   play: playIcon,
@@ -144,7 +152,15 @@ const icons = {
   userSound: userSoundIcon,
   vinylRecord: vinylRecordIcon,
   musicNote: musicNoteIcon,
-  spotify: spotifyIcon
+  spotify: spotifyIcon,
+  deviceComputer: deviceComputerIcon,
+  deviceSmartphone: deviceSmartphoneIcon,
+  deviceTablet: deviceTabletIcon,
+  deviceSpeaker: deviceSpeakerIcon,
+  deviceTv: deviceTvIcon,
+  deviceGameConsole: deviceGameConsoleIcon,
+  deviceCar: deviceCarIcon,
+  deviceWatch: deviceWatchIcon
 }
 
 /**

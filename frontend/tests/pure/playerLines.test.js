@@ -15,7 +15,8 @@
  * station's label and picture stop travelling with the detection.
  */
 import { describe, it, expect } from 'vitest';
-import { linesOf } from '@/composables/usePlayerMetadata';
+import { linesOf, deviceIconOf } from '@/composables/usePlayerMetadata';
+import { ICON_NAMES } from '@/components/ui/SvgIcon.vue';
 
 const STATION = { name: 'Radio Nova', favicon: 'https://nova.fr/logo.png' };
 const SONG = { title: 'Says', artist: 'Nils Frahm', artwork: 'https://cdn/says.jpg' };
@@ -35,9 +36,22 @@ describe('the source bar on the playing bar’s card', () => {
   });
 
   it('shows where another device plays, since nothing else on the card says it is not here', () => {
-    const lines = linesOf({ kind: 'spotify', account: 'owner', remote: { device_name: 'iPhone', paused: true } });
+    const lines = linesOf({
+      kind: 'spotify', account: 'owner', remote: { device_name: 'iPhone', device_type: 'smartphone', paused: true }
+    });
     expect(lines.barOnCard).toBe(true);
-    expect(lines.barRemote).toEqual({ device: 'iPhone', paused: true });
+    expect(lines.barRemote).toEqual({ device: 'iPhone', type: 'smartphone', playing: false });
+  });
+
+  it.each([
+    ['computer', 'deviceComputer'], ['chromebook', 'deviceComputer'], ['smartphone', 'deviceSmartphone'],
+    ['tablet', 'deviceTablet'], ['tv', 'deviceTv'], ['stb', 'deviceTv'], ['cast_video', 'deviceTv'],
+    ['game_console', 'deviceGameConsole'], ['automobile', 'deviceCar'], ['car_thing', 'deviceCar'],
+    ['smartwatch', 'deviceWatch'], ['speaker', 'deviceSpeaker'], ['avr', 'deviceSpeaker'],
+    ['cast_audio', 'deviceSpeaker'], ['unknown', 'deviceSpeaker'], [null, 'deviceSpeaker'],
+  ])('draws a %s as %s, as Spotify gives each kind of device its own icon', (type, icon) => {
+    expect(deviceIconOf(type)).toBe(icon);
+    expect(ICON_NAMES).toContain(icon);
   });
 
   it.each([
