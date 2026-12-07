@@ -274,7 +274,10 @@ Spotify app, and guests join the way the app offers.
 
 **Codecs (sink side):**
 - The image builds `--enable-aptx --enable-aptx-hd --with-libfreeaptx`: SBC, aptX
-  and aptX HD. The decoder set is what the *sender* picks from, so an Apple device,
+  and aptX HD. A built decoder is not an offered one: `bluealsad` enables SBC and
+  AAC alone unless `-c` names a codec, so `milo-bluealsa.service` passes
+  `-c aptX -c aptX-HD` (held by `test_bluealsa_aac.py`); until 2026-12-07 it did
+  not, and an aptX phone streamed SBC. The decoder set is what the *sender* picks from, so an Apple device,
   which offers only AAC and SBC, streams SBC until the unit has AAC
 - **AAC is built by the unit, not shipped**: its only decoder, `fdk-aac`, carries a
   license incompatible with the GPL (Debian ships it in `non-free`), and `bluealsad`

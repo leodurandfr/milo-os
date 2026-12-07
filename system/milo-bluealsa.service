@@ -11,7 +11,11 @@ BindsTo=milo-backend.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/bluealsad -S -p a2dp-sink
+# BlueALSA enables only SBC and AAC by default: a decoder the build carries
+# (pi-gen's --enable-aptx/--enable-aptx-hd) is offered to a sender only when -c
+# names it. Without these, aptX was compiled and never used (found 2026-12-07).
+# Held by test_bluealsa_aac.py::test_every_codec_the_image_builds_is_enabled.
+ExecStart=/usr/bin/bluealsad -S -p a2dp-sink -c aptX -c aptX-HD
 User=milo
 Group=audio
 # The per-device storage bluealsa is built to keep (--localstatedir=/var in the

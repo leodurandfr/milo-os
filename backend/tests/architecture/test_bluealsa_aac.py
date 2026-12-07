@@ -86,6 +86,42 @@ def test_the_aac_build_is_the_image_build_plus_aac():
     assert "--enable-aac" not in stage, "the image must not build AAC: fdk-aac is not redistributable"
 
 
+# A codec configure flag and the name `bluealsad -c` takes for it. SBC and AAC
+# are enabled by BlueALSA itself; every other decoder is built and then offered
+# to no sender unless the unit names it.
+_CODEC_ENABLED_BY_DEFAULT = {"--enable-aac"}
+_CODEC_FLAGS = {
+    "--enable-aptx": "aptX",
+    "--enable-aptx-hd": "aptX-HD",
+    "--enable-faststream": "FastStream",
+    "--enable-lc3plus": "LC3plus",
+    "--enable-ldac": "LDAC",
+    "--enable-lhdc": "LHDC",
+    "--enable-mp3lame": "MP3",
+    "--enable-mpg123": "MP3",
+    "--enable-opus": "Opus",
+}
+# Configure flags that build no A2DP decoder.
+_NOT_A_CODEC = {"--enable-ctl", "--disable-systemd"}
+
+
+def test_every_codec_the_image_builds_is_enabled():
+    """aptX and aptX HD were built into every image and enabled on none: the
+    daemon offers only SBC and AAC unless `-c` names a codec, so an aptX phone
+    streamed SBC and nothing said so (found 2026-12-07)."""
+    stage = _stage_configure_flags()
+    exec_start = _unit(BLUEALSA_UNIT)["Service"]["ExecStart"].split()
+    assert exec_start[0] == "/usr/bin/bluealsad", exec_start
+    enabled = {exec_start[i + 1] for i, arg in enumerate(exec_start[:-1]) if arg == "-c"}
+    built = [f for f in stage if f.startswith("--enable-") and f not in _NOT_A_CODEC]
+    assert built, stage
+    for flag in built:
+        if flag in _CODEC_ENABLED_BY_DEFAULT:
+            continue
+        assert flag in _CODEC_FLAGS, f"{flag}: say which `-c` name it builds, or that it builds no codec"
+        assert _CODEC_FLAGS[flag] in enabled, f"{flag} is built but milo-bluealsa.service never enables it"
+
+
 def test_the_marker_is_one_path():
     """The unit skips once the script's marker exists: the two spellings must agree."""
     conditions = _unit_values(BUILD_UNIT, "Unit", "ConditionPathExists")
