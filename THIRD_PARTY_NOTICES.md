@@ -25,7 +25,7 @@ from `rootfs/usr/local/bin/milo-qobuz` in this repository.
 
 | Program | Version | Manifest line | License | Source | In the image as |
 |---|---|---|---|---|---|
-| go-librespot (Spotify Connect) | 0.10.7 | `GO_LIBRESPOT_VERSION` | GPL-3.0 (to confirm: `-only` or `-or-later`) | https://github.com/devgianlu/go-librespot/tree/v0.10.7 | not in the image: upstream's arm64 binary, downloaded by the unit (section 2) |
+| go-librespot (Spotify Connect) | 0.10.8 | `GO_LIBRESPOT_VERSION` | GPL-3.0 (to confirm: `-only` or `-or-later`) | https://github.com/devgianlu/go-librespot/tree/v0.10.8 | not in the image: upstream's arm64 binary, downloaded by the unit (section 2) |
 | shairport-sync (AirPlay 2) | 5.6.3 | `SHAIRPORT_SYNC_VERSION` | MIT, with BSD-3-Clause and ISC parts (file by file, as upstream's `LICENSES` lists) | https://github.com/mikebrady/shairport-sync/tree/5.6.3 | built from the tag's source archive |
 | NQPTP (AirPlay 2 timing) | 1.2.9 | `NQPTP_VERSION` | GPL-2.0-only | https://github.com/mikebrady/nqptp/tree/1.2.9 | built from the tag's source archive |
 | Snapcast (snapserver, snapclient) | 0.35.0 | `SNAPCAST_VERSION` | GPL-3.0-or-later | https://github.com/snapcast/snapcast/tree/v0.35.0 | upstream's arm64 Debian packages |
