@@ -86,6 +86,9 @@ class TestCheck:
     @pytest.mark.parametrize("programs, satellites", [
         ({"milo": {"update_available": True}}, []),
         ({"go-librespot": {"update_available": True}}, []),
+        # Upstream past the manifest: the screen's button installs it.
+        ({"go-librespot": {"update_available": False,
+                           "latest": {"upstream": {"version": "0.10.8", "ahead": True}}}}, []),
         ({}, [_satellite(app_payload="old")]),
         ({}, [_satellite(snapclient_version="0.34.0")]),
         ({}, [_satellite(camilladsp_version="3.0.0")]),
@@ -94,6 +97,18 @@ class TestCheck:
         service, _, _, state_machine = _world(programs=programs, satellites=satellites)
         await service.check()
         assert _announced(state_machine) == [True]
+
+    @pytest.mark.parametrize("program", [
+        # Upstream not ahead of the manifest (or the unit already runs it).
+        {"update_available": False, "latest": {"upstream": {"version": "0.10.7", "ahead": False}}},
+        # Past the manifest: the "validated" target is the return, kept in the
+        # menu — the screen lights no button for it.
+        {"update_available": True, "latest": {"validated": {"version": "0.10.7"}}},
+    ])
+    async def test_a_row_without_a_lit_button_leaves_the_dot_out(self, program):
+        service, _, _, state_machine = _world(programs={"go-librespot": program})
+        await service.check()
+        assert _announced(state_machine) == [False]
 
     async def test_a_check_that_failed_offers_nothing(self):
         """A rate limit is not an update: the dot claims only what was read."""

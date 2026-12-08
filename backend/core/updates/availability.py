@@ -17,7 +17,8 @@ screen corrects a dot that a GitHub release published since the last check had
 left stale, with no request of its own.
 
 The answer is the screen's own: a row counts iff the screen would light its
-button (`update_available`, and for a satellite its two siblings). A check that
+button (`program_offered` — the manifest's version or upstream's past it — and
+for a satellite `satellite_offers`'s three). A check that
 failed counts as nothing offered — the dot claims an update only where one was
 read. Each half is kept apart, so a read of one leaves the other's answer as it
 was.
@@ -45,6 +46,22 @@ FIRST_CHECK_DELAY_S = 120
 CHECK_INTERVAL_S = 6 * 3600
 
 SATELLITE_OFFERS = ("update_available", "app_update_available", "camilladsp_update_available")
+
+
+def program_offered(program: Dict[str, Any]) -> bool:
+    """Whether the screen lights a local program's button, decided as its row is.
+
+    Two offers light the same button (UpdateManager.vue's `rows`): catching up
+    with the manifest (`update_available`, unless a `validated` block says the
+    unit sits past it — that target is the return, kept in the menu), and what
+    upstream published past the manifest (`latest.upstream.ahead`, already
+    cleared by `VersionService` when the unit runs that release). Counting the
+    first alone left the dot out while the screen offered a new go-librespot.
+    """
+    latest = program.get("latest") or {}
+    if program.get("update_available") is True and not latest.get("validated"):
+        return True
+    return (latest.get("upstream") or {}).get("ahead") is True
 
 
 def satellite_offers(
@@ -210,7 +227,7 @@ class UpdateAvailabilityService:
 
     @staticmethod
     def _offered(rows: Iterable[Dict[str, Any]]) -> bool:
-        return any(row.get("update_available") is True for row in rows)
+        return any(program_offered(row) for row in rows)
 
     @staticmethod
     def _satellites_offer(satellites: List[Dict[str, Any]]) -> bool:
