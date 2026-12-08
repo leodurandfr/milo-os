@@ -32,6 +32,7 @@ from backend.shared.background import BackgroundTaskSet
 from backend.sources.music_library.data import MusicLibraryDataService
 from backend.sources.music_library.libraries import NavidromeLibraryService
 from backend.sources.music_library.models import ShareRequest
+from backend.sources.music_library.navidrome_artwork import refresh_uncovered_albums
 from backend.sources.music_library.navidrome_client import CATALOG_UNREACHABLE
 from backend.sources.music_library.storage import NavidromeProvider, StorageManager
 
@@ -154,7 +155,7 @@ class NetworkShareService:
         self._libraries = NavidromeLibraryService(on_storages_changed)
         self._storage = StorageManager(
             navidrome_provider, self._sync_libraries, self.note_scan_started,
-            self.scan_targets,
+            self.scan_targets, on_scan_requested=refresh_uncovered_albums,
         )
         self._navidrome_provider = navidrome_provider
         # The merged-album cache lives with the catalog, not here; a share change

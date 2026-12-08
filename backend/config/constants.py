@@ -88,6 +88,11 @@ NAVIDROME_DATA_DIR = MILO_DATA_DIR / "navidrome"   # Navidrome DataFolder (DB, c
 # Service-account credentials, provisioned once on first boot by
 # milo-navidrome-provision (milo-owned, 0600). Never in settings.json or WS.
 NAVIDROME_CRED_FILE = NAVIDROME_DATA_DIR / "milo-service.cred"
+# Navidrome's own CLI, for the one verb its APIs lack (artwork refresh — see
+# music_library/navidrome_artwork.py). Run as milo with the unit's config file.
+NAVIDROME_BIN = "/usr/local/bin/navidrome"
+NAVIDROME_CONFIG_FILE = NAVIDROME_DATA_DIR / "navidrome.toml"
+NAVIDROME_DB_FILE = NAVIDROME_DATA_DIR / "navidrome.db"
 NAVIDROME_HOST = "127.0.0.1"
 NAVIDROME_PORT = 4533
 NAVIDROME_URL = f"http://{NAVIDROME_HOST}:{NAVIDROME_PORT}"

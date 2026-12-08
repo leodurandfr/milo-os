@@ -736,3 +736,60 @@ async def test_no_mounted_library_asks_for_no_scan(navidrome, targets):
 
     navidrome.start_scan.assert_not_awaited()
     scanning.assert_not_awaited()
+
+
+
+# === the after-scan hook (a storage space came back) ===============================
+#
+# Navidrome never re-resolves a cover it gave up on while a key was away, and the
+# incremental scan an unchanged key gets does not either (navidrome_artwork.py).
+# The hook is how every scan Milō asks for gets that done; these pin when it runs.
+
+
+def _manager_with_scan_hook(navidrome, targets=(2, 6)):
+    hook = AsyncMock()
+    mgr = StorageManager(
+        _navidrome_provider(navidrome), AsyncMock(), AsyncMock(),
+        AsyncMock(return_value=list(targets)), on_scan_requested=hook,
+    )
+    return mgr, hook
+
+
+async def test_a_mount_hands_the_scanned_libraries_to_the_hook(navidrome):
+    """Without it, a key plugged back in keeps its catalog but not its covers.
+    It runs after the scan is asked for and announced, never instead of it."""
+    mgr, hook = _manager_with_scan_hook(navidrome)
+    order = []
+    navidrome.start_scan.side_effect = lambda ids: order.append("scan") or ScanRequest.STARTED
+    hook.side_effect = lambda client, ids: order.append(("hook", client, ids))
+    with patch("asyncio.create_subprocess_exec",
+               return_value=_proc(stdout=b"/media/milo/IPOD\n")):
+        await mgr._mount("/dev/sda2", "1234-ABCD", "IPOD")
+    assert order == ["scan", ("hook", navidrome, [2, 6])]
+
+
+async def test_a_scan_navidrome_did_not_take_runs_no_hook(navidrome):
+    """A catalog that is down has no albums to list; the next accepted scan does it."""
+    mgr, hook = _manager_with_scan_hook(navidrome)
+    for outcome in (ScanRequest.UNAVAILABLE, ScanRequest.REFUSED):
+        navidrome.start_scan.return_value = outcome
+        await mgr.request_scan()
+    hook.assert_not_awaited()
+
+
+async def test_nothing_mounted_runs_no_hook(navidrome):
+    mgr, hook = _manager_with_scan_hook(navidrome, targets=())
+    await mgr.request_scan()
+    navidrome.start_scan.assert_not_awaited()
+    hook.assert_not_awaited()
+
+
+async def test_a_failing_hook_does_not_undo_the_scan(navidrome, caplog):
+    """The scan is asked for and announced before the hook; a hook that raises
+    is logged and the mount completes."""
+    mgr, hook = _manager_with_scan_hook(navidrome)
+    hook.side_effect = RuntimeError("boom")
+    with caplog.at_level(logging.WARNING, logger="source.music_library.storage"):
+        await mgr.request_scan()
+    navidrome.start_scan.assert_awaited_once()
+    assert "boom" in caplog.text

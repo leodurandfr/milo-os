@@ -64,6 +64,11 @@ ScanningHook = Callable[[], Awaitable[None]]
 # Navidrome could not be asked; an empty list when nothing is mounted.
 ScanTargetsHook = Callable[[], Awaitable[Optional[List[int]]]]
 
+# Called once Navidrome accepted a scan of the given libraries (the mounted
+# ones): a storage space that came back needs what the scan does not do for it,
+# its covers — see navidrome_artwork.py, the one production hook.
+ScanRequestedHook = Callable[[NavidromeClient, List[int]], Awaitable[object]]
+
 # Filesystems worth mounting — mirrors milo-mount's allowlist. The helper is the
 # real security boundary and re-validates independently; this is only a fast
 # pre-filter so we don't shell out for a partition Navidrome couldn't read anyway.
@@ -167,6 +172,8 @@ class StorageManager:
         on_storage_changed: StorageChangedHook,
         on_scanning: ScanningHook,
         scan_targets: ScanTargetsHook,
+        *,
+        on_scan_requested: Optional[ScanRequestedHook] = None,
     ) -> None:
         self.logger = logger
         self._loop: Optional[asyncio.AbstractEventLoop] = None
@@ -178,6 +185,7 @@ class StorageManager:
         self._on_storage_changed = on_storage_changed
         self._on_scanning = on_scanning
         self._scan_targets = scan_targets
+        self._on_scan_requested = on_scan_requested
         # Serializes mount/unmount so concurrent hotplug events can't race on the
         # mountpoint table or the helpers.
         self._lock = asyncio.Lock()
@@ -684,6 +692,16 @@ class StorageManager:
         except Exception as exc:
             self.logger.warning("Deferred Navidrome rescan failed: %s", exc)
 
+    async def _scan_requested(self, client: NavidromeClient, library_ids: List[int]) -> None:
+        """Hand the scanned libraries to the layer above. Best-effort: the scan
+        is asked for and announced already, and nothing here may undo that."""
+        if self._on_scan_requested is None:
+            return
+        try:
+            await self._on_scan_requested(client, library_ids)
+        except Exception as exc:
+            self.logger.warning("After-scan step failed: %s", exc)
+
     async def _start_scan(self, client: NavidromeClient) -> None:
         """Where every scan asked through :meth:`request_scan` (a mount or a
         replug, the source opening, Navidrome or a share coming back) is asked
@@ -706,6 +724,7 @@ class StorageManager:
             return
         if outcome is ScanRequest.STARTED:
             await self._on_scanning()
+            await self._scan_requested(client, library_ids)
         elif outcome is ScanRequest.REFUSED:
             self.logger.warning("Navidrome refused the scan request")
         elif outcome is ScanRequest.UNAVAILABLE:
