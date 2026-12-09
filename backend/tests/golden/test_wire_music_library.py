@@ -7,6 +7,7 @@ from backend.core import audio_source
 from backend.core.models.audio_state import AudioSource
 from backend.shared import mpv_audio_source
 from backend.sources.music_library import source as library_module
+from backend.sources.music_library.navidrome_client import CoverArt
 from backend.sources.music_library.source import MusicLibrarySource
 from backend.tests.golden.harness import (
     AsyncioProxy, EventMpv, TickGate, Wire, check_recording, instant_short_sleep,
@@ -44,10 +45,13 @@ USB_KEY = {
 
 
 class FakeNavidrome:
-    """The Subsonic client as playback uses it: stream URLs and scrobbles."""
+    """The Subsonic client as playback uses it: stream URLs, scrobbles, and the
+    cover bytes the session's artwork is compared by (none unless a test sets
+    them, as for a library whose files carry no art)."""
 
     def __init__(self) -> None:
         self.scrobbles = []
+        self.covers = {}
 
     @classmethod
     def from_cred_file(cls, *a, **k):
@@ -59,6 +63,10 @@ class FakeNavidrome:
     async def scrobble(self, song_id, submission=True):
         self.scrobbles.append((song_id, submission))
         return True
+
+    async def get_cover_art(self, cover_id, size=None):
+        data = self.covers.get(cover_id)
+        return CoverArt(data, "image/jpeg", True) if data is not None else None
 
     def __getattr__(self, name):
         raise AttributeError(f"FakeNavidrome has no '{name}' — add it")

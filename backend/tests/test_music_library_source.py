@@ -682,6 +682,43 @@ class TestMetadata:
         assert data["repeat"] == "off"
         assert data["track_id"] == "s2"
 
+    async def test_the_artwork_stays_put_while_the_next_cover_is_the_same_picture(self, rig):
+        """An iPod album: each track names its own copy of the album's cover
+        (mf-<track id>), byte for byte the same. Breaks: the artwork changes
+        URL at every "next", and the kiosk, Milo-Mac's Now Playing and the
+        iPhone's lock screen reload the same image."""
+        tracks = [dict(t, coverArt=f"mf-{t['id']}") for t in TRACKS]
+        await rig.select()
+        navidrome = await rig.source.get_navidrome_client()
+        navidrome.covers.update({"mf-s1": b"album", "mf-s2": b"album", "mf-s3": b"another"})
+        await play(rig, tracks=tracks)
+        # The current track's cover and its neighbours' are learnt in the
+        # background, ahead of the press.
+        await settle()
+        assert session(rig)["artwork"] == "/api/music-library/cover/mf-s1"
+
+        await rig.command("next")
+        assert session(rig)["title"] == "Two"
+        assert session(rig)["artwork"] == "/api/music-library/cover/mf-s1"
+
+        await settle()
+        await rig.command("next")
+        assert session(rig)["title"] == "Three"
+        assert session(rig)["artwork"] == "/api/music-library/cover/mf-s3"
+
+    async def test_a_cover_not_learnt_yet_is_published_as_its_own(self, rig):
+        """No bytes to compare (a library whose files carry no art, Navidrome
+        restarting): each track's own cover id goes out, as before. Breaks: a
+        cover held over a track whose picture nothing proved the same."""
+        tracks = [dict(t, coverArt=f"mf-{t['id']}") for t in TRACKS]
+        await rig.select()
+        await play(rig, tracks=tracks)
+        await settle()
+
+        await rig.command("next")
+
+        assert session(rig)["artwork"] == "/api/music-library/cover/mf-s2"
+
     def test_cover_url_falls_back_to_the_album_cover(self, source):
         assert source._cover_url({"albumId": "ab9"}) == "/api/music-library/cover/al-ab9"
         assert source._cover_url({}) is None

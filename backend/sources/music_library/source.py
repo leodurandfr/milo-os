@@ -76,6 +76,7 @@ from backend.sources.music_library.models import (
 )
 from backend.shared.artwork_resolver import ArtworkResolver
 from backend.sources.music_library.album_covers import AlbumCoverService, album_cover_id
+from backend.sources.music_library.cover_identity import CoverIdentity
 from backend.sources.music_library.artist_images import ArtistImageService
 from backend.sources.music_library.navidrome_client import (
     NavidromeAuthError,
@@ -276,6 +277,11 @@ class MusicLibrarySource(MpvAudioSource):
             self.get_navidrome_client, ArtworkResolver(settings_service),
             on_found=self._announce_cover,
         )
+        # Which cover ids are one picture (an iPod names each track's copy of
+        # its album's cover apart), and the cover the session last published:
+        # kept while the next track's is the same picture (see _session_cover).
+        self._cover_identity = CoverIdentity(self.get_navidrome_client)
+        self._published_cover: Optional[str] = None
         # Why the library cannot play now, as of the last
         # storage picture broadcast_storages() saw: no mounted storage bearing a
         # library, or no catalog (Navidrome not answering / not provisioned).
@@ -983,6 +989,7 @@ class MusicLibrarySource(MpvAudioSource):
         await self._walk_bg.cancel_all()
         await self._artist_images.cleanup()
         await self._album_covers.cleanup()
+        await self._cover_identity.cleanup()
         await super().shutdown()
 
     def _resume_content(self, session: "LibrarySession"):
@@ -1872,12 +1879,43 @@ class MusicLibrarySource(MpvAudioSource):
     # METADATA / STATE
     # =========================================================================
 
-    def _cover_url(self, song: Dict[str, Any]) -> Optional[str]:
-        """Our cover proxy URL for a song's art (its coverArt id, else its album's)."""
-        cover_id = song.get("coverArt") or (
+    @staticmethod
+    def _cover_id(song: Dict[str, Any]) -> Optional[str]:
+        """A song's cover id: its coverArt, else its album's."""
+        return song.get("coverArt") or (
             album_cover_id(song["albumId"]) if song.get("albumId") else None
         )
+
+    def _cover_url(self, song: Dict[str, Any]) -> Optional[str]:
+        """Our cover proxy URL for a song's art (its coverArt id, else its album's)."""
+        return self._url_for_cover(self._cover_id(song))
+
+    @staticmethod
+    def _url_for_cover(cover_id: Optional[str]) -> Optional[str]:
         return f"/api/music-library/cover/{cover_id}" if cover_id else None
+
+    def _session_cover(self, session: "LibrarySession") -> Optional[str]:
+        """The cover the session publishes: the current track's, unless it is
+        the picture already published under another id.
+
+        An iPod's tracks each name their own copy of the album's cover
+        (cover_identity.py); published as is, the artwork changed URL at every
+        track and every client reloaded the same image. The covers around the
+        current track are learnt here, ahead of "next"; one not learnt yet
+        counts as a new picture. Idempotent: the view is composed on every
+        publish, and asked twice it answers the same.
+        """
+        queue, index = session.queue, session.index
+        own = self._cover_id(queue[index])
+        self._cover_identity.learn(
+            self._cover_id(queue[i]) for i in (index - 1, index, index + 1)
+            if 0 <= i < len(queue)
+        )
+        published = self._published_cover
+        if own and published and own != published and self._cover_identity.same_picture(own, published):
+            return published
+        self._published_cover = own
+        return own
 
     # The view. A live queue and a saved one read the same:
     # only where the numbers come from differs.
@@ -1899,7 +1937,7 @@ class MusicLibrarySource(MpvAudioSource):
             "title": current.get("title"),
             "artist": current.get("artist"),
             "album": current.get("album"),
-            "artwork": self._cover_url(current),
+            "artwork": self._url_for_cover(self._session_cover(session)),
             "duration_ms": session.duration * 1000 or None,
         }
 
