@@ -818,6 +818,8 @@ const RAW_EVENTS = [
   // Storage spaces music is browsed from: a USB key plugged in or pulled, a
   // share written, and the counts growing while Navidrome indexes.
   ['source', 'storages_changed', musicLibraryStore.handleStoragesEvent],
+  // A library cover found online after a view drew it missing: ask again.
+  ['source', 'cover_found', musicLibraryStore.handleCoverFound],
   // The Spotify accounts Milō keeps: one kept, described or forgotten.
   ['source', 'profiles_changed', spotifyStore.applyProfiles],
   // The last Milō update's banner, closed on another screen.

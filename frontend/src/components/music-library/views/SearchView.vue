@@ -53,7 +53,7 @@
               <TrackRow
                 v-for="(song, idx) in results.songs"
                 :key="song.id"
-                v-memo="[song, idx, song.id === store.currentTrackId, song.id === store.currentTrackId && store.isPlaying]"
+                v-memo="[song, idx, song.id === store.currentTrackId, song.id === store.currentTrackId && store.isPlaying, store.coverVersions]"
                 :song="song"
                 :number="idx + 1"
                 :current="song.id === store.currentTrackId"

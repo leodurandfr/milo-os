@@ -5,7 +5,7 @@
 
 Every frame on `/ws` is an envelope `{category, type, origin, data, timestamp}`. `data` is the event's payload, described below; `origin` is its `source` field when it has one, else the category; `timestamp` is UTC seconds since the epoch. Besides these events the server sends `{"category": "system", "type": "ping", "timestamp": …}` every 30 seconds, with no `data`.
 
-76 `(category, type)` pairs. **Contracted** marks what Milo-Mac or Milo-iOS relies on: a change to it is listed under *API and integration changes* in the release notes. Everything else is **internal** and may change in any release. See [Integration](../integration.md#stability).
+77 `(category, type)` pairs. **Contracted** marks what Milo-Mac or Milo-iOS relies on: a change to it is listed under *API and integration changes* in the release notes. Everything else is **internal** and may change in any release. See [Integration](../integration.md#stability).
 
 | Event | Stability |
 |---|---|
@@ -23,6 +23,7 @@ Every frame on `/ws` is an envelope `{category, type, origin, data, timestamp}`.
 | [`source/favorite_removed`](#sourcefavorite_removed) | internal |
 | [`source/favorite_modified`](#sourcefavorite_modified) | internal |
 | [`source/storages_changed`](#sourcestorages_changed) | internal |
+| [`source/cover_found`](#sourcecover_found) | internal |
 | [`source/profiles_changed`](#sourceprofiles_changed) | internal |
 | [`volume/volume_changed`](#volumevolume_changed) | contracted |
 | [`settings/language_changed`](#settingslanguage_changed) | internal |
@@ -243,6 +244,15 @@ The storage spaces the music library is read from changed, or a scan of them sta
 | `source` | "music_library" |
 | `storages` | object[] |
 | `scanning` | boolean |
+
+### source/cover_found
+
+Milō found online a cover the music library had none for: an album's, whose files carry no picture, or an artist's photo.
+
+| Field | Type |
+|---|---|
+| `source` | "music_library" |
+| `cover_id` | string |
 
 ### source/profiles_changed
 

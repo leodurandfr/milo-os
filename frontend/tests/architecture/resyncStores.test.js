@@ -513,6 +513,9 @@ const DELTA_ONLY = new Map([
   ['updates.satellitesAwaitingReturn', 'this tab\'s own poll for a satellite an update restarted, '
     + 'set and cleared by that poll; the fleet it waits on is what resync() refetches'],
   ['radio.searchResults', SEARCH_VIEW],
+  ['musicLibrary.coverVersions', 'a cover found online after a view drew it missing: a push '
+    + 'missed while the tab slept leaves that one image missing until its view is drawn anew, '
+    + 'and the server offers no list of what it found'],
 ]);
 
 /** App.vue's script, comments out: an apostrophe in prose would derail the paren matcher. */

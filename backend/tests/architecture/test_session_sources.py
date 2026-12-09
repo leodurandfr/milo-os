@@ -320,6 +320,9 @@ STATELESS_TASKS = {
                     "it fills the album cache and its count memo, no session or view",
     "_send_scrobble": "Music Library's scrobble, one HTTP call to Navidrome whose failure "
                       "costs a log line",
+    "_announce_cover": "Music Library's cover_found push, called by the cover services when "
+                       "a background lookup caches a cover: one broadcast of the cover id, "
+                       "no session or view",
     "_harvest": "Spotify keeps the signed-in account's credentials in the profiles store; "
                 "it reads `_harvested` only under the store's lock, which a forget takes "
                 "after clearing it, so the decision cannot go stale",

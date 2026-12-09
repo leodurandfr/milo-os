@@ -155,10 +155,13 @@ class ArtistImageService:
     the cover route calls it when Navidrome has no art for an ``ar-`` id.
     """
 
-    def __init__(self, get_client) -> None:
+    def __init__(self, get_client, on_found=None) -> None:
         # Async accessor for the shared Navidrome client (built lazily by the
         # source) — used only to turn a cover id into an artist name.
         self._get_client = get_client
+        # Async, given the cover id of a photo a background search just found:
+        # the source pushes it to the clients that drew the artist without one.
+        self._on_found = on_found
         # Serialises Deezer calls and spaces them; see _MIN_INTERVAL.
         self._lock = asyncio.Lock()
         self._last_call = 0.0
@@ -176,7 +179,14 @@ class ArtistImageService:
         # The searches in flight, one per artist however many screens ask —
         # get_cover never waits on Deezer (see there).
         self._bg = BackgroundTaskSet(logger, "artist_images")
-        self._pending: set = set()
+        self._pending: Dict[str, asyncio.Task] = {}
+
+    async def settle(self) -> None:
+        """Wait for the searches in flight to end."""
+        # Waits only: a lookup's failure is reported by the task set's own
+        # done callback, at ERROR.
+        while self._pending:
+            await asyncio.wait(list(self._pending.values()))
 
     async def cleanup(self) -> None:
         await self._bg.cancel_all()
@@ -200,7 +210,8 @@ class ArtistImageService:
         the Artists tab asks for dozens of photos together — answered inline,
         they held every connection the kiosk's browser opens to Milō, and a
         "next" pressed meanwhile waited behind them (album_covers.py measured
-        it). The photo shows the next time the artist is drawn.
+        it). A photo found is announced through ``on_found``, which is what
+        has the views that drew the artist without one ask again.
 
         None for any other kind of id, so the cover route can call this on every
         miss without deciding what kind of item it was looking at.
@@ -218,19 +229,20 @@ class ArtistImageService:
         if cached:
             return cached, "image/jpeg"
         if key not in self._missing and key not in self._pending:
-            self._pending.add(key)
-            self._bg.spawn(self._look_up(key, name), label="look-up")
+            task = self._bg.spawn(self._look_up(key, name, cover_id), label="look-up")
+            if task is not None:
+                self._pending[key] = task
         return None
 
-    async def _look_up(self, key: str, name: str) -> None:
+    async def _look_up(self, key: str, name: str, cover_id: str) -> None:
+        # get_image answers every way Deezer can fail with None, already
+        # logged; anything it raises is a fault, left to BackgroundTaskSet.
         try:
-            await self.get_image(name)
-        except Exception as exc:
-            # Best-effort decoration, retried at the next draw; at INFO, like
-            # every other way a search here comes back empty-handed.
-            logger.info("Artist photo search failed: %s", exc)
+            photo = await self.get_image(name)
         finally:
-            self._pending.discard(key)
+            self._pending.pop(key, None)
+        if photo is not None and self._on_found is not None:
+            await self._on_found(cover_id)
 
     async def get_image(self, name: str) -> Optional[Tuple[bytes, str]]:
         """Photo bytes + content type for an artist name, or None."""

@@ -29,7 +29,12 @@ each, and a grid asks for dozens of covers at once: answered inline, they held
 all six connections the kiosk's browser opens to Milō, and a "next" pressed
 meanwhile waited its turn behind them — measured, six presses delivered in the
 same second, half a minute late. So a cover not cached yet is a 404 the browser
-keeps nothing of, and it shows the next time the album is drawn.
+keeps nothing of, and the lookup runs behind it, one album at a time. A cover
+found is announced (`source/cover_found`, through ``on_found``): an image drawn
+missing is asked again only when its URL changes, and the library's views stay
+mounted while one browses, so without the push it would stay missing until the
+page is rebuilt. An album the store has no cover for is remembered until the
+next rescan, so a library iTunes does not sell costs one lookup per album.
 
 A cover served this way never hides a real one that arrives later. Navidrome
 names an album it resolved art for ``al-<id>_<hash>`` (measured: every resolved
@@ -37,11 +42,12 @@ row carries the suffix), a different id from the bare one minted here, so the
 row moves to a new URL and the year-long browser cache of the old one is never
 read again.
 """
+import asyncio
 import logging
 import os
 import re
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 import aiofiles
 import aiohttp
@@ -96,14 +102,37 @@ class AlbumCoverService:
     the cover route calls it when Navidrome has no art for an ``al-`` id.
     """
 
-    def __init__(self, get_client, resolver: ArtworkResolver) -> None:
+    def __init__(self, get_client, resolver: ArtworkResolver, on_found=None) -> None:
         # Async accessor for the shared Navidrome client — used only to turn an
         # album id into the names the resolver searches.
         self._get_client = get_client
         self._resolver = resolver
-        # The lookups in flight, one per album however many screens ask.
+        # Async, given the cover id a lookup just cached: the source pushes it
+        # to the clients that drew the album without one (cover_found).
+        self._on_found = on_found
+        # The lookups in flight, one per album however many screens ask, run
+        # one at a time: they queue on the resolver's lock anyway, and a grid
+        # scrolled over a large library must not send Navidrome a getAlbum per
+        # album at once.
         self._bg = BackgroundTaskSet(logger, "album_covers")
-        self._pending: set = set()
+        self._pending: Dict[str, asyncio.Task] = {}
+        self._one_at_a_time = asyncio.Lock()
+        # Albums looked up with nothing found. Kept until a rescan (invalidate)
+        # so a library of records iTunes does not sell costs one lookup each,
+        # not one per draw — and not one per draw again once the resolver's
+        # own bounded memory of its misses has moved on.
+        self._missing: set = set()
+
+    def invalidate(self) -> None:
+        """A rescan is when an album's names, or the album itself, change."""
+        self._missing.clear()
+
+    async def settle(self) -> None:
+        """Wait for the lookups in flight to end."""
+        # Waits only: a lookup's failure is reported by the task set's own
+        # done callback, at ERROR.
+        while self._pending:
+            await asyncio.wait(list(self._pending.values()))
 
     async def cleanup(self) -> None:
         await self._bg.cancel_all()
@@ -123,45 +152,58 @@ class AlbumCoverService:
         cached = await self._read_cache(self._cache_path(album_id))
         if cached:
             return cached, "image/jpeg"
-        if album_id not in self._pending:
-            self._pending.add(album_id)
-            self._bg.spawn(self._look_up(album_id), label="look-up")
+        if album_id not in self._pending and album_id not in self._missing:
+            task = self._bg.spawn(self._look_up(album_id), label="look-up")
+            if task is not None:
+                self._pending[album_id] = task
         return None
 
     async def _look_up(self, album_id: str) -> None:
-        try:
-            await self._resolve(album_id)
-        except Exception as exc:
-            # Best-effort decoration: Navidrome restarting, the store's CDN
-            # refusing. Nothing is cached, so the next draw asks again; at INFO,
-            # since a Navidrome restart fails one lookup per album drawn.
-            logger.info("Album cover lookup for %s failed: %s", album_id, exc)
-        finally:
-            self._pending.discard(album_id)
+        # Imported here: navidrome_client imports this module for the id.
+        from backend.sources.music_library.navidrome_client import NavidromeUnreachable
 
-    async def _resolve(self, album_id: str) -> None:
-        """Find the album's cover online and cache it; nothing on a miss."""
+        try:
+            async with self._one_at_a_time:
+                if await self._resolve(album_id) is False:
+                    self._missing.add(album_id)
+        except NavidromeUnreachable as exc:
+            # Navidrome restarting: one per album drawn meanwhile, so INFO.
+            # Nothing is recorded, and the next draw asks again.
+            logger.info("Album cover lookup for %s skipped: %s", album_id, exc)
+        finally:
+            self._pending.pop(album_id, None)
+
+    async def _resolve(self, album_id: str) -> Optional[bool]:
+        """Find the album's cover online and cache it. True when cached, False
+        when there is none to find, None when that could not be learned (the
+        catalog or the store's CDN not answering) — not remembered."""
         path = self._cache_path(album_id)
         client = await self._get_client()
         if client is None:
-            return
+            return None
         album = await client.get_album(album_id)
         if not album:
-            return
+            return False
         artist = album.get("artist") or ""
         name = (album.get("name") or "").strip()
         if not name:
-            return
+            return False
         url = await self._resolver.resolve(artist, "", name)
         if not url:
-            return
+            # A miss, or a lookup that could not run — after which the
+            # resolver pauses, and the album is asked about again later.
+            return False if self._resolver.answering else None
         data = await self._download(url)
         if not data:
-            return
+            return None
         # The album id, never its names: what is listened to stays out of the
         # journal (tests/contracts/test_diagnostic_redaction.py).
         logger.info("Album cover found online for album %s", album_id)
-        await self._write_cache(path, data)
+        if not await self._write_cache(path, data):
+            return None
+        if self._on_found is not None:
+            await self._on_found(album_cover_id(album_id))
+        return True
 
     @staticmethod
     def _cache_path(album_id: str) -> str:
@@ -181,13 +223,15 @@ class AlbumCoverService:
             return None
 
     @staticmethod
-    async def _write_cache(path: str, data: bytes) -> None:
+    async def _write_cache(path: str, data: bytes) -> bool:
         """Atomically: a cache hit is decided by the file existing, so a
-        half-written one would be served for good."""
+        half-written one would be served for good. Whether it was written."""
         try:
             await write_bytes_atomically(Path(path), data)
         except OSError as exc:
             logger.warning("Could not cache album cover %s: %s", path, exc)
+            return False
+        return True
 
     @staticmethod
     async def _download(url: str) -> Optional[bytes]:

@@ -51,7 +51,11 @@ from backend.core.models.session import (
 )
 from backend.core.models.audio_wire import MusicLibraryDetails, RepeatMode, ResumeView
 from backend.core.models.commands import SetRepeatParams, SetShuffleParams, SkipParams
-from backend.core.models.ws_events import SourceErrorReason, MusicLibraryStoragesChanged
+from backend.core.models.ws_events import (
+    MusicLibraryCoverFound,
+    MusicLibraryStoragesChanged,
+    SourceErrorReason,
+)
 from backend.shared.background import BackgroundTaskSet
 from backend.shared.decorators import handle_errors
 from backend.shared.mpv_audio_source import MpvAudioSource, MpvSession
@@ -263,11 +267,14 @@ class MusicLibrarySource(MpvAudioSource):
         # client above it outlives playback — the cover route reaches it while
         # the source is inactive — and it borrows the same lazy accessor to turn
         # a cover id into an artist name.
-        self._artist_images = ArtistImageService(self.get_navidrome_client)
+        self._artist_images = ArtistImageService(
+            self.get_navidrome_client, on_found=self._announce_cover
+        )
         # Album covers the files lack, found by the same resolver radio and
         # Bluetooth use (see album_covers.py), on the same terms as the photos.
         self._album_covers = AlbumCoverService(
-            self.get_navidrome_client, ArtworkResolver(settings_service)
+            self.get_navidrome_client, ArtworkResolver(settings_service),
+            on_found=self._announce_cover,
         )
         # Why the library cannot play now, as of the last
         # storage picture broadcast_storages() saw: no mounted storage bearing a
@@ -829,6 +836,7 @@ class MusicLibrarySource(MpvAudioSource):
         self._playlist_album.clear()
         self._playlist_entries.clear()
         self._artist_images.invalidate()
+        self._album_covers.invalidate()
         if self._navidrome is not None:
             self._navidrome.invalidate_cover_memo()
 
@@ -963,6 +971,12 @@ class MusicLibrarySource(MpvAudioSource):
             # Every storage space carries a null library id until the libraries
             # are reconciled, and the library view drops those.
             self._shares.catalog_started()
+
+    async def _announce_cover(self, cover_id: str) -> None:
+        """A cover found online in the background: the clients that drew it
+        missing ask for it again (MusicLibraryCoverFound)."""
+        if self.state_machine:
+            await self.state_machine.broadcast(MusicLibraryCoverFound(cover_id=cover_id))
 
     async def shutdown(self) -> None:
         await self._catalog_bg.cancel_all()

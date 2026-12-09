@@ -18,7 +18,7 @@
             v-for="(row, idx) in visibleRows"
             :key="row.key"
             v-memo="[row, idx, row.current, row.current && store.isPlaying, store.canRemoveFromQueue,
-              canMove(idx), lifted === idx, lifted === idx && offset]"
+              canMove(idx), lifted === idx, lifted === idx && offset, store.coverVersions]"
             data-hold-row
             :class="{ movable: canMove(idx), lifted: lifted === idx }"
             :style="rowStyle(idx)"

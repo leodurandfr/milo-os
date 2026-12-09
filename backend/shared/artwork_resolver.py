@@ -221,6 +221,13 @@ class ArtworkResolver:
         # _PAUSE_AFTER_UNAVAILABLE_S. Not a verdict: nothing is cached by it.
         self._paused_until = 0.0
 
+    @property
+    def answering(self) -> bool:
+        """False while lookups are paused after one could not run. Read right
+        after a None from :meth:`resolve`, it tells "iTunes has no cover" from
+        "iTunes could not be asked" for a caller that remembers misses."""
+        return time.monotonic() >= self._paused_until
+
     async def _storefront(self) -> Optional[str]:
         """The iTunes store to search, or None for the API's own default (US).
 

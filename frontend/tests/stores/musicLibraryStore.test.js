@@ -1459,3 +1459,26 @@ describe('musicLibraryStore — the whole queue under the window', () => {
     expect(store.wholeQueue).toBeNull();
   });
 });
+
+describe('musicLibraryStore — a cover found after it was drawn missing', () => {
+  beforeEach(() => {
+    resetApiCallMock();
+  });
+
+  it('gives that cover a new URL, so every view that drew it asks again', () => {
+    // The cover route answers a 404 while Milō looks the cover up online, and an
+    // image drawn missing is asked again only when its URL changes.
+    const store = useMusicLibraryStore();
+    const before = store.gridUrl('al-b1');
+    const other = store.gridUrl('al-b2');
+
+    store.handleCoverFound({ data: { cover_id: 'al-b1' } });
+    const after = store.gridUrl('al-b1');
+    expect(after).not.toBe(before);
+    expect(store.thumbUrl('al-b1')).not.toBe(after);
+
+    store.handleCoverFound({ data: { cover_id: 'al-b1' } });
+    expect(store.gridUrl('al-b1')).not.toBe(after);
+    expect(store.gridUrl('al-b2')).toBe(other);
+  });
+});

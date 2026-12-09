@@ -368,6 +368,25 @@ class MusicLibraryStoragesChanged(WsEvent):
     scanning: bool
 
 
+class MusicLibraryCoverFound(WsEvent):
+    """Milō found online a cover the music library had none for: an album's,
+    whose files carry no picture, or an artist's photo.
+
+    musicLibraryStore.handleCoverFound — draws the cover where it was missing.
+
+    `cover_id` is the id the rows already carry (``al-<album id>`` or
+    ``ar-<artist id>``), so a client asks for that cover again. Its cover route
+    serves only what Milō holds and never waits on the online lookup: it
+    answered 404 the first time, and without this push the image already
+    drawn as missing would stay so until the page is rebuilt. A push missed
+    by a sleeping tab costs only that redraw.
+    """
+    CATEGORY = "source"
+    TYPE = "cover_found"
+    source: Literal["music_library"] = "music_library"
+    cover_id: str
+
+
 class SpotifyProfilesChanged(WsEvent):
     """The Spotify accounts Milō keeps signed in changed.
 

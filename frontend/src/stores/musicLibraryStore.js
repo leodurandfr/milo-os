@@ -58,11 +58,29 @@ export const useMusicLibraryStore = defineStore('musicLibrary', () => {
   const unifiedStore = useUnifiedAudioStore();
   const settingsStore = useSettingsStore();
 
+  // How many times Milō announced a cover found online for an id
+  // (source/cover_found). The cover route serves only what Milō holds and
+  // never waits on the lookup, so the first ask for such a cover was a 404
+  // and the image drawn then stays missing; a new `v` in its URL is what has
+  // every view that drew it ask again. Delta-only on purpose: a push missed
+  // while the tab slept costs that redraw, nothing else.
+  const coverVersions = ref({});
+
+  /** WS: source/cover_found — a cover the library had none for, now held. */
+  function handleCoverFound(event) {
+    const id = event.data?.cover_id;
+    if (!id) return;
+    coverVersions.value = { ...coverVersions.value, [id]: (coverVersions.value[id] || 0) + 1 };
+  }
+
   // Proxy URL for a Navidrome cover id (album/song coverArt id). size omitted
   // → original bytes.
   function coverUrl(coverId, size = null) {
     if (!coverId) return '';
-    return size ? `${BASE}/cover/${coverId}?size=${size}` : `${BASE}/cover/${coverId}`;
+    const coverVersion = coverVersions.value[coverId];
+    const coverQuery = [size && `size=${size}`, coverVersion && `v=${coverVersion}`]
+      .filter(Boolean).join('&');
+    return coverQuery ? `${BASE}/cover/${coverId}?${coverQuery}` : `${BASE}/cover/${coverId}`;
   }
   // Small rounded thumbnails in lists and the playlist picker (~60px CSS).
   function thumbUrl(coverId) {
@@ -1490,6 +1508,7 @@ export const useMusicLibraryStore = defineStore('musicLibrary', () => {
     activeLibraryId,
     loadStorages,
     handleStoragesEvent,
+    handleCoverFound,
 
     // UI
     activeTab,

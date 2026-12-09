@@ -51,7 +51,7 @@
               v-for="(song, idx) in dragRows"
               :key="rowKeys[idx]"
               v-memo="[song, idx, editing, song.id === store.currentTrackId, song.id === store.currentTrackId && store.isPlaying,
-                dragState.index === idx, dragState.index !== -1, dragState.index === idx && dragState.currentY - dragState.startY]"
+                dragState.index === idx, dragState.index !== -1, dragState.index === idx && dragState.currentY - dragState.startY, store.coverVersions]"
               class="drag-item"
               :class="{
                 'drag-item--dragging': dragState.index === idx,

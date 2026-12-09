@@ -22,7 +22,7 @@ import { serverClock } from '@/services/serverClock';
  *               App.vue's own banner (backend_error); ping is consumed
  *               internally as the keepalive
  *   source    → unifiedAudioStore + per-source stores (state, position,
- *               session_ended, storages_changed, profiles_changed, favorite_*
+ *               session_ended, storages_changed, cover_found, profiles_changed, favorite_*
  *               with data.source discriminator); error and error_cleared drive
  *               App.vue's banner
  *   volume    → unifiedAudioStore (volume_changed)

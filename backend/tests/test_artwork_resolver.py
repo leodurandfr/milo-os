@@ -839,11 +839,16 @@ class TestAFailedLookupIsNotAMiss:
 
         monkeypatch.setattr(resolver, "_lookup", _lookup)
 
+        assert resolver.answering
         for album in ("A", "B", "C"):
             assert await resolver.resolve("Koma", "", album) is None
         assert calls == ["A"]
+        # The Library's album covers read this to keep a None from counting as
+        # "no cover", which they remember until a rescan.
+        assert not resolver.answering
 
         await asyncio.sleep(0.25)
+        assert resolver.answering
         await resolver.resolve("Koma", "", "B")
         assert calls == ["A", "B"]
 
