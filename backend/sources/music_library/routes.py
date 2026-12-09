@@ -795,7 +795,12 @@ async def get_cover(
                 # placeholder. Kept below ERROR so it never reaches the
                 # WebSocketLogHandler banner.
                 logger.debug("Cover art not available: %s", cover_id)
-                raise HTTPException(status_code=404, detail="Cover art not available")
+                # Kept by no client: the photo or cover Milō looks for online
+                # is searched in the background and may be there next time.
+                raise HTTPException(
+                    status_code=404, detail="Cover art not available",
+                    headers={"Cache-Control": "no-store"},
+                )
             data, content_type = photo
             cacheable = unanswered is None
         return Response(

@@ -21,6 +21,7 @@ ceiling it answers HTTP 200 with an `error` body and no `data`, which reads as
 that as a miss would blank an artist until the next library rescan.
 """
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -241,6 +242,54 @@ class TestServesFromDisk:
         monkeypatch.setattr(service, "_download", lambda url: asyncio.sleep(0, result=b"jpeg"))
 
         assert await service.get_image("AC/DC") == (b"jpeg", "image/jpeg")
+
+
+class TestTheCoverRouteNeverWaits:
+    """The Artists tab asks for dozens of photos at once and Deezer is searched
+    a second apart: answered inline, the searches held every connection the
+    kiosk's browser opens to Milō, and a "next" pressed meanwhile arrived half
+    a minute late (album_covers.py measured it on the album twin)."""
+
+    @staticmethod
+    def _named(monkeypatch, name):
+        """A service whose catalog names artist ``a1`` — Navidrome, faked."""
+        client = AsyncMock()
+        client.get_artist = AsyncMock(return_value={"id": "a1", "name": name})
+        svc = ArtistImageService(get_client=AsyncMock(return_value=client))
+        monkeypatch.setattr(svc, "_space_out", lambda: asyncio.sleep(0))
+        return svc
+
+    async def test_a_photo_not_cached_is_answered_at_once_and_searched_behind(
+        self, monkeypatch, service
+    ):
+        service = self._named(monkeypatch, "Metronomy")
+        session = FakeSession([{"data": [hit("Metronomy", 268812)]}])
+        install_session(monkeypatch, session)
+        monkeypatch.setattr(service, "_download", lambda url: asyncio.sleep(0, result=b"jpeg"))
+
+        assert await service.get_cover("ar-a1") is None
+        assert await service.get_cover("ar-a1") is None  # one search, not two
+        for _ in range(20):
+            await asyncio.sleep(0.01)
+
+        assert session.calls == 1
+        assert await service.get_cover("ar-a1") == (b"jpeg", "image/jpeg")
+
+    async def test_an_artist_known_to_have_no_photo_is_not_searched_again(
+        self, monkeypatch, service
+    ):
+        service = self._named(monkeypatch, "Various Artists")
+        session = FakeSession([{"data": []}])
+        install_session(monkeypatch, session)
+
+        await service.get_cover("ar-a1")
+        for _ in range(20):
+            await asyncio.sleep(0.01)
+        await service.get_cover("ar-a1")
+        for _ in range(20):
+            await asyncio.sleep(0.01)
+
+        assert session.calls == 1
 
 
 class TestCoverIds:

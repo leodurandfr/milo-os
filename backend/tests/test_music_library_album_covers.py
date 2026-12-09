@@ -11,6 +11,7 @@ one Navidrome resolves later; the refresh hook mistakes a stamped row for a
 covered one and never re-resolves an iPod's covers; or the grid of a library
 asks Navidrome for every album it already has a cached cover for.
 """
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
@@ -150,10 +151,24 @@ def service(monkeypatch, tmp_path, navidrome, resolver):
     return AlbumCoverService(AsyncMock(return_value=navidrome), resolver)
 
 
-async def test_an_album_cover_is_found_by_its_names_and_kept(service, resolver, cdn, navidrome):
-    """Asked by album and artist, never by a title: the resolver's album path
-    reads the artist's own catalogue. Once cached, Navidrome is not asked again."""
-    assert await service.get_cover("al-b1") == (b"JPEG", "image/jpeg")
+async def _drain(service):
+    """Let the background lookups run to their end (the cache is written on a
+    worker thread, so yielding to the loop alone is not enough)."""
+    for _ in range(20):
+        await asyncio.sleep(0.01)
+
+
+async def test_a_cover_not_cached_is_answered_at_once_and_looked_up_behind(
+    service, resolver, cdn, navidrome
+):
+    """The route never waits on the store: a grid asks for dozens of covers at
+    once, and answered inline they held every connection the kiosk's browser
+    opens to Milō, so a "next" pressed meanwhile arrived half a minute late.
+    The first ask answers None and starts the lookup — by album and artist,
+    never by a title — and the next one is served from the cache, without
+    asking Navidrome anything."""
+    assert await service.get_cover("al-b1") is None
+    await _drain(service)
     resolver.resolve.assert_awaited_once_with("Koma", "", "Le réveil")
     assert cdn.urls == ["https://is1.mzstatic.com/600x600bb.jpg"]
 
@@ -162,16 +177,26 @@ async def test_an_album_cover_is_found_by_its_names_and_kept(service, resolver, 
     navidrome.get_album.assert_not_awaited()
 
 
+async def test_an_album_asked_for_twice_is_looked_up_once(service, resolver, cdn):
+    """The grid and the player can draw the same album together."""
+    assert await service.get_cover("al-b1") is None
+    assert await service.get_cover("al-b1") is None
+    await _drain(service)
+    assert resolver.resolve.await_count == 1
+
+
 async def test_other_kinds_of_id_are_left_to_their_owner(service, navidrome):
     """The route calls every fallback on a miss; this one claims ``al-`` only."""
     assert await service.get_cover("ar-a1") is None
     assert await service.get_cover("mf-s1") is None
+    await _drain(service)
     navidrome.get_album.assert_not_awaited()
 
 
-async def test_no_cover_online_is_nothing_served_and_nothing_kept(service, resolver, cdn, tmp_path):
+async def test_no_cover_online_is_nothing_kept(service, resolver, cdn, tmp_path):
     resolver.resolve.return_value = None
-    assert await service.get_cover("al-b1") is None
+    await service.get_cover("al-b1")
+    await _drain(service)
     assert cdn.urls == []
     assert list(tmp_path.iterdir()) == []
 
@@ -180,13 +205,27 @@ async def test_a_failed_download_is_not_cached_as_a_cover(service, cdn, tmp_path
     """A cache hit is the file existing: an empty or refused body written there
     would be served for good."""
     cdn.status = 404
-    assert await service.get_cover("al-b1") is None
+    await service.get_cover("al-b1")
+    await _drain(service)
     assert list(tmp_path.iterdir()) == []
+
+
+async def test_a_catalog_that_fails_the_lookup_is_asked_again(service, navidrome, resolver, cdn):
+    """Navidrome restarting fails the background lookup; it reaches no error
+    banner, and the next draw starts a new one."""
+    navidrome.get_album.side_effect = [RuntimeError("restarting"), {"id": "b1", "name": "Le réveil", "artist": "Koma"}]
+    await service.get_cover("al-b1")
+    await _drain(service)
+    await service.get_cover("al-b1")
+    await _drain(service)
+    assert resolver.resolve.await_count == 1
+    assert await service.get_cover("al-b1") == (b"JPEG", "image/jpeg")
 
 
 async def test_an_album_with_no_name_is_not_searched(service, navidrome, resolver):
     """Measured on the iPod: an album named " ". An empty search would hand the
     artist's first record to every untitled album."""
     navidrome.get_album.return_value = {"id": "b1", "name": " ", "artist": "Koma"}
-    assert await service.get_cover("al-b1") is None
+    await service.get_cover("al-b1")
+    await _drain(service)
     resolver.resolve.assert_not_awaited()

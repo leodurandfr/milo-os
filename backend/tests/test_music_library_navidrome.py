@@ -1112,7 +1112,11 @@ class TestCoverRoute:
 
     def test_cover_404_when_unavailable(self, api, nav_client):
         nav_client.get_cover_art = AsyncMock(return_value=None)
-        assert api.get("/api/music-library/cover/al-1").status_code == 404
+        r = api.get("/api/music-library/cover/al-1")
+        assert r.status_code == 404
+        # Kept by no client: the cover Milō looks for online in the background
+        # may be there the next time the album is drawn.
+        assert r.headers["cache-control"] == "no-store"
 
     def test_artist_with_no_navidrome_art_gets_milos_photo(self, api, nav_client, source):
         """Navidrome's online tier for artist art is off (it picked the wrong

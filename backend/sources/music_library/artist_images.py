@@ -39,6 +39,7 @@ import aiofiles
 import aiohttp
 
 from backend.config.constants import ARTIST_IMAGES_DIR
+from backend.shared.background import BackgroundTaskSet
 from backend.shared.network import describe_network_error, is_network_error
 from backend.shared.persistence import write_bytes_atomically
 
@@ -172,6 +173,13 @@ class ArtistImageService:
         # It parks every search for a moment instead; see _BACKOFF_AFTER_FAILURE.
         self._missing: set = set()
         self._backoff_until = 0.0
+        # The searches in flight, one per artist however many screens ask —
+        # get_cover never waits on Deezer (see there).
+        self._bg = BackgroundTaskSet(logger, "artist_images")
+        self._pending: set = set()
+
+    async def cleanup(self) -> None:
+        await self._bg.cancel_all()
 
     def invalidate(self) -> None:
         """Forget what a rescan can change: which artists had no photo, and what
@@ -187,6 +195,13 @@ class ArtistImageService:
     async def get_cover(self, cover_id: str) -> Optional[Tuple[bytes, str]]:
         """Photo bytes + content type for a Navidrome *artist* cover id, or None.
 
+        Only ever what is cached. On a miss the search starts in the background
+        and None is answered at once: searches are spaced a second apart, and
+        the Artists tab asks for dozens of photos together — answered inline,
+        they held every connection the kiosk's browser opens to Milō, and a
+        "next" pressed meanwhile waited behind them (album_covers.py measured
+        it). The photo shows the next time the artist is drawn.
+
         None for any other kind of id, so the cover route can call this on every
         miss without deciding what kind of item it was looking at.
         """
@@ -196,7 +211,26 @@ class ArtistImageService:
         name = await self._artist_name(artist_id)
         if not name:
             return None
-        return await self.get_image(name)
+        key = normalize_name(name)
+        if not key:
+            return None
+        cached = await self._read_cache(self._cache_path(key))
+        if cached:
+            return cached, "image/jpeg"
+        if key not in self._missing and key not in self._pending:
+            self._pending.add(key)
+            self._bg.spawn(self._look_up(key, name), label="look-up")
+        return None
+
+    async def _look_up(self, key: str, name: str) -> None:
+        try:
+            await self.get_image(name)
+        except Exception as exc:
+            # Best-effort decoration, retried at the next draw; at INFO, like
+            # every other way a search here comes back empty-handed.
+            logger.info("Artist photo search failed: %s", exc)
+        finally:
+            self._pending.discard(key)
 
     async def get_image(self, name: str) -> Optional[Tuple[bytes, str]]:
         """Photo bytes + content type for an artist name, or None."""

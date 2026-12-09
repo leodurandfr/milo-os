@@ -967,6 +967,8 @@ class MusicLibrarySource(MpvAudioSource):
     async def shutdown(self) -> None:
         await self._catalog_bg.cancel_all()
         await self._walk_bg.cancel_all()
+        await self._artist_images.cleanup()
+        await self._album_covers.cleanup()
         await super().shutdown()
 
     def _resume_content(self, session: "LibrarySession"):
