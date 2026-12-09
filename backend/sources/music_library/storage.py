@@ -39,6 +39,7 @@ from backend.config.constants import (
     MILO_UMOUNT_CMD,
     MUSIC_LIBRARY_MOUNT_ROOT,
 )
+from backend.shared.background import BackgroundTaskSet
 from backend.sources.music_library.navidrome_client import NavidromeClient, ScanRequest
 
 logger = logging.getLogger("source.music_library.storage")
@@ -199,6 +200,8 @@ class StorageManager:
         # A rescan owed to a mount that landed while another scan was running,
         # and the lock that keeps two mounts from each starting their own waiter.
         self._deferred_scan: Optional[asyncio.Task] = None
+        # The after-scan step (scan_accepted): spawned, never awaited by a mount.
+        self._bg = BackgroundTaskSet(self.logger, "storage")
         self._scan_lock = asyncio.Lock()
 
     async def initialize(self) -> bool:
@@ -251,6 +254,7 @@ class StorageManager:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._deferred_scan
         self._deferred_scan = None
+        await self._bg.cancel_all()
         if self._observer is not None:
             try:
                 self._observer.stop()
@@ -692,11 +696,21 @@ class StorageManager:
         except Exception as exc:
             self.logger.warning("Deferred Navidrome rescan failed: %s", exc)
 
-    async def _scan_requested(self, client: NavidromeClient, library_ids: List[int]) -> None:
-        """Hand the scanned libraries to the layer above. Best-effort: the scan
-        is asked for and announced already, and nothing here may undo that."""
+    def scan_accepted(self, client: NavidromeClient, library_ids: List[int]) -> None:
+        """Navidrome accepted a scan of ``library_ids``: hand them to the layer
+        above, in the background. Called for every scan Milō asks for — here and
+        by the refresh route — so a scan pressed by hand restores covers too.
+
+        Spawned, never awaited: the step lists the albums and runs Navidrome's
+        CLI (up to a minute per batch on a locked database), and a share added
+        from the wizard or a key plugged in must not wait on it."""
         if self._on_scan_requested is None:
             return
+        self._bg.spawn(self._scan_requested(client, library_ids), label="after-scan")
+
+    async def _scan_requested(self, client: NavidromeClient, library_ids: List[int]) -> None:
+        """Best-effort: the scan is asked for and announced already, and
+        nothing here may undo that."""
         try:
             await self._on_scan_requested(client, library_ids)
         except Exception as exc:
@@ -724,7 +738,7 @@ class StorageManager:
             return
         if outcome is ScanRequest.STARTED:
             await self._on_scanning()
-            await self._scan_requested(client, library_ids)
+            self.scan_accepted(client, library_ids)
         elif outcome is ScanRequest.REFUSED:
             self.logger.warning("Navidrome refused the scan request")
         elif outcome is ScanRequest.UNAVAILABLE:

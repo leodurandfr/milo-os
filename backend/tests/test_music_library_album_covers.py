@@ -35,6 +35,9 @@ def test_the_minted_id_reads_back_and_so_does_navidromes_own():
     assert parse_album_cover_id("ar-1lQ8Meg") is None
     assert parse_album_cover_id("mf-1lQ8Meg") is None
     assert parse_album_cover_id("al-") is None
+    # An underscore inside an id is the id; only a trailing hex hash is a suffix.
+    assert parse_album_cover_id(album_cover_id("ab_cd")) == "ab_cd"
+    assert parse_album_cover_id("al-ab_cd_26ad734bc8b36af8") == "ab_cd"
 
 
 def test_only_navidromes_own_id_counts_as_a_cover():

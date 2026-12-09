@@ -829,6 +829,7 @@ class TestAFailedLookupIsNotAMiss:
         behind one lock: with no outbound HTTPS, each waited out its own 8 s
         timeout in turn. After one failure the others answer at once — and are
         recorded as nothing, so they are asked again after the pause."""
+        monkeypatch.setattr("backend.shared.artwork_resolver._PAUSE_AFTER_UNAVAILABLE_S", 0.2)
         resolver = ArtworkResolver()
         calls = []
 
@@ -841,9 +842,8 @@ class TestAFailedLookupIsNotAMiss:
         for album in ("A", "B", "C"):
             assert await resolver.resolve("Koma", "", album) is None
         assert calls == ["A"]
-        assert not resolver._cache
 
-        resolver._paused_until = 0.0
+        await asyncio.sleep(0.25)
         await resolver.resolve("Koma", "", "B")
         assert calls == ["A", "B"]
 

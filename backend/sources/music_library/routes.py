@@ -917,6 +917,7 @@ async def trigger_scan(
         # Only now: note_scan_started's own precondition is that a scan really
         # is running, and it pushes `scanning: true` to every client.
         await source.shares.note_scan_started()
+        source.shares.scan_accepted(client, library_ids)
         return {"status": "success"}
 
 

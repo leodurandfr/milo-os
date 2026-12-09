@@ -33,7 +33,7 @@ from backend.sources.music_library.data import MusicLibraryDataService
 from backend.sources.music_library.libraries import NavidromeLibraryService
 from backend.sources.music_library.models import ShareRequest
 from backend.sources.music_library.navidrome_artwork import refresh_uncovered_albums
-from backend.sources.music_library.navidrome_client import CATALOG_UNREACHABLE
+from backend.sources.music_library.navidrome_client import CATALOG_UNREACHABLE, NavidromeClient
 from backend.sources.music_library.storage import NavidromeProvider, StorageManager
 
 
@@ -541,6 +541,11 @@ class NetworkShareService:
                 await self.request_scan()
             except Exception as exc:
                 self._logger.error("Periodic Navidrome rescan failed: %s", exc)
+
+    def scan_accepted(self, client: NavidromeClient, library_ids: List[int]) -> None:
+        """Navidrome accepted a scan the refresh route asked for: run the same
+        after-scan step as every other scan (see StorageManager.scan_accepted)."""
+        self._storage.scan_accepted(client, library_ids)
 
     async def request_scan(self) -> None:
         """Ask for an incremental rescan, deferring if one is already running.

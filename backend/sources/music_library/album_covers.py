@@ -31,6 +31,7 @@ read again.
 """
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Optional, Tuple
 
@@ -51,6 +52,8 @@ _ALBUM_COVER_PREFIX = "al-"
 
 _HTTP_TIMEOUT = 15
 
+_HEX_SUFFIX = re.compile(r"[0-9a-f]{8,}")
+
 
 def album_cover_id(album_id: str) -> str:
     """The cover id minted for an album with no art — the one place it is spelled."""
@@ -61,7 +64,12 @@ def parse_album_cover_id(cover_id: str) -> Optional[str]:
     """The album id inside an album cover id, or None for any other kind of id."""
     if not cover_id.startswith(_ALBUM_COVER_PREFIX):
         return None
-    album_id = cover_id[len(_ALBUM_COVER_PREFIX):].split("_", 1)[0]
+    album_id = cover_id[len(_ALBUM_COVER_PREFIX):]
+    # Only a trailing hex hash is Navidrome's suffix; an underscore inside an
+    # id is the id (the artist twin was bitten by trimming more than that).
+    head, sep, tail = album_id.rpartition("_")
+    if sep and head and _HEX_SUFFIX.fullmatch(tail):
+        album_id = head
     return album_id or None
 
 

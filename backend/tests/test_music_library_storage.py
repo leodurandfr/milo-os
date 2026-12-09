@@ -746,6 +746,12 @@ async def test_no_mounted_library_asks_for_no_scan(navidrome, targets):
 # The hook is how every scan Milō asks for gets that done; these pin when it runs.
 
 
+async def _drain(mgr):
+    """Let the spawned after-scan step run to its end."""
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
 def _manager_with_scan_hook(navidrome, targets=(2, 6)):
     hook = AsyncMock()
     mgr = StorageManager(
@@ -765,7 +771,26 @@ async def test_a_mount_hands_the_scanned_libraries_to_the_hook(navidrome):
     with patch("asyncio.create_subprocess_exec",
                return_value=_proc(stdout=b"/media/milo/IPOD\n")):
         await mgr._mount("/dev/sda2", "1234-ABCD", "IPOD")
+    await _drain(mgr)
     assert order == ["scan", ("hook", navidrome, [2, 6])]
+
+
+async def test_a_mount_does_not_wait_on_the_hook(navidrome):
+    """The step lists every album and runs Navidrome's CLI, up to a minute a
+    batch on a locked database: a share added from the wizard, or a key
+    plugged in, must be mounted and answered before it ends."""
+    mgr, hook = _manager_with_scan_hook(navidrome)
+    released = asyncio.Event()
+
+    async def _slow(client, ids):
+        await released.wait()
+
+    hook.side_effect = _slow
+    await asyncio.wait_for(mgr.request_scan(), timeout=1)
+    await _drain(mgr)
+    hook.assert_awaited_once()  # started, and still held: the scan returned first
+    released.set()
+    await _drain(mgr)
 
 
 async def test_a_scan_navidrome_did_not_take_runs_no_hook(navidrome):
@@ -791,5 +816,6 @@ async def test_a_failing_hook_does_not_undo_the_scan(navidrome, caplog):
     hook.side_effect = RuntimeError("boom")
     with caplog.at_level(logging.WARNING, logger="source.music_library.storage"):
         await mgr.request_scan()
+        await _drain(mgr)
     navidrome.start_scan.assert_awaited_once()
     assert "boom" in caplog.text

@@ -103,6 +103,23 @@ async def test_a_large_library_is_walked_to_its_end_and_sent_in_chunks(provision
     assert sent == [("a0", "a1", "a2", "a3"), ("a4", "a5", "a6")]
 
 
+async def test_a_failed_chunk_does_not_cost_the_others_their_covers(provisioned, monkeypatch):
+    """The CLI exits non-zero when one id is gone (the running scan removed it
+    since the listing), after queuing the rest of its chunk; the chunks after
+    it are still sent."""
+    monkeypatch.setattr(navidrome_artwork, "_CHUNK", 2)
+    client = _catalog([(f"a{n}", False) for n in range(6)])
+
+    def _spawn(*args, **_kwargs):
+        if "a0" in args:
+            return _proc(returncode=1, stdout=_queued(["a1"]), stderr=b"fatal\n")
+        return _echo_refresh(*args)
+
+    with patch("asyncio.create_subprocess_exec", side_effect=_spawn) as spawn:
+        assert await refresh_uncovered_albums(client, [6]) == 4
+    assert spawn.call_count == 3
+
+
 async def test_an_unanswered_page_refreshes_nothing(provisioned):
     """A truncated walk is not a result: the next scan lists them again."""
     client = AsyncMock()

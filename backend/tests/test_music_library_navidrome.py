@@ -509,6 +509,7 @@ def source(nav_client):
     src.shares.forget_playlist = AsyncMock()
     src.shares.record_playlist_storage = AsyncMock()
     src.shares.note_scan_started = AsyncMock()
+    src.shares.scan_accepted = MagicMock()
     src.shares.scan_targets = AsyncMock(return_value=[2])
     # Milō's own artist-photo resolver, which the cover route falls through to
     # whenever Navidrome has no art. Silent by default so the album cases below
@@ -1171,6 +1172,18 @@ class TestScanRoute:
         assert r.status_code == 200
         assert r.json() == {"status": "success"}
         nav_client.start_scan.assert_awaited_once()
+
+    def test_a_scan_pressed_by_hand_runs_the_after_scan_step(self, api, nav_client, source):
+        """The rescan button is what the owner presses when covers are missing;
+        it reaches the step every other scan runs (navidrome_artwork.py), for
+        the libraries it scanned."""
+        api.post("/api/music-library/scan")
+        source.shares.scan_accepted.assert_called_once_with(nav_client, [2])
+
+    def test_a_refused_scan_runs_no_after_scan_step(self, api, nav_client, source):
+        nav_client.start_scan = AsyncMock(return_value=ScanRequest.REFUSED)
+        api.post("/api/music-library/scan")
+        source.shares.scan_accepted.assert_not_called()
 
     def test_scan_503_when_client_missing(self, api, source):
         source.get_navidrome_client = AsyncMock(return_value=None)

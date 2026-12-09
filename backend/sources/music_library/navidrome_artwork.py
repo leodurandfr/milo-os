@@ -28,7 +28,11 @@ Navidrome's journal for nothing), and a key plugged back in while its items
 waited out a backoff would wait hours more for its covers.
 
 An album that genuinely has no cover is refreshed again at each scan: it
-resolves absent at once, a few file stats. Navidrome opens its database in WAL
+resolves absent at once, a few file stats. One that fails for a lasting reason
+(an unreadable picture) is re-armed too, and warns again in Navidrome's journal
+through one retry budget per scan — accepted: telling it from an absent root
+needs the trace, and the scans that re-arm it are the ones that must find a
+returning key's albums. Navidrome opens its database in WAL
 mode with a 15 s busy timeout, so the CLI writes beside the running server as
 its own tooling expects.
 
@@ -39,6 +43,7 @@ import asyncio
 import logging
 import os
 import re
+import weakref
 from typing import List, Optional, Sequence
 
 from backend.config.constants import (
@@ -67,8 +72,19 @@ _PAGE = 500
 _QUEUED = re.compile(r"^al/\S+: queued$", re.MULTILINE)
 
 # Two scans asked together (a key and the shares at boot) must not run two
-# writers on the same SQLite file at once.
-_lock = asyncio.Lock()
+# writers on the same SQLite file at once. One per running loop: a lock is
+# bound to the first loop that contends it, and a test suite runs many.
+_locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _writer_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _locks.get(loop)
+    if lock is None:
+        lock = _locks[loop] = asyncio.Lock()
+    return lock
 
 
 async def refresh_uncovered_albums(
@@ -91,13 +107,19 @@ async def refresh_uncovered_albums(
         logger.debug("Every album of libraries %s has its cover", list(library_ids))
         return 0
 
-    queued = 0
-    async with _lock:
+    # A chunk that fails (an id the running scan removed since the listing makes
+    # the CLI exit non-zero, after queuing the rest of its chunk) does not cost
+    # the chunks after it their covers.
+    queued, failed = 0, 0
+    async with _writer_lock():
         for start in range(0, len(album_ids), _CHUNK):
             done = await _refresh(album_ids[start:start + _CHUNK])
             if done is None:
-                return None
-            queued += done
+                failed += 1
+            else:
+                queued += done
+    if failed and not queued:
+        return None
     logger.info(
         "Asked Navidrome to resolve the cover of %d album(s) that had none", queued
     )
