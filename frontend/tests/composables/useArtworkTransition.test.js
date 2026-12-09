@@ -19,7 +19,10 @@
  *    is drawn at once, as the answer,
  *  - the decode wait is bounded, because an image that will not decode fires
  *    no event,
- *  - and a cover already on screen is never waited for again.
+ *  - a cover already on screen is never waited for again,
+ *  - and a cover that decodes to the picture on screen under another URL (an
+ *    iPod's per-track copy of its album's cover) replaces nothing, so "next"
+ *    does not fade the cover into itself.
  *
  * The announced wait used to be unbounded and veiled with a spinner; the bound
  * is what lets the veil go without leaving a stale cover beside a new title.
@@ -50,16 +53,49 @@ function mountTransition(target, trackKey, announced) {
   return { ...api, wrapper };
 }
 
-/** What the off-screen preloader hands its @load handler. */
-function decodedAt(width, height) {
-  return { target: { naturalWidth: width, naturalHeight: height } };
+/**
+ * What the off-screen preloader hands its @load handler. `picture` stands for
+ * the pixels the image decodes to, which the fake canvas below prints: each
+ * decode is a picture of its own unless the test names one.
+ */
+let decodes = 0;
+function decodedAt(width, height, picture = `picture ${++decodes}`) {
+  return { target: { naturalWidth: width, naturalHeight: height, picture } };
+}
+
+/**
+ * The browser's canvas, as coverPrint reads it: drawImage then getImageData.
+ * jsdom has none, so a fake one prints each image from its `picture` — one
+ * flat color per picture, 37 shades apart, far past the tolerance — or
+ * refuses to read it, as a cross-origin cover taints a real one.
+ */
+const shades = new Map();
+function shadeOf(picture) {
+  if (!shades.has(picture)) shades.set(picture, (shades.size * 37) % 256);
+  return shades.get(picture);
+}
+function fakeCanvasContext() {
+  let drawn = null;
+  return {
+    drawImage(img) { drawn = img; },
+    getImageData(x, y, w, h) {
+      if (drawn.picture === 'cross-origin') throw new DOMException('tainted', 'SecurityError');
+      return { data: new Uint8ClampedArray(w * h * 4).fill(shadeOf(drawn.picture)) };
+    },
+  };
 }
 
 describe('useArtworkTransition', () => {
   // Faked throughout: every path arms the bounded wait, and a real 4 s timer
   // would outlive the test that created it.
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(fakeCanvasContext);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   /** A player showing `url`, decoded, on track `key`. */
   function showing(url, key = 'first|artist') {
@@ -376,6 +412,57 @@ describe('useArtworkTransition', () => {
     vi.advanceTimersByTime(ARTWORK_WAIT_MS * 2);
 
     expect(shownArtwork.value).toBe('/api/cover/album');
+  });
+
+  it('keeps the cover on screen when the next track decodes to the same picture', async () => {
+    // An iPod album: each track names its own copy of the album's cover
+    // (mf-<track id>), byte for byte the same. Swapping the URL would fade the
+    // cover into itself at every "next".
+    const target = ref('/api/music-library/cover/mf-track1');
+    const trackKey = ref('first|artist');
+    const { shownArtwork, preloadArtwork, settleFromLoad } = mountTransition(target, trackKey);
+    settleFromLoad(decodedAt(600, 600, 'the album'));
+
+    target.value = '/api/music-library/cover/mf-track2';
+    trackKey.value = 'second|artist';
+    await nextTick();
+    expect(preloadArtwork.value).toBe('/api/music-library/cover/mf-track2');
+
+    settleFromLoad(decodedAt(600, 600, 'the album'));
+    expect(shownArtwork.value).toBe('/api/music-library/cover/mf-track1');
+    expect(preloadArtwork.value).toBe('');
+
+    // Settled, not merely postponed: the decode bound does not swap it later.
+    vi.advanceTimersByTime(ARTWORK_WAIT_MS * 2);
+    expect(shownArtwork.value).toBe('/api/music-library/cover/mf-track1');
+  });
+
+  it('swaps to a cover that decodes to another picture', async () => {
+    const { shownArtwork, target, trackKey, settleFromLoad } =
+      showing('/api/music-library/cover/mf-track1', 'first|artist');
+
+    target.value = '/api/music-library/cover/mf-track2';
+    trackKey.value = 'second|artist';
+    await nextTick();
+    settleFromLoad(decodedAt(600, 600, 'another album'));
+
+    expect(shownArtwork.value).toBe('/api/music-library/cover/mf-track2');
+  });
+
+  it('swaps to a cover it cannot read, as it always did', async () => {
+    // A cover from another origin (Qobuz's CDN) taints the canvas: no print,
+    // so no claim that it is the same picture.
+    const target = ref('https://cdn.example/a.jpg');
+    const trackKey = ref('first|artist');
+    const { shownArtwork, settleFromLoad } = mountTransition(target, trackKey);
+    settleFromLoad(decodedAt(600, 600, 'cross-origin'));
+
+    target.value = 'https://cdn.example/b.jpg';
+    trackKey.value = 'second|artist';
+    await nextTick();
+    settleFromLoad(decodedAt(600, 600, 'cross-origin'));
+
+    expect(shownArtwork.value).toBe('https://cdn.example/b.jpg');
   });
 
   it('paints the first cover after a mount without a fade, and fades every one after it', async () => {

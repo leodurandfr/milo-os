@@ -24,6 +24,11 @@
 // track that arrives with no cover and no announcement has none, and the
 // fallback is drawn at once as the answer.
 //
+// A cover that decodes to the picture already on screen, under another URL (an
+// iPod's per-track copy of its album's cover), replaces nothing: the one shown
+// stays, so "next" on an album does not fade the cover into itself. Pictures
+// are compared by utils/coverPrint.js; one it cannot read counts as new.
+//
 // The players fade one cover into the next (`fades`), except at the first
 // settle after a mount: what it replaces is the fallback drawn while the cover
 // decodes, often before the first paint, and fading that out would show it for
@@ -31,6 +36,7 @@
 import { nextTick, ref, watch } from 'vue';
 import { useTimer } from '@/composables/useTimer';
 import { MIN_IMAGE_SIZE } from '@/constants/imageQuality';
+import { coverPrint, samePicture } from '@/utils/coverPrint';
 
 // How long the outgoing cover may stay on screen once the track has changed:
 // while the next one decodes, or while the backend looks it up.
@@ -60,6 +66,8 @@ export function useArtworkTransition(target, trackKey, announced = ref(false)) {
   const shownArtwork = ref('');
   const preloadArtwork = ref('');
   const fades = ref(false);
+  // The print of the cover on screen (utils/coverPrint.js), when it was read.
+  let shownPrint = null;
   let wait = null;
   let holding = false;
   let arming = false;
@@ -76,9 +84,10 @@ export function useArtworkTransition(target, trackKey, announced = ref(false)) {
     holding = false;
   }
 
-  function settleArtwork(url) {
+  function settleArtwork(url, print = null) {
     disarm();
     shownArtwork.value = url;
+    shownPrint = url ? print : null;
     preloadArtwork.value = '';
     armFades();
   }
@@ -90,8 +99,20 @@ export function useArtworkTransition(target, trackKey, announced = ref(false)) {
   // opposite verdicts, invisible to a parity check on the URL.
   function settleFromLoad(event) {
     const img = event.target;
-    const tooSmall = img.naturalWidth < MIN_IMAGE_SIZE || img.naturalHeight < MIN_IMAGE_SIZE;
-    settleArtwork(tooSmall ? '' : preloadArtwork.value);
+    if (img.naturalWidth < MIN_IMAGE_SIZE || img.naturalHeight < MIN_IMAGE_SIZE) {
+      settleArtwork('');
+      return;
+    }
+    const print = coverPrint(img);
+    // The same picture under another URL (an iPod's per-track copy of the
+    // album's cover): the one on screen already is it, so nothing changes —
+    // swapping the URL would fade the cover into itself.
+    if (shownArtwork.value && samePicture(shownPrint, print)) {
+      disarm();
+      preloadArtwork.value = '';
+      return;
+    }
+    settleArtwork(preloadArtwork.value, print);
   }
 
   function settleFromError() {
