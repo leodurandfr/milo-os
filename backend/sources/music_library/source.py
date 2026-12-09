@@ -70,6 +70,8 @@ from backend.sources.music_library.models import (
     RemoveFromQueueParams,
     SeekParams,
 )
+from backend.shared.artwork_resolver import ArtworkResolver
+from backend.sources.music_library.album_covers import AlbumCoverService, album_cover_id
 from backend.sources.music_library.artist_images import ArtistImageService
 from backend.sources.music_library.navidrome_client import (
     NavidromeAuthError,
@@ -262,6 +264,11 @@ class MusicLibrarySource(MpvAudioSource):
         # the source is inactive — and it borrows the same lazy accessor to turn
         # a cover id into an artist name.
         self._artist_images = ArtistImageService(self.get_navidrome_client)
+        # Album covers the files lack, found by the same resolver radio and
+        # Bluetooth use (see album_covers.py), on the same terms as the photos.
+        self._album_covers = AlbumCoverService(
+            self.get_navidrome_client, ArtworkResolver(settings_service)
+        )
         # Why the library cannot play now, as of the last
         # storage picture broadcast_storages() saw: no mounted storage bearing a
         # library, or no catalog (Navidrome not answering / not provisioned).
@@ -1850,8 +1857,10 @@ class MusicLibrarySource(MpvAudioSource):
     # =========================================================================
 
     def _cover_url(self, song: Dict[str, Any]) -> Optional[str]:
-        """Our cover proxy URL for a song's art (coverArt id, album id fallback)."""
-        cover_id = song.get("coverArt") or song.get("albumId")
+        """Our cover proxy URL for a song's art (its coverArt id, else its album's)."""
+        cover_id = song.get("coverArt") or (
+            album_cover_id(song["albumId"]) if song.get("albumId") else None
+        )
         return f"/api/music-library/cover/{cover_id}" if cover_id else None
 
     # The view. A live queue and a saved one read the same:
@@ -1972,3 +1981,9 @@ class MusicLibrarySource(MpvAudioSource):
         """Artist photos from Deezer, for the artists Navidrome has no local art
         for. Read by the cover route (see artist_images.py)."""
         return self._artist_images
+
+    @property
+    def album_covers(self) -> AlbumCoverService:
+        """Album covers the files lack, found online. Read by the cover route
+        (see album_covers.py)."""
+        return self._album_covers

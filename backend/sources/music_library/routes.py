@@ -779,10 +779,14 @@ async def get_cover(
         if cover is not None:
             data, content_type, cacheable = cover
         else:
-            # An artist Navidrome has no local art for: Milō resolves the photo
-            # itself, because Navidrome's online tier is off (it picked the wrong
-            # person — see artist_images.py). Answers None for any other id.
+            # An artist or an album Navidrome has no local art for: Milō finds
+            # it itself — the artist's photo because Navidrome's online tier is
+            # off (it picked the wrong person — see artist_images.py), the
+            # album's because Navidrome has none for album art without a Last.fm
+            # key (album_covers.py). Each answers None for the other's ids.
             photo = await source.artist_images.get_cover(cover_id)
+            if photo is None:
+                photo = await source.album_covers.get_cover(cover_id)
             if photo is None and unanswered is not None:
                 raise unanswered
             if photo is None:

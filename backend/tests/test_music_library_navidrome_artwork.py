@@ -44,7 +44,13 @@ def _echo_refresh(*args, **_kwargs):
 def _catalog(albums):
     """A Subsonic client whose album list holds ``albums`` (id, has_cover),
     paged as getAlbumList2 pages."""
-    rows = [{"id": i, **({"coverArt": f"al-{i}"} if covered else {})} for i, covered in albums]
+    # As the client hands them up: Navidrome's own id carries its hash suffix
+    # (measured), and a row it has no art for carries the bare id the client
+    # stamps for album_covers.py — present, and still not a cover of its own.
+    rows = [
+        {"id": i, "coverArt": f"al-{i}_5e1f" if covered else f"al-{i}"}
+        for i, covered in albums
+    ]
     client = AsyncMock()
 
     async def _list(ids, list_type, size, offset):

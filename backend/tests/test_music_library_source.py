@@ -682,8 +682,8 @@ class TestMetadata:
         assert data["repeat"] == "off"
         assert data["track_id"] == "s2"
 
-    def test_cover_url_falls_back_to_album_id(self, source):
-        assert source._cover_url({"albumId": "ab9"}) == "/api/music-library/cover/ab9"
+    def test_cover_url_falls_back_to_the_album_cover(self, source):
+        assert source._cover_url({"albumId": "ab9"}) == "/api/music-library/cover/al-ab9"
         assert source._cover_url({}) is None
 
 

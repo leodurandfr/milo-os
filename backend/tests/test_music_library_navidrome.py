@@ -126,15 +126,15 @@ class TestNavidromeBrowse:
         client._make_request = AsyncMock(return_value={
             "searchResult3": {
                 "artist": [{"id": "a1"}],
-                "album": [{"id": "al-1"}],
-                "song": [{"id": "s-1"}],
+                "album": [{"id": "b1"}],
+                "song": [{"id": "s-1", "albumId": "b1"}],
             }
         })
         result = await client.search3("daft", [2])
         assert result == {
             "artist": [{"id": "a1", "coverArt": "ar-a1"}],
-            "album": [{"id": "al-1"}],
-            "song": [{"id": "s-1"}],
+            "album": [{"id": "b1", "coverArt": "al-b1"}],
+            "song": [{"id": "s-1", "albumId": "b1", "coverArt": "al-b1"}],
         }
 
     async def test_every_artist_producer_stamps_a_resolvable_cover_id(self, client):
@@ -514,6 +514,9 @@ def source(nav_client):
     # whenever Navidrome has no art. Silent by default so the album cases below
     # read as they did before it existed (it only ever claims `ar-` ids).
     src.artist_images.get_cover = AsyncMock(return_value=None)
+    # And the album-cover lookup after it (it only ever claims `al-` ids):
+    # silent too, so a Navidrome miss stays a 404 unless a test says otherwise.
+    src.album_covers.get_cover = AsyncMock(return_value=None)
     # The browse scope every catalog route resolves first: one mounted storage
     # space, whose catalog holds the single album "al-1".
     src.browse_scope = AsyncMock(return_value=[2])

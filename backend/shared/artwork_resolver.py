@@ -8,7 +8,10 @@ anyway (measured on an iPhone: the `Track` dict carries Title, TrackNumber,
 NumberOfTracks, Duration, Album and Artist, and the device advertises no BIP
 service at all). The resolved
 URL lands in the same field a source with real artwork would fill, so the player
-looks the same either way.
+looks the same either way. The Music Library asks it too, by album, for the
+records whose files carry no picture (music_library/album_covers.py): one
+answer to "which cover goes with these names" for every source that has only
+names.
 
 iTunes was chosen over MusicBrainz/Cover Art Archive after live measurement: on
 the deep-catalogue vinyl/jazz/ambient the in-band stations play, CAA indexed
@@ -66,6 +69,12 @@ logger = logging.getLogger(__name__)
 _ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
 _ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
 _HTTP_TIMEOUT = 8
+# After a lookup that could not run (offline, iTunes down, a captive portal),
+# every lookup answers None at once for this long instead of waiting out its own
+# timeout. One per track costs radio nothing, but the Music Library asks for a
+# whole grid of covers at once, serialised behind the lock: unbounded, a unit
+# with no outbound HTTPS held each request 8 s, one after another.
+_PAUSE_AFTER_UNAVAILABLE_S = 60
 _ITUNES_MIN_INTERVAL = 0.5  # polite spacing between calls (serialised by lock)
 _CACHE_MAX = 500
 # Artists remembered, with one catalogue each. Bounded for the same reason
@@ -208,6 +217,9 @@ class ArtworkResolver:
         self._settings_service = settings_service
         # Countries Apple has no store in (`_request`): searched without one.
         self._storeless: set = set()
+        # Monotonic time before which no lookup is tried; see
+        # _PAUSE_AFTER_UNAVAILABLE_S. Not a verdict: nothing is cached by it.
+        self._paused_until = 0.0
 
     async def _storefront(self) -> Optional[str]:
         """The iTunes store to search, or None for the API's own default (US).
@@ -264,11 +276,14 @@ class ArtworkResolver:
             if key in self._cache:
                 self._cache.move_to_end(key)
                 return self._cache[key]
+            if time.monotonic() < self._paused_until:
+                return None
             try:
                 url = await self._lookup(artist, title, album)
             except _LookupUnavailable:
                 # Nothing was learned about this track, so nothing is recorded
-                # about it: the next track change asks again.
+                # about it: the next ask after the pause tries again.
+                self._paused_until = time.monotonic() + _PAUSE_AFTER_UNAVAILABLE_S
                 return None
             self._remember(self._cache, key, url, _CACHE_MAX)
             return url

@@ -801,6 +801,8 @@ class TestAFailedLookupIsNotAMiss:
         so the next track change asks again instead of inheriting a verdict from
         a blip.
         """
+        # The pause that follows a failure has its own test below.
+        monkeypatch.setattr("backend.shared.artwork_resolver._PAUSE_AFTER_UNAVAILABLE_S", 0)
         resolver = ArtworkResolver()
         calls = []
 
@@ -821,6 +823,29 @@ class TestAFailedLookupIsNotAMiss:
             "Koma", "Un parmi des millions", "Le réveil"
         ) == "https://is1/600x600bb.jpg"
         assert len(calls) == 2, "the second attempt was served from the cache"
+
+    async def test_a_failure_pauses_every_lookup_for_a_moment(self, monkeypatch):
+        """The Music Library asks for a grid of covers at once, serialised
+        behind one lock: with no outbound HTTPS, each waited out its own 8 s
+        timeout in turn. After one failure the others answer at once — and are
+        recorded as nothing, so they are asked again after the pause."""
+        resolver = ArtworkResolver()
+        calls = []
+
+        async def _lookup(artist, title, album):
+            calls.append(album)
+            raise _LookupUnavailable("iTunes unreachable")
+
+        monkeypatch.setattr(resolver, "_lookup", _lookup)
+
+        for album in ("A", "B", "C"):
+            assert await resolver.resolve("Koma", "", album) is None
+        assert calls == ["A"]
+        assert not resolver._cache
+
+        resolver._paused_until = 0.0
+        await resolver.resolve("Koma", "", "B")
+        assert calls == ["A", "B"]
 
 
 class TestCacheEviction:

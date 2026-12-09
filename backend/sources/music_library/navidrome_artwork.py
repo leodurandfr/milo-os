@@ -16,8 +16,9 @@ from 2026-09-14, all absent with that trace, untouched by the four mounts of
 2026-11-25 — its catalog came back whole and its covers never did.
 
 So after every scan Milō asks for, the albums of the *mounted* storage spaces
-that Subsonic lists without a ``coverArt`` (a row carries one only once the
-worker resolved it — see navidrome_client.py) are handed to Navidrome's CLI,
+that Subsonic lists without a cover of their own (a row carries Navidrome's
+``coverArt`` only once the worker resolved it; the client stamps the others
+with the id album_covers.py serves — ``has_own_cover`` tells them apart) are handed to Navidrome's CLI,
 ``navidrome artwork refresh al <id>...``: it drops each one's state and queues it
 at the top priority with a fresh budget, already-queued rows included. Neither
 API exposes that verb. The alternative, ``artwork reprocess --source failed``,
@@ -46,6 +47,7 @@ from backend.config.constants import (
     NAVIDROME_DATA_DIR,
     NAVIDROME_DB_FILE,
 )
+from backend.sources.music_library.album_covers import has_own_cover
 from backend.sources.music_library.navidrome_client import NavidromeClient
 
 logger = logging.getLogger("source.music_library.navidrome_artwork")
@@ -116,7 +118,7 @@ async def _uncovered_album_ids(
         if page is None:
             logger.debug("Navidrome did not list its albums; no cover refreshed")
             return None
-        ids.extend(album["id"] for album in page if not album.get("coverArt"))
+        ids.extend(album["id"] for album in page if not has_own_cover(album))
         if len(page) < _PAGE:
             return ids
         offset += _PAGE

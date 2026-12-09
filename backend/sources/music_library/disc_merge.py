@@ -31,6 +31,8 @@ cover art are unaffected.
 import re
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
+from backend.sources.music_library.album_covers import album_cover_id
+
 # Synthetic album-id prefix + member separator. Subsonic ids are base62/UUID and
 # never contain "~", so joining on it round-trips cleanly. The whole id is one
 # URL path segment (no slash), so it rides /api/music-library/album/{id} as-is.
@@ -207,7 +209,7 @@ def _build_merged_album(members: List[_Member]) -> Dict[str, Any]:
         "artist": disc1.get("artist"),
         "artistId": disc1.get("artistId"),
         "artists": disc1.get("artists"),
-        "coverArt": disc1.get("coverArt") or disc1.get("id"),
+        "coverArt": disc1.get("coverArt") or album_cover_id(disc1["id"]),
         "songCount": _sum_int(ordered, "songCount"),
         "duration": _sum_int(ordered, "duration"),
         "year": disc1.get("year"),

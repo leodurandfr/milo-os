@@ -40,6 +40,7 @@ from backend.config.constants import NAVIDROME_CRED_FILE, NAVIDROME_URL
 from backend.shared import timing
 from backend.shared.network import describe_network_error, is_network_error
 from backend.sources.music_library.artist_filter import drop_placeholder_artists
+from backend.sources.music_library.album_covers import album_cover_id
 from backend.sources.music_library.artist_images import artist_cover_id
 
 # The two sizes _is_placeholder asks for. Small on purpose: above an image's own
@@ -177,6 +178,24 @@ def _stamp_artist_covers(artists: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         if artist_id:
             artist["coverArt"] = artist_cover_id(artist_id)
     return artists
+
+
+def _stamp_album_covers(albums: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Give every album row Navidrome resolved no art for the id its cover is
+    found online by (album_covers.py). A row with its own art keeps it."""
+    for album in albums:
+        if not album.get("coverArt") and album.get("id"):
+            album["coverArt"] = album_cover_id(album["id"])
+    return albums
+
+
+def _stamp_song_covers(songs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The same for song rows, through their album: a song with no art of its
+    own shows its album's, which is what the player and the queue draw."""
+    for song in songs:
+        if not song.get("coverArt") and song.get("albumId"):
+            song["coverArt"] = album_cover_id(song["albumId"])
+    return songs
 
 
 def load_navidrome_credentials(
@@ -471,8 +490,8 @@ class NavidromeClient:
             "artist": _stamp_artist_covers(
                 drop_placeholder_artists(result.get("artist", []) or [])
             ),
-            "album": result.get("album", []) or [],
-            "song": result.get("song", []) or [],
+            "album": _stamp_album_covers(result.get("album", []) or []),
+            "song": _stamp_song_covers(result.get("song", []) or []),
         }
 
     async def get_artists(self, music_folder_ids: List[int]) -> List[Dict[str, Any]]:
@@ -518,6 +537,7 @@ class NavidromeClient:
         artist = response.get("artist")
         if artist:
             _stamp_artist_covers([artist])
+            _stamp_album_covers(artist.get("album") or [])
         return artist
 
     async def get_album(self, album_id: str) -> Optional[Dict[str, Any]]:
@@ -531,7 +551,11 @@ class NavidromeClient:
             raise NavidromeUnreachable("getAlbum")
         if not response:
             return None
-        return response.get("album")
+        album = response.get("album")
+        if album:
+            _stamp_album_covers([album])
+            _stamp_song_covers(album.get("song") or [])
+        return album
 
     async def get_album_list(
         self,
@@ -571,7 +595,7 @@ class NavidromeClient:
         )
         if not response or response.get("_network_error"):
             return None
-        return response.get("albumList2", {}).get("album", []) or []
+        return _stamp_album_covers(response.get("albumList2", {}).get("album", []) or [])
 
     async def get_songs_by_genre(
         self,
@@ -600,7 +624,7 @@ class NavidromeClient:
         )
         if not response or response.get("_network_error"):
             return None
-        return response.get("songsByGenre", {}).get("song", []) or []
+        return _stamp_song_covers(response.get("songsByGenre", {}).get("song", []) or [])
 
     @staticmethod
     def _written(response: Optional[Dict[str, Any]], endpoint: str) -> bool:
@@ -631,7 +655,10 @@ class NavidromeClient:
             raise NavidromeUnreachable("getPlaylist")
         if not response:
             return None
-        return response.get("playlist")
+        playlist = response.get("playlist")
+        if playlist:
+            _stamp_song_covers(playlist.get("entry") or [])
+        return playlist
 
     async def create_playlist(
         self, name: str, song_ids: Optional[List[str]] = None
@@ -723,8 +750,8 @@ class NavidromeClient:
             return {"song": [], "album": [], "artist": []}
         starred = response.get("starred2", {}) or {}
         return {
-            "song": starred.get("song", []) or [],
-            "album": starred.get("album", []) or [],
+            "song": _stamp_song_covers(starred.get("song", []) or []),
+            "album": _stamp_album_covers(starred.get("album", []) or []),
             "artist": starred.get("artist", []) or [],
         }
 

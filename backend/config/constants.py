@@ -69,6 +69,7 @@ SPOTIFY_HISTORY_FILE = MILO_DATA_DIR / "spotify" / "history.json"
 # artist art is off — see artist_images.py). A disposable derived cache: no
 # schema_version, safe to delete, refills on demand one artist at a time.
 ARTIST_IMAGES_DIR = MILO_DATA_DIR / "artist_images"
+ALBUM_COVERS_DIR = MILO_DATA_DIR / "album_covers"
 # External radio station logos, fetched once through /api/radio/favicon, checked,
 # squared and kept (see sources/radio/logos.py). A disposable derived cache: no
 # schema_version, safe to delete, refills on demand one logo at a time.
