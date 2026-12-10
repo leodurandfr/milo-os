@@ -108,6 +108,7 @@ const ENV_READS = DESKTOP.filter((rule) => rule.decls.some(([, v]) => /env\(safe
  */
 const EXEMPT = {
   'assets/styles/reset.css #app::before': 'The app ground, painted to the panel edge under every screen; it holds no content.',
+  'assets/styles/reset.css html, body': 'The page height of a home-screen web app, which runs on a phone or a tablet and never on the kiosk; it holds no margin.',
   'App.vue .sleep-shield': 'Catches the touch that wakes a dark panel, so it must cover the glass under the bezel too.',
   'assets/styles/design-system.css .theme-ghost': 'A copy of the whole screen at 0,0 that fades out on a theme change; its content carries its own offsets.',
   'components/system/HostnameConflictView.vue .hostname-conflict-view': 'A full-screen ground whose content is centered and at most 90vw wide, far from every edge.',

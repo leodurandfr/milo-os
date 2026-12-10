@@ -29,6 +29,17 @@ body {
   height: 100dvh;
 }
 
+/* A home-screen web app draws under the status bar
+   (apple-mobile-web-app-status-bar-style: black-translucent), but WebKit still
+   takes the status bar off 100dvh, which left a band of that height empty at
+   the bottom of the screen. */
+@media (display-mode: standalone) {
+  html,
+  body {
+    height: calc(100dvh + env(safe-area-inset-top, 0px));
+  }
+}
+
 #app {
   margin: 0;
   padding: 0;

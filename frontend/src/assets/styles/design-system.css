@@ -661,6 +661,15 @@
     }
 }
 
+/* A home-screen web app draws under the status bar, where iOS lays its own
+   blurred scroll edge: the top line starts that far below the status bar, as
+   it did when iOS kept the status bar out of the page. */
+@media (max-aspect-ratio: 4/3) and (max-width: 1023px) and (display-mode: standalone) {
+    :root {
+        --top-line: calc(env(safe-area-inset-top, 0px) + var(--space-05-fixed));
+    }
+}
+
 
 
 /* === FONT FACES === */
