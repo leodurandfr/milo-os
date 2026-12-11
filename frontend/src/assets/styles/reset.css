@@ -29,22 +29,28 @@ body {
   height: 100dvh;
 }
 
-/* A home-screen web app draws under the status bar
-   (apple-mobile-web-app-status-bar-style: black-translucent), but WebKit still
-   takes the status bar off 100dvh, which left a band of that height empty at
-   the bottom of the screen. */
-@media (display-mode: standalone) {
-  html,
-  body {
-    height: calc(100dvh + env(safe-area-inset-top, 0px));
-  }
-}
-
 #app {
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100%;
+}
+
+/* A home-screen web app draws under the status bar
+   (apple-mobile-web-app-status-bar-style: black-translucent), but WebKit lays
+   out its initial containing block a status bar short (iPhone 17 Pro:
+   clientHeight 812, 100dvh 874): with html at 100dvh, nothing was painted
+   over the last 62px of the screen. A root taller by the inset paints to the
+   bottom; #app stays at the screen's height, so nothing sits below it. */
+@media (display-mode: standalone) {
+  html,
+  body {
+    height: calc(100dvh + env(safe-area-inset-top, 0px));
+  }
+
+  #app {
+    height: 100dvh;
+  }
 }
 
 /* Background layer that covers the full physical screen including iOS safe areas */

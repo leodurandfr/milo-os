@@ -515,4 +515,14 @@ onUnmounted(() => {
   }
 
 }
+
+/* A home-screen web app on iOS draws under the status bar, where iOS blurs
+   its scroll edge: the close button starts below it, as the top line does
+   (design-system.css). The min() leaves a web app with no status bar inset
+   (Android) where it was. LyricsView's close button follows. */
+@media (max-aspect-ratio: 4/3) and (max-width: 1023px) and (display-mode: standalone) {
+  .modal-overlay {
+    padding-top: calc(76px + env(safe-area-inset-top, 0px) - min(env(safe-area-inset-top, 0px), var(--space-03)) + min(env(safe-area-inset-top, 0px), var(--space-05-fixed)));
+  }
+}
 </style>

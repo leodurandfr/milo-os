@@ -297,6 +297,13 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown));
   }
 }
 
+/* Modal.vue's standalone offset, so the two close buttons keep one spot. */
+@media (max-aspect-ratio: 4/3) and (max-width: 1023px) and (display-mode: standalone) {
+  .lyrics-view-close {
+    top: calc(76px + env(safe-area-inset-top, 0px) - min(env(safe-area-inset-top, 0px), var(--space-03)) + min(env(safe-area-inset-top, 0px), var(--space-05-fixed)) - var(--space-03) - 52px);
+  }
+}
+
 .lyrics-view-body {
   position: relative;
   z-index: 2;
