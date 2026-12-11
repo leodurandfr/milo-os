@@ -172,6 +172,9 @@
        recedes rather than fogs. The cost is accepted: a modal's .glass-shell
        lands darker than the dock on the bare ground. */
     --color-overlay: light-dark(var(--gray-950-a32), var(--gray-950-a72));
+    /* That veil on the ground, as the nearest opaque step: the page's
+       background while a modal is open (reset.css). */
+    --color-overlay-ground: light-dark(var(--gray-300), var(--gray-970));
     /* The tone of the .glass-shell material (a modal, the dock): a light
        gray in light and a dark one in dark, at the same alpha (50%).
        And what the dock lays on it (a volume key, the overflow toggle, an

@@ -53,6 +53,25 @@ body {
   }
 }
 
+/* An iOS web app tints the blurred edge it draws under the status bar with
+   the page's background, and picks the status bar's text color from it
+   (measured on an iPhone). The page's background sits under #app::before, so
+   that edge is the only place it shows: it takes the color of what covers the
+   top of the screen — a modal's veil (Modal, VolumeOverlay), the lyrics' dark
+   ground — instead of a light band over it. Standalone only: a Safari tab
+   would tint its own toolbar too, and the kiosk has no status bar. */
+@media (display-mode: standalone) {
+  html:has(.modal-overlay),
+  html:has(.modal-overlay) body {
+    background-color: var(--color-overlay-ground);
+  }
+
+  html:has(.lyrics-view),
+  html:has(.lyrics-view) body {
+    background-color: var(--color-contrast);
+  }
+}
+
 /* Background layer that covers the full physical screen including iOS safe areas */
 #app::before {
   content: '';

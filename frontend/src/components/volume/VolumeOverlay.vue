@@ -1,7 +1,8 @@
 <!-- frontend/src/components/volume/VolumeOverlay.vue -->
 <template>
   <!-- `modal-overlay` is load-bearing: the dock ignores swipes and taps over
-       any element carrying it (useDockDrag). Its refusal to reveal while the
+       any element carrying it (useDockDrag), and an iOS web app tints its
+       status bar edge with the veil while one is open (reset.css). Its refusal to reveal while the
        panel is open reads the presence this panel reports (useModalPresence,
        read by Dock.vue overlayOpen). -->
   <Transition name="volume-overlay" :duration="{ enter: 500, leave: 400 }">
