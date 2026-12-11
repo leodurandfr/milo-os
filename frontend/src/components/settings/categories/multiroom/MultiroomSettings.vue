@@ -584,6 +584,10 @@ onMounted(async () => {
   gap: var(--space-04);
 }
 
+.zone-group + .zone-group {
+  margin-top: var(--space-03);
+}
+
 /* Zone clients */
 .zone-clients {
   display: grid;
