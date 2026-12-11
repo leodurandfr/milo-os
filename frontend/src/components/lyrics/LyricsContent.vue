@@ -378,7 +378,10 @@ watch(scrollKey, restoreScroll, { flush: 'post' });
   transform: translateY(var(--space-06));
   transition: opacity var(--transition-normal), transform var(--transition-normal);
   transition-delay: 200ms;
-  padding-inline: var(--space-06);
+  /* Wide margins so a long line reads as a centered column, never edge to edge
+     — narrowed on a short, wide window (a landscape phone) that has no width to
+     spare. A phone held upright keeps a narrower one (below). */
+  padding-inline: calc(min(var(--space-09), 10vw) + var(--screen-inset));
   display: flex;
   flex-direction: column;
   gap: var(--space-05);
@@ -392,6 +395,12 @@ watch(scrollKey, restoreScroll, { flush: 'post' });
      rather than hitting a hard edge (keywords, not hex → stylelint-safe). */
   -webkit-mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 100%);
   mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 100%);
+}
+
+@media (max-aspect-ratio: 4/3) and (max-width: 1023px) {
+  .lyrics-scroll {
+    padding-inline: calc(var(--space-07) + var(--screen-inset));
+  }
 }
 
 .lyrics-scroll.is-ready {
@@ -416,6 +425,11 @@ watch(scrollKey, restoreScroll, { flush: 'post' });
    settles rather than a fade followed by a move. */
 .lyrics-line {
   color: var(--color-text-on-contrast);
+  /* Centered at display size, a line that wraps would leave a word or two alone
+     under it; balance evens the break without adding a line. A word wider than
+     the column breaks rather than scrolling the view sideways. */
+  text-wrap: balance;
+  overflow-wrap: break-word;
   transition: opacity var(--transition-crossfade);
 }
 
