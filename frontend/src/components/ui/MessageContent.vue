@@ -32,7 +32,6 @@ import { computed, ref, watch } from 'vue'
 import { useTimer } from '@/composables/useTimer'
 import { useI18n } from '@/services/i18n'
 import { useIsMobile } from '@/composables/useIsMobile'
-import { STANDALONE_SPINNER_SIZE } from '@/constants/layout'
 import LoadingSpinner from '@/components/ui/LoadingSpinner.vue'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
 import Button from '@/components/ui/Button.vue'
@@ -107,7 +106,8 @@ const { t } = useI18n()
 const spinnerOnly = computed(() => props.variant === 'loading')
 const waiting = computed(() => props.loading || spinnerOnly.value)
 
-// The loading variant's spinner stands alone, at the Lyrics loader's size.
+// The loading variant's spinner stands alone as a whole view's wait, in CSS px.
+const STANDALONE_SPINNER_SIZE = { desktop: 96, mobile: 64 }
 const { isMobile } = useIsMobile()
 const spinnerSize = computed(() => {
   if (!spinnerOnly.value) return 48

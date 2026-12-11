@@ -47,7 +47,7 @@
            two loading screens trading places mid-wait. -->
       <Transition name="lyrics-loader">
         <div v-if="showLoader" class="lyrics-view-loader">
-          <LoadingSpinner :size="STANDALONE_SPINNER_SIZE[isMobile ? 'mobile' : 'desktop']" />
+          <LoadingSpinner :size="LOADER_SIZE[isMobile ? 'mobile' : 'desktop']" />
         </div>
       </Transition>
 
@@ -66,7 +66,6 @@ import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { useI18n } from '@/services/i18n';
 import { useTimer } from '@/composables/useTimer';
 import { useIsMobile } from '@/composables/useIsMobile';
-import { STANDALONE_SPINNER_SIZE } from '@/constants/layout';
 import { markDarkSurface } from '@/composables/useDarkSurface';
 import { useUnifiedAudioStore } from '@/stores/unifiedAudioStore';
 import { useLyricsStore, isLyricsCompatible, getTrackIdentity } from '@/stores/lyricsStore';
@@ -83,6 +82,11 @@ const unifiedStore = useUnifiedAudioStore();
 const lyricsStore = useLyricsStore();
 const timer = useTimer();
 const { isMobile } = useIsMobile();
+
+// Smaller than MessageContent's standalone loading spinner (96/64): over the
+// moving backdrop, between two tracks, the wait is a pause in the lyrics rather
+// than a screen of its own.
+const LOADER_SIZE = { desktop: 72, mobile: 52 };
 
 // Contrast backdrop filling the whole slot, so the volume bar App.vue mounts
 // over it needs its on-contrast variant. Mounted only while open, so the mounted life
@@ -351,8 +355,19 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown));
   color: var(--color-text-on-contrast);
 }
 
-/* Lifts away upward when both waits are over. No enter counterpart: on opening,
-   the loader is the first thing on screen and has nothing to arrive from. */
+/* Lifts away upward when both waits are over. On opening it is simply there (no
+   `appear`): the first thing on screen has nothing to arrive from. On a track
+   change it arrives only once the outgoing lyrics have lifted away — same 200ms
+   hold as .lyrics-fade-enter-active, for the same reason: the two never share
+   the screen. */
+.lyrics-loader-enter-active {
+  transition: opacity var(--transition-normal), transform var(--transition-normal);
+  transition-delay: 200ms;
+}
+.lyrics-loader-enter-from {
+  opacity: 0;
+  transform: translateY(var(--space-06));
+}
 .lyrics-loader-leave-active {
   transition: opacity var(--transition-fast-leave), transform var(--transition-fast-leave);
 }
