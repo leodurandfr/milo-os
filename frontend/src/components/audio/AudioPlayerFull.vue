@@ -361,17 +361,33 @@ const { shownArtwork, preloadArtwork, fades, settleFromLoad, settleFromError } =
 }
 
 /* The halo centred on the cover spreads over the whole panel here, faint,
-   where the light theme keeps it to a glow at the cover's edge. */
+   where the light theme keeps it to a glow around the cover. Being centred
+   on the cover, it has to reach the panel edge farthest from it, plus two
+   blur radii, the width over which the blur fades its own edge out: at a
+   fixed 116vw it stopped short of the right edge on the kiosk layout, which
+   puts the cover on the left. --halo-reach is that distance, per layout. */
 .connect-player--backdrop .artwork-blur {
+  /* On the phone the cover spans the width, centred: half the width. */
+  --halo-reach: calc(50vw + 2 * var(--blur-05));
+
   top: 50%;
   left: 50%;
   right: auto;
   bottom: auto;
-  width: 116vw;
-  height: 116vw;
+  width: calc(2 * var(--halo-reach));
+  height: calc(2 * var(--halo-reach));
   transform: translate(-50%, -50%) translateZ(0);
   filter: blur(var(--blur-05)) saturate(1.5);
   opacity: 0.12;
+}
+
+/* Beside the column, the cover is as tall as the panel less equal top and
+   left paddings, so its centre sits half the panel's height in from the left:
+   the right edge is 100vw - 50vh away, the top and bottom 50vh. */
+@media not ((max-aspect-ratio: 4/3) and (max-width: 1023px)) {
+  .connect-player--backdrop .artwork-blur {
+    --halo-reach: calc(max(100vw - 50vh, 50vh) + 2 * var(--blur-05));
+  }
 }
 
 .now-playing {
@@ -480,19 +496,17 @@ const { shownArtwork, preloadArtwork, fades, settleFromLoad, settleFromError } =
   z-index: 2;
 }
 
-/* Background cover art with blur */
+/* The light theme's glow: the cover again, blurred, spilling an eighth of its
+   side past each edge and fading out beyond it. */
 .artwork-blur {
   position: absolute;
-  top: -20px;
-  left: -20px;
-  right: -20px;
-  bottom: -20px;
+  inset: -12%;
   z-index: 2;
   background-size: cover;
   background-position: center;
-  filter: blur(var(--blur-04)) saturate(1.5);
+  filter: blur(var(--blur-05)) saturate(1.5);
   transform: scale(1.1) translateZ(0);
-  opacity: .25;
+  opacity: .18;
   will-change: transform;
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
