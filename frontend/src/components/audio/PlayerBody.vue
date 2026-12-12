@@ -364,6 +364,19 @@ defineExpose({ swipe });
   max-width: 100%;
 }
 
+/* The full player's title keeps to two lines, balanced so the second is not a
+   lone word and neither line runs wider than it needs; the ellipsis ends the
+   second. */
+.player-body--full .body-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
 /* === CARD (AudioPlayer): lines ranged left on the dark card === */
 /* Never shorter than what it holds: in a window too short for the card, the
    card scrolls (AudioPlayer's .player-content) and its bottom padding follows
