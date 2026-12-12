@@ -256,6 +256,18 @@ defineExpose({ swipe });
   padding-block: var(--space-04);
 }
 
+/* On the phone, 4px more below, which lifts the lines by 2px. The eye measures
+   from the source bar's label, whose ink ends 5px above the bottom of its 24px
+   row, down to the top of the bar's trimmed times: centred box to box, the
+   lines sat 5px nearer the bar than the label; now 1px (measured). The kiosk
+   reads centred as it is. Spelled from --space-01 because the phone's scale
+   folds --space-05 onto --space-04. */
+@media (max-aspect-ratio: 4/3) and (max-width: 1023px) {
+  .player-body--full .body-lines {
+    padding-bottom: calc(var(--space-04) + var(--space-01));
+  }
+}
+
 /* In as the cover comes in; out fast and under the new lines, so the two texts
    barely overlap and the incoming one is never covered. Eased rather than the
    linear --transition-crossfade: that one is a text becoming another at
