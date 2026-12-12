@@ -1014,6 +1014,7 @@
       "speakerConfirm": "Cancellare le impostazioni e riavviare?",
       "speakerRunning": "Riavvio…",
       "otherRunning": "Riavvio come altoparlante…",
+      "stillServer": "Si è riavviato come server. Verifichi il suo cavo Ethernet, poi riprovi.",
       "needsCable": "Lo colleghi con un cavo Ethernet per trasformarlo in altoparlante.",
       "recheck": "Ricontrolla",
       "shutdown": "Spegni",

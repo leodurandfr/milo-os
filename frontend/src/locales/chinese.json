@@ -1014,6 +1014,7 @@
       "speakerConfirm": "清除设置并重启？",
       "speakerRunning": "正在重启…",
       "otherRunning": "正在以音箱身份重启…",
+      "stillServer": "它已作为服务器重启。请检查其以太网线，然后重试。",
       "needsCable": "请用以太网线连接它，才能将其设为音箱。",
       "recheck": "重新检测",
       "shutdown": "关机",

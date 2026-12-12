@@ -1014,6 +1014,7 @@
       "speakerConfirm": "¿Borrar los ajustes y reiniciar?",
       "speakerRunning": "Reiniciando…",
       "otherRunning": "Reiniciando como altavoz…",
+      "stillServer": "Se ha reiniciado como servidor. Compruebe su cable Ethernet y vuelva a intentarlo.",
       "needsCable": "Conéctelo con un cable Ethernet para convertirlo en altavoz.",
       "recheck": "Volver a comprobar",
       "shutdown": "Apagar",

@@ -1014,6 +1014,7 @@
       "speakerConfirm": "Einstellungen löschen und neu starten?",
       "speakerRunning": "Neustart…",
       "otherRunning": "Neustart als Lautsprecher…",
+      "stillServer": "Es wurde als Server neu gestartet. Prüfen Sie sein Ethernet-Kabel und versuchen Sie es erneut.",
       "needsCable": "Verbinden Sie es mit einem Ethernet-Kabel, um es zum Lautsprecher zu machen.",
       "recheck": "Erneut prüfen",
       "shutdown": "Ausschalten",

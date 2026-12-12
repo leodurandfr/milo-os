@@ -1014,6 +1014,7 @@
       "speakerConfirm": "Apagar as definições e reiniciar?",
       "speakerRunning": "A reiniciar…",
       "otherRunning": "A reiniciar como coluna…",
+      "stillServer": "Reiniciou como servidor. Verifique o seu cabo Ethernet e tente novamente.",
       "needsCable": "Ligue-o com um cabo Ethernet para o tornar uma coluna.",
       "recheck": "Verificar novamente",
       "shutdown": "Encerrar",

@@ -82,6 +82,9 @@
                 :disabled="unit.reset.running.value || shutdowns[unit.role].sent" @click="pressShutdown(unit.role)">
                 {{ shutdownLabel(unit.role) }}
               </Button>
+              <NoticeBox v-if="unit.reset.stillServer?.value">
+                {{ t('system.hostnameConflict.stillServer') }}
+              </NoticeBox>
               <NoticeBox v-if="unit.reset.error.value !== null" :detail="unit.reset.error.value">
                 {{ t('settings.actionFailed') }}
               </NoticeBox>
@@ -111,6 +114,7 @@ import Badge from '@/components/ui/Badge.vue';
 import SvgIcon from '@/components/ui/SvgIcon.vue';
 import NoticeBox from '@/components/ui/NoticeBox.vue';
 import { useSetupReset } from '@/composables/useSetupReset';
+import { useOtherMiloConversion } from '@/composables/useOtherMiloConversion';
 import { preloadNetworkStatus, useNetwork } from '@/composables/useNetwork';
 import { bcp47For } from '@/constants/countries';
 import { identityFacts, olderOfTwo } from '@/utils/miloIdentity';
@@ -139,10 +143,12 @@ onMounted(() => {
   loadIdentities();
 });
 
-// One reset per card: this device's own route, and the other's through it.
+// One reset per card: this device's own route, and the other's through it —
+// followed until the other is settled, since its reboot takes this page nowhere.
+// Gone (a speaker now), the re-check clears the conflict.
 const resets = {
   self: useSetupReset(),
-  other: useSetupReset('/api/system/other-milo/reset-setup'),
+  other: useOtherMiloConversion({ onGone: () => handleRecheck() }),
 };
 
 function press(unit) {
@@ -188,8 +194,10 @@ const units = computed(() => {
       age: ageOf('other'),
       older: older === 'other',
       facts: identityFacts(other.identity, { t, locale }),
-      wired: other.identity?.ethernet === true,
-      silent: other.identity === null,
+      // While its restart is followed, the other answers nothing for a while:
+      // the card keeps its running button rather than turning silent.
+      wired: other.identity?.ethernet === true || resets.other.running.value,
+      silent: other.identity === null && !resets.other.running.value,
       reset: resets.other,
     });
   }

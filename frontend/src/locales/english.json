@@ -1014,6 +1014,7 @@
       "speakerConfirm": "Erase settings and restart?",
       "speakerRunning": "Restarting…",
       "otherRunning": "Restarting as a speaker…",
+      "stillServer": "It restarted as a server. Check its Ethernet cable, then try again.",
       "needsCable": "Connect it with an Ethernet cable to make it a speaker.",
       "recheck": "Check again",
       "shutdown": "Turn off",

@@ -1014,6 +1014,7 @@
       "speakerConfirm": "Effacer les réglages et redémarrer ?",
       "speakerRunning": "Redémarrage…",
       "otherRunning": "Redémarrage en enceinte…",
+      "stillServer": "Il a redémarré en serveur. Vérifiez son câble Ethernet, puis réessayez.",
       "needsCable": "Branchez-le avec un câble Ethernet pour en faire une enceinte.",
       "recheck": "Vérifier à nouveau",
       "shutdown": "Éteindre",
