@@ -220,6 +220,15 @@ def _create_service(name: str) -> Any:
             "backend.core.system.journal_retention", "JournalRetentionService"
         )(settings_service=get_service("settings_service")),
         "hostname_conflict_service": lambda: _import("backend.core.system", "HostnameConflictService")(systemd_manager=get_service("systemd_manager")),
+        # What tells this server from another on the "Another Milō detected"
+        # takeover: its in-service date and what it holds, and the other's.
+        "unit_identity_service": lambda: _import("backend.core.system.identity", "UnitIdentityService")(
+            settings_service=get_service("settings_service"),
+            hardware_service=get_service("hardware_service"),
+            client_registry_service=get_service("client_registry_service"),
+            hostname_conflict_service=get_service("hostname_conflict_service"),
+            network_service=get_service("network_service"),
+        ),
         "connectivity_service": lambda: _import("backend.core.connectivity", "ConnectivityService")(),
 
         # Diagnostic report (Settings › Device › Diagnostic). Reads only; holds
@@ -649,6 +658,9 @@ async def initialize_services() -> None:
             ("bluetooth_source", bluetooth_source.initialize()),
             # mDNS hostname conflict detection (fail-open, never raises)
             ("hostname_conflict_service", first_hostname_check()),
+            # The in-service date, stamped once the clock is synchronized
+            # (a background wait, never awaited here)
+            ("unit_identity_service", get_service("unit_identity_service").initialize()),
             # Internet connectivity monitoring (D-Bus subscription, fail-open)
             ("connectivity_service", connectivity_service.initialize()),
             # The components the image leaves to the unit: which are there, and

@@ -1269,3 +1269,34 @@ class TestDaylightLocation:
         assert body["status"] == "success"
         assert body["latitude"] is None and body["longitude"] is None
         assert body["timezone"] == "Etc/UTC"
+
+
+class TestOtherMiloRelay:
+    """`POST /other-milo/{reset-setup,shutdown}` — the buttons on the other
+    unit's card in the "Other Milō detected" takeover. What breaks when these
+    fail: a refusal reaches the screen as a 500, or a press reads as done while
+    nothing was sent."""
+
+    @staticmethod
+    def _client(identity):
+        app = FastAPI()
+        app.include_router(create_system_router(Mock(), unit_identity_service=identity), prefix="/api/system")
+        return TestClient(app)
+
+    @pytest.mark.parametrize("path, action", [("reset-setup", "reset-setup"), ("shutdown", "shutdown")])
+    def test_each_button_relays_its_own_action(self, path, action):
+        identity = Mock()
+        identity.ask_other = AsyncMock()
+        response = self._client(identity).post(f"/api/system/other-milo/{path}")
+        assert response.status_code == 200
+        identity.ask_other.assert_awaited_once_with(action)
+
+    @pytest.mark.parametrize("status", [409, 502])
+    def test_a_relay_that_failed_answers_its_own_status(self, status):
+        from backend.core.system.identity import OtherMiloUnreachable
+
+        identity = Mock()
+        identity.ask_other = AsyncMock(side_effect=OtherMiloUnreachable("milo.local refused", status))
+        response = self._client(identity).post("/api/system/other-milo/shutdown")
+        assert response.status_code == status
+        assert response.json()["detail"] == "milo.local refused"

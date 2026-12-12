@@ -997,12 +997,28 @@
   },
   "system": {
     "hostnameConflict": {
-      "title": "检测到另一台 Milō",
-      "subtitle": "同一网络中不能同时存在两台 Milō 服务器。请关闭其中一台，或在已操作后重新检测。",
-      "thisDevice": "此设备：{name}（{ip}）",
+      "title": "检测到其他 Milō",
+      "subtitle": "一个网络中只能有一台 Milō 作为服务器。您选择的设备将被重置，并以剩下那台 Milō 的音箱身份重启。",
+      "chooseTitle": "哪台设备改为音箱？",
+      "thisDevice": "此设备",
+      "otherDevice": "其他 Milō",
+      "older": "较早",
+      "newer": "较新",
+      "noAnswer": "它没有响应，无法在此更改。",
+      "inServiceSince": "自 {date} 起投入使用",
+      "inServiceToday": "今天起投入使用",
+      "notSetUp": "尚未设置",
+      "speakers": "已连接 {count} 个音箱",
+      "noSpeakers": "没有音箱",
+      "makeSpeaker": "设为音箱",
+      "speakerConfirm": "清除设置并重启？",
+      "speakerRunning": "正在重启…",
+      "otherRunning": "正在以音箱身份重启…",
+      "needsCable": "请用以太网线连接它，才能将其设为音箱。",
       "recheck": "重新检测",
-      "shutdown": "关闭此设备",
-      "speakerHint": "每个网络只能有一台 Milō。要将此设备用作音箱，请重置它或重新刷写系统。"
+      "shutdown": "关机",
+      "shutdownConfirm": "立即关机？",
+      "shutdownRunning": "正在关机…"
     },
     "ssh": {
       "title": "SSH",

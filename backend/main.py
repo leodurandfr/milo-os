@@ -396,6 +396,7 @@ async def lifespan(app: FastAPI):
         ("network", network_service.cleanup),
         ("crossover", crossover_service.cleanup),
         ("hostname_conflict", get_service("hostname_conflict_service").cleanup),
+        ("unit_identity", get_service("unit_identity_service").cleanup),
         ("music_library_shares", get_service("music_library_source").shares.cleanup),
         ("push_service", get_service("push_service").cleanup),
         ("notices", notice_service.cleanup),
@@ -525,6 +526,7 @@ app.include_router(settings_router, prefix="/api/settings", tags=["settings"])
 system_router = create_system_router(
     systemd_manager,
     hostname_conflict_service=get_service("hostname_conflict_service"),
+    unit_identity_service=get_service("unit_identity_service"),
     hardware_service=hardware_service,
     diagnostic_service=get_service("diagnostic_service"),
     state_machine=state_machine,

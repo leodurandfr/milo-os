@@ -156,6 +156,14 @@ PASSWORD_CHANGED_MARKER = MILO_DATA_DIR / "password-changed"
 # update, remote access and reboot until it is unplugged and plugged back in.
 SATELLITE_KEY_FILE = MILO_DATA_DIR / "satellite-key"
 
+# When this card first ran Milō with a clock it could trust (core/system/identity.py):
+# one ISO 8601 UTC line, written once and never again, so it survives every reboot,
+# update and setup reset and only a reflash starts it over. The "Another Milō
+# detected" takeover shows it so the owner can tell the unit in use for months from
+# the one just added. Written only once timesyncd has synchronized: the Pi has no
+# RTC, and a stamp taken on the clock it boots with can be weeks early.
+IN_SERVICE_SINCE_FILE = MILO_DATA_DIR / "in-service-since"
+
 # Dropped by POST /api/system/reset-setup and consumed by milo-first-boot on the
 # next boot, which deletes settings.json and re-runs role detection. The
 # deletion belongs there, not here: this process owns settings.json, and any

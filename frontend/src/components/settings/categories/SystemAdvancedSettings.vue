@@ -104,6 +104,7 @@ import { useTimer } from '@/composables/useTimer';
 import { useSystemStore } from '@/stores/systemStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useSettingsAPI } from '@/composables/useSettingsAPI';
+import { useSetupReset } from '@/composables/useSetupReset';
 import { writeToClipboard } from '@/utils/clipboard';
 import ButtonGroup from '@/components/ui/ButtonGroup.vue';
 import SettingItem from '@/components/settings/SettingItem.vue';
@@ -138,9 +139,8 @@ function setRetention(days) {
 const sshBusy = ref(false);
 const sshError = ref(null);
 
-const confirmReset = ref(false);
-const resetting = ref(false);
-const resetError = ref(null);
+// The same reset the "Another Milō detected" screen sends to make a unit a speaker.
+const { armed: confirmReset, running: resetting, error: resetError, press: handleReset } = useSetupReset();
 
 const report = ref(null);
 const unavailable = ref([]);
@@ -155,27 +155,6 @@ const resetLabel = computed(() => {
   if (confirmReset.value) return t('system.reset.confirm');
   return t('system.reset.action');
 });
-
-/** Two-step, like every other irreversible action here: the first press only
- *  changes the label. */
-async function handleReset() {
-  if (!confirmReset.value) {
-    confirmReset.value = true;
-    return;
-  }
-  confirmReset.value = false;
-  resetting.value = true;
-  resetError.value = null;
-
-  const result = await apiCall.post('/api/system/reset-setup', null, {
-    category: 'system',
-    message: 'Failed to reset the setup',
-    errorRef: resetError
-  });
-  // The unit reboots into the wizard; leave the button in its running state
-  // until the page goes away with it.
-  if (!result.ok) resetting.value = false;
-}
 
 /** The report is built server-side and handed back whole; nothing about it is
  *  stored or broadcast, so there is no store and no WS event to keep in sync. */

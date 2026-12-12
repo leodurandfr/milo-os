@@ -125,6 +125,7 @@ def boot(monkeypatch):
         "mac_link_calibration_service": _torn_down("mac_link_calibration"),
         "connectivity_service": _torn_down("connectivity"),
         "hostname_conflict_service": _torn_down("hostname_conflict"),
+        "unit_identity_service": _torn_down("unit_identity"),
         "push_service": _torn_down("push_service"),
         "apns_client": _torn_down("apns"),
         "journal_retention_service": _torn_down("journal_retention"),
@@ -448,7 +449,7 @@ class TestShutdownTable:
             "mac_link_calibration", "equalizer_proxy_service",
             "levels_monitor", "screen_controller", "bt_remote_controller",
             "ir_remote_controller", "fan_controller", "connectivity", "network",
-            "crossover_service", "hostname_conflict",
+            "crossover_service", "hostname_conflict", "unit_identity",
             "music_library_shares", "rotary_controller", "apns", "push_service",
             "journal_retention", "update_availability", "installs",
         }

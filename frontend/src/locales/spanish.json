@@ -998,11 +998,27 @@
   "system": {
     "hostnameConflict": {
       "title": "Otro Milō detectado",
-      "subtitle": "Dos servidores Milō no pueden coexistir en la misma red. Apague uno de ellos, o vuelva a comprobar si ya lo ha hecho.",
-      "thisDevice": "Este dispositivo: {name} ({ip})",
+      "subtitle": "Solo un Milō puede ser el servidor de la red. El dispositivo que usted elija se restablece y se reinicia como altavoz del Milō restante.",
+      "chooseTitle": "¿Qué dispositivo se convierte en altavoz?",
+      "thisDevice": "Este dispositivo",
+      "otherDevice": "Otro Milō",
+      "older": "Más antiguo",
+      "newer": "Más reciente",
+      "noAnswer": "No respondió: no se puede cambiar desde aquí.",
+      "inServiceSince": "En servicio desde el {date}",
+      "inServiceToday": "En servicio desde hoy",
+      "notSetUp": "Aún sin configurar",
+      "speakers": "{count} altavoz conectado | {count} altavoces conectados",
+      "noSpeakers": "Ningún altavoz",
+      "makeSpeaker": "Convertir en altavoz",
+      "speakerConfirm": "¿Borrar los ajustes y reiniciar?",
+      "speakerRunning": "Reiniciando…",
+      "otherRunning": "Reiniciando como altavoz…",
+      "needsCable": "Conéctelo con un cable Ethernet para convertirlo en altavoz.",
       "recheck": "Volver a comprobar",
-      "shutdown": "Apagar este dispositivo",
-      "speakerHint": "Un solo Milō por red. Para convertir este dispositivo en un altavoz, restablézcalo o vuelva a flashearlo."
+      "shutdown": "Apagar",
+      "shutdownConfirm": "¿Apagar ahora?",
+      "shutdownRunning": "Apagando…"
     },
     "ssh": {
       "title": "SSH",

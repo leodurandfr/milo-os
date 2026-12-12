@@ -997,12 +997,28 @@
   },
   "system": {
     "hostnameConflict": {
-      "title": "Un autre Milō détecté",
-      "subtitle": "Deux serveurs Milō ne peuvent pas cohabiter sur le même réseau. Éteignez l'un des deux, ou vérifiez à nouveau si c'est déjà fait.",
-      "thisDevice": "Cet appareil : {name} ({ip})",
+      "title": "Autre Milō détecté",
+      "subtitle": "Un seul Milō peut être le serveur du réseau. L'appareil que vous choisissez est réinitialisé et redémarre en enceinte du Milō restant.",
+      "chooseTitle": "Quel appareil devient une enceinte ?",
+      "thisDevice": "Cet appareil",
+      "otherDevice": "Autre Milō",
+      "older": "Plus ancien",
+      "newer": "Plus récent",
+      "noAnswer": "Il n'a pas répondu : il ne peut pas être modifié d'ici.",
+      "inServiceSince": "En service depuis le {date}",
+      "inServiceToday": "En service depuis aujourd'hui",
+      "notSetUp": "Pas encore configuré",
+      "speakers": "{count} enceinte connectée | {count} enceintes connectées",
+      "noSpeakers": "Aucune enceinte",
+      "makeSpeaker": "En faire une enceinte",
+      "speakerConfirm": "Effacer les réglages et redémarrer ?",
+      "speakerRunning": "Redémarrage…",
+      "otherRunning": "Redémarrage en enceinte…",
+      "needsCable": "Branchez-le avec un câble Ethernet pour en faire une enceinte.",
       "recheck": "Vérifier à nouveau",
-      "shutdown": "Éteindre cet appareil",
-      "speakerHint": "Un seul Milō par réseau. Pour faire de cet appareil une enceinte, réinitialisez-le ou reflashez-le."
+      "shutdown": "Éteindre",
+      "shutdownConfirm": "Éteindre maintenant ?",
+      "shutdownRunning": "Arrêt…"
     },
     "ssh": {
       "title": "SSH",

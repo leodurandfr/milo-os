@@ -997,12 +997,28 @@
   },
   "system": {
     "hostnameConflict": {
-      "title": "Rilevato un altro Milō",
-      "subtitle": "Due server Milō non possono coesistere sulla stessa rete. Ne spenga uno, oppure ricontrolli se l'ha già fatto.",
-      "thisDevice": "Questo dispositivo: {name} ({ip})",
+      "title": "Altro Milō rilevato",
+      "subtitle": "Un solo Milō può essere il server della rete. Il dispositivo che sceglie viene reimpostato e si riavvia come altoparlante del Milō rimanente.",
+      "chooseTitle": "Quale dispositivo diventa un altoparlante?",
+      "thisDevice": "Questo dispositivo",
+      "otherDevice": "Altro Milō",
+      "older": "Più vecchio",
+      "newer": "Più recente",
+      "noAnswer": "Non ha risposto: non può essere modificato da qui.",
+      "inServiceSince": "In servizio dal {date}",
+      "inServiceToday": "In servizio da oggi",
+      "notSetUp": "Non ancora configurato",
+      "speakers": "{count} altoparlante collegato | {count} altoparlanti collegati",
+      "noSpeakers": "Nessun altoparlante",
+      "makeSpeaker": "Trasforma in altoparlante",
+      "speakerConfirm": "Cancellare le impostazioni e riavviare?",
+      "speakerRunning": "Riavvio…",
+      "otherRunning": "Riavvio come altoparlante…",
+      "needsCable": "Lo colleghi con un cavo Ethernet per trasformarlo in altoparlante.",
       "recheck": "Ricontrolla",
-      "shutdown": "Spegni questo dispositivo",
-      "speakerHint": "Un solo Milō per rete. Per trasformare questo dispositivo in un altoparlante, lo reimposti o ne riscriva la scheda."
+      "shutdown": "Spegni",
+      "shutdownConfirm": "Spegnere ora?",
+      "shutdownRunning": "Spegnimento…"
     },
     "ssh": {
       "title": "SSH",

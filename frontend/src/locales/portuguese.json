@@ -998,11 +998,27 @@
   "system": {
     "hostnameConflict": {
       "title": "Outro Milō detetado",
-      "subtitle": "Dois servidores Milō não podem coexistir na mesma rede. Encerre um deles, ou verifique novamente se já o fez.",
-      "thisDevice": "Este dispositivo: {name} ({ip})",
+      "subtitle": "Só um Milō pode ser o servidor da rede. O dispositivo que escolher é reposto e reinicia como coluna do Milō restante.",
+      "chooseTitle": "Que dispositivo se torna uma coluna?",
+      "thisDevice": "Este dispositivo",
+      "otherDevice": "Outro Milō",
+      "older": "Mais antigo",
+      "newer": "Mais recente",
+      "noAnswer": "Não respondeu: não pode ser alterado a partir daqui.",
+      "inServiceSince": "Em serviço desde {date}",
+      "inServiceToday": "Em serviço desde hoje",
+      "notSetUp": "Ainda não configurado",
+      "speakers": "{count} coluna ligada | {count} colunas ligadas",
+      "noSpeakers": "Nenhuma coluna",
+      "makeSpeaker": "Tornar coluna",
+      "speakerConfirm": "Apagar as definições e reiniciar?",
+      "speakerRunning": "A reiniciar…",
+      "otherRunning": "A reiniciar como coluna…",
+      "needsCable": "Ligue-o com um cabo Ethernet para o tornar uma coluna.",
       "recheck": "Verificar novamente",
-      "shutdown": "Encerrar este dispositivo",
-      "speakerHint": "Um só Milō por rede. Para fazer deste dispositivo uma coluna, reponha-o ou volte a gravar o seu cartão."
+      "shutdown": "Encerrar",
+      "shutdownConfirm": "Encerrar agora?",
+      "shutdownRunning": "A encerrar…"
     },
     "ssh": {
       "title": "SSH",

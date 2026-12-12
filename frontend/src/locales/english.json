@@ -997,12 +997,28 @@
   },
   "system": {
     "hostnameConflict": {
-      "title": "Another Milō detected",
-      "subtitle": "Two Milō servers can't share the same network. Turn off one of them, or check again if you've already done it.",
-      "thisDevice": "This device: {name} ({ip})",
+      "title": "Other Milō detected",
+      "subtitle": "Only one Milō can be the server of a network. The device you choose is reset and restarts as a speaker of the remaining Milō.",
+      "chooseTitle": "Which device becomes a speaker?",
+      "thisDevice": "This device",
+      "otherDevice": "Other Milō",
+      "older": "Older",
+      "newer": "Newer",
+      "noAnswer": "It didn't answer, so it can't be changed from here.",
+      "inServiceSince": "In service since {date}",
+      "inServiceToday": "In service since today",
+      "notSetUp": "Not set up yet",
+      "speakers": "{count} speaker connected | {count} speakers connected",
+      "noSpeakers": "No speakers",
+      "makeSpeaker": "Make it a speaker",
+      "speakerConfirm": "Erase settings and restart?",
+      "speakerRunning": "Restarting…",
+      "otherRunning": "Restarting as a speaker…",
+      "needsCable": "Connect it with an Ethernet cable to make it a speaker.",
       "recheck": "Check again",
-      "shutdown": "Turn off this device",
-      "speakerHint": "One Milō per network. To make this device a speaker, reset it or reflash it."
+      "shutdown": "Turn off",
+      "shutdownConfirm": "Turn off now?",
+      "shutdownRunning": "Turning off…"
     },
     "ssh": {
       "title": "SSH",

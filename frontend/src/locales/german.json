@@ -998,11 +998,27 @@
   "system": {
     "hostnameConflict": {
       "title": "Weiteres Milō erkannt",
-      "subtitle": "Zwei Milō-Server können nicht im selben Netzwerk koexistieren. Schalten Sie eines davon aus oder prüfen Sie erneut, falls bereits geschehen.",
-      "thisDevice": "Dieses Gerät: {name} ({ip})",
+      "subtitle": "Nur ein Milō kann der Server des Netzwerks sein. Das Gerät, das Sie wählen, wird zurückgesetzt und startet als Lautsprecher des verbleibenden Milō neu.",
+      "chooseTitle": "Welches Gerät wird ein Lautsprecher?",
+      "thisDevice": "Dieses Gerät",
+      "otherDevice": "Weiteres Milō",
+      "older": "Älter",
+      "newer": "Neuer",
+      "noAnswer": "Es hat nicht geantwortet und kann von hier aus nicht geändert werden.",
+      "inServiceSince": "In Betrieb seit {date}",
+      "inServiceToday": "Seit heute in Betrieb",
+      "notSetUp": "Noch nicht eingerichtet",
+      "speakers": "{count} Lautsprecher verbunden | {count} Lautsprecher verbunden",
+      "noSpeakers": "Keine Lautsprecher",
+      "makeSpeaker": "Zum Lautsprecher machen",
+      "speakerConfirm": "Einstellungen löschen und neu starten?",
+      "speakerRunning": "Neustart…",
+      "otherRunning": "Neustart als Lautsprecher…",
+      "needsCable": "Verbinden Sie es mit einem Ethernet-Kabel, um es zum Lautsprecher zu machen.",
       "recheck": "Erneut prüfen",
-      "shutdown": "Dieses Gerät ausschalten",
-      "speakerHint": "Ein Milō pro Netzwerk. Um dieses Gerät zu einem Lautsprecher zu machen, setzen Sie es zurück oder flashen Sie es neu."
+      "shutdown": "Ausschalten",
+      "shutdownConfirm": "Jetzt ausschalten?",
+      "shutdownRunning": "Wird ausgeschaltet…"
     },
     "ssh": {
       "title": "SSH",

@@ -979,3 +979,40 @@ class TestState:
         handed_out = service.get_state()["other_milos"]
         handed_out.append("milo-9.local")
         assert service.get_state()["other_milos"] == ["milo-2.local"]
+
+
+# --------------------------------------------------------------------------- #
+
+class TestTheOtherMilo:
+    """`other_milo` — which server the takeover asks what it holds
+    (core/system/identity.py, `GET /api/system/other-milo`). Wrong here, the
+    owner compares this unit with a satellite, or with itself, and erases the
+    wrong box."""
+
+    async def test_holding_the_name_the_other_is_the_renamed_server(self, service):
+        browse = (
+            BROWSE_SELF_ONLY
+            + browse_record("milo-2.local", "2001:db8::77", "IPv6") + "\n"
+            + browse_record("milo-2.local", "192.168.1.77") + "\n"
+        )
+        with on_unit(default_router(browse=(browse, 0))):
+            assert await service.check() is True
+        assert service.other_milo == ("milo-2.local", "192.168.1.77")
+
+    async def test_renamed_the_other_is_whoever_holds_milo_local(self, service):
+        browse = BROWSE_RENAMED_SELF + browse_record("milo.local", "192.168.1.42") + "\n"
+        with on_unit(default_router(browse=(browse, 0)), dbus=avahi(fqdn="milo-2.local")):
+            assert await service.check() is True
+            await service.cleanup()
+        assert service.other_milo == ("milo.local", "192.168.1.42")
+
+    async def test_a_holder_the_browse_did_not_show_is_named_without_an_address(self, service):
+        with on_unit(default_router(browse=(BROWSE_RENAMED_SELF, 0)), dbus=avahi(fqdn="milo-2.local")):
+            assert await service.check() is True
+            await service.cleanup()
+        assert service.other_milo == ("milo.local", None)
+
+    async def test_no_conflict_no_other(self, service):
+        with on_unit():
+            assert await service.check() is False
+        assert service.other_milo is None

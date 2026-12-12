@@ -17,6 +17,7 @@ from backend.api.models import DevicePasswordRequest, SshRequest, TimezoneReques
 from backend.api.programs import refuse_while_milo_updates
 from backend.api.route_helpers import api_error_handler
 from backend.core.models.ws_events import SystemTimezoneChanged
+from backend.core.system.identity import OtherMiloUnreachable
 from backend.core.system.localtime import current_timezone
 from backend.core.system.zone_coordinates import (
     read_country_zone,
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from backend.core.state import AudioStateMachine
     from backend.core.system.diagnostic import DiagnosticService
     from backend.core.system.hostname_conflict import HostnameConflictService
+    from backend.core.system.identity import UnitIdentityService
     from backend.core.system.logs import LogService
     from backend.core.system.notices import SetAsideNotices
     from backend.core.settings import SettingsService
@@ -116,6 +118,7 @@ def create_system_router(
     settings_service: Optional["SettingsService"] = None,
     notice_service: Optional["SetAsideNotices"] = None,
     log_service: Optional["LogService"] = None,
+    unit_identity_service: Optional["UnitIdentityService"] = None,
 ):
     router = APIRouter()
 
@@ -182,6 +185,51 @@ def create_system_router(
         return {"status": "success", "data": hostname_conflict_service.get_state()}
 
     # System temperature
+    @router.get("/identity")
+    async def get_identity():
+        """What tells this server from another Milō server on the same LAN:
+        when it went into service, whether its setup is done, how many
+        speakers it drives, its audio card. The "Another Milō detected"
+        takeover shows it, and the other server reads it from here
+        (`GET /other-milo`)."""
+        if unit_identity_service is None:
+            raise HTTPException(status_code=503, detail="Identity unavailable")
+        return {"status": "success", "data": await unit_identity_service.summary()}
+
+    @router.get("/other-milo")
+    async def get_other_milo():
+        """The other server of a hostname conflict, as this one sees it: its
+        name and address from the last check, and its own `GET /identity`
+        when it answers. `data` is null outside a conflict."""
+        if unit_identity_service is None:
+            return {"status": "success", "data": None}
+        return {"status": "success", "data": await unit_identity_service.other_summary()}
+
+    async def _relay_to_other(action: str):
+        if unit_identity_service is None:
+            raise HTTPException(status_code=503, detail="Identity unavailable")
+        try:
+            await unit_identity_service.ask_other(action)
+        except OtherMiloUnreachable as exc:
+            logger.error("Relaying %s to the other Milō failed: %s", action, exc)
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        return {"status": "success"}
+
+    @router.post("/other-milo/reset-setup")
+    async def reset_other_milo_setup():
+        """Ask the other server of a hostname conflict for its setup reset
+        (its `POST /reset-setup`): it reboots into first-boot detection and,
+        wired, comes back a speaker of this one. Only the address the conflict
+        check browsed is called. 409 outside a conflict."""
+        return await _relay_to_other("reset-setup")
+
+    @router.post("/other-milo/shutdown")
+    async def shutdown_other_milo():
+        """Ask the other server of a hostname conflict to shut down (its
+        `POST /shutdown`). Only the address the conflict check browsed is
+        called. 409 outside a conflict."""
+        return await _relay_to_other("shutdown")
+
     @router.get("/temperature")
     async def get_system_temperature():
         """Retrieve the Raspberry Pi's SoC temperature.

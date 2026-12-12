@@ -481,3 +481,45 @@ def test_every_settings_key_first_boot_spells_is_one_the_backend_declares():
     declared = SettingsService().defaults
     undeclared = sorted(spelled - declared.keys())
     assert not undeclared, f"milo-first-boot reads settings keys the backend does not declare: {undeclared}"
+
+
+def test_a_setup_reset_runs_role_detection_again():
+    """`POST /api/system/reset-setup` only drops a marker and reboots; the reset is
+    milo-first-boot's, and it must reach role detection.
+
+    It is the way the "Another Milō detected" takeover makes a unit a speaker of
+    the server that holds milo.local (HostnameConflictView, useSetupReset): the
+    marker deletes settings.json, so the `setup_completed` fast path is not
+    taken, and the probe that finds the other server's `_milo._tcp` converts
+    the card. A marker path spelled differently on the two sides, or consumed
+    after the fast path, is a reboot that changes nothing: the unit comes back a
+    server, on the same screen.
+    """
+    from backend.config.constants import MILO_DATA_DIR, RESET_SETUP_MARKER
+
+    text = FIRST_BOOT.read_text()
+    data_dir = re.search(r'^MILO_DATA_DIR="([^"]+)"$', text, re.MULTILINE)
+    marker = re.search(r'^RESET_SETUP_MARKER="\$MILO_DATA_DIR/([^"]+)"$', text, re.MULTILINE)
+    main = _uncommented(text[text.rindex("\n}\n"):])
+    consumed = re.search(r'if \[\[ -f "\$RESET_SETUP_MARKER" \]\]; then\n(.*?)\nfi\n', main, re.DOTALL)
+    fast_path = main.find("d.get('setup_completed')")
+    assert data_dir and marker and consumed and fast_path > 0, (
+        "could not read milo-first-boot's marker, its consumption and the setup_completed "
+        "fast path; the extractor is broken"
+    )
+
+    assert data_dir.group(1) == str(MILO_DATA_DIR) and marker.group(1) == RESET_SETUP_MARKER.name, (
+        f"milo-first-boot looks for {data_dir.group(1)}/{marker.group(1)}, "
+        f"the backend drops {RESET_SETUP_MARKER}"
+    )
+    assert re.search(r'rm -f [^\n]*"\$MILO_DATA_DIR/settings\.json"[^\n]*"\$RESET_SETUP_MARKER"', consumed.group(1)), (
+        "the reset branch no longer deletes settings.json together with its marker"
+    )
+    assert consumed.start() < fast_path, (
+        "the reset marker is read after the setup_completed fast path, which exits before it"
+    )
+    detection = main[fast_path:]
+    probe = detection.find("milo-mdns-probe")
+    assert probe > 0 and re.search(r"\bconfigure_client\b", detection[probe:]), (
+        "role detection after the fast path no longer converts the card when the probe finds a Milō server"
+    )

@@ -41,7 +41,7 @@ import logging
 import re
 import socket
 import time
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from dbus_next.aio import MessageBus
 from dbus_next.constants import BusType
@@ -93,6 +93,10 @@ class HostnameConflictService:
         self._advertised_name: Optional[str] = None
         self._local_ip: Optional[str] = None
         self._other_milos: List[str] = []
+        # The one Milō this unit conflicts with, as `(fqdn, address)` — the
+        # takeover asks it what it holds (core/system/identity.py). None when
+        # the browse did not show it (a COLLISION state, a browse that failed).
+        self._other_milo: Optional[Tuple[str, Optional[str]]] = None
         self._renamed: bool = False
         self._reclaim_attempted_ts: Optional[float] = None
         self._misnamed_reported: bool = False
@@ -141,6 +145,15 @@ class HostnameConflictService:
             "expected_name": EXPECTED_FQDN,
             "other_milos": list(self._other_milos),
         }
+
+    @property
+    def other_milo(self) -> Optional[Tuple[str, Optional[str]]]:
+        """The other Milō server of the conflict, `(fqdn, address)`, as the
+        last check browsed it: a renamed `milo-N.local` seen by the unit that
+        holds milo.local, or `milo.local` seen by the unit Avahi renamed. The
+        address is its LAN IPv4 (None when the browse carried none); the whole
+        is None outside a conflict."""
+        return self._other_milo if self._conflict else None
 
     async def check(self) -> bool:
         """Run detection. Returns True if a conflict is detected.
@@ -231,6 +244,7 @@ class HostnameConflictService:
         # the owner can tell which box is speaking. No verdict reads it.
         self._local_ip = self._display_address(await self._get_local_ips())
         self._other_milos = []
+        self._other_milo = None
 
         fqdn, state = await self._avahi_identity()
         self._advertised_name = fqdn
@@ -247,7 +261,14 @@ class HostnameConflictService:
             # REGISTERING (the boot window) or a daemon in an unusable state.
             return False
 
-        self._other_milos = self._renamed_peers(await self._browse_workstations(), fqdn)
+        records = await self._browse_workstations()
+        self._other_milos = self._renamed_peers([name for name, _ in records], fqdn)
+        # Renamed, the other is whoever holds milo.local; holding it, the
+        # first renamed peer — two strangers at once is out of scope.
+        other = EXPECTED_FQDN if fqdn != EXPECTED_FQDN else next(iter(self._other_milos), None)
+        if other is not None:
+            ipv4 = {ip for name, ip in records if name == other and "." in ip}
+            self._other_milo = (other, self._display_address(ipv4))
 
         if fqdn == EXPECTED_FQDN:
             # We legitimately own milo.local. Conflict only if a renamed Milō
@@ -377,8 +398,8 @@ class HostnameConflictService:
         return out
 
     @staticmethod
-    async def _browse_workstations() -> List[str]:
-        """Every FQDN the LAN's Avahi workstation records carry.
+    async def _browse_workstations() -> List[Tuple[str, str]]:
+        """Every `(fqdn, address)` the LAN's Avahi workstation records carry.
 
         `publish-workstation=yes` is shipped by `rootfs/etc/avahi/` on the server
         and by `milo-client/rootfs/` on the satellites, so this browse is what
@@ -404,14 +425,14 @@ class HostnameConflictService:
             return []
 
         # Parsable format: =;<iface>;<proto>;<name>;<type>;<domain>;<fqdn>;<ip>;<port>;<txt>
-        out: List[str] = []
+        out: List[Tuple[str, str]] = []
         for line in stdout.decode("utf-8", errors="ignore").splitlines():
             if not line.startswith("="):
                 continue
             fields = line.split(";")
-            if len(fields) < 7:
+            if len(fields) < 8:
                 continue
-            out.append(fields[6])
+            out.append((fields[6], fields[7]))
         return out
 
     def _should_attempt_reclaim(self) -> bool:
