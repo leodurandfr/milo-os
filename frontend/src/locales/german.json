@@ -1008,7 +1008,7 @@
       "inServiceSince": "In Betrieb seit {date}",
       "inServiceToday": "Seit heute in Betrieb",
       "notSetUp": "Noch nicht eingerichtet",
-      "speakers": "{count} Lautsprecher verbunden | {count} Lautsprecher verbunden",
+      "speakers": "{count} Lautsprecher | {count} Lautsprecher",
       "noSpeakers": "Keine Lautsprecher",
       "makeSpeaker": "Zum Lautsprecher machen",
       "speakerConfirm": "Einstellungen löschen und neu starten?",

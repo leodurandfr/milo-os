@@ -1008,7 +1008,7 @@
       "inServiceSince": "In service since {date}",
       "inServiceToday": "In service since today",
       "notSetUp": "Not set up yet",
-      "speakers": "{count} speaker connected | {count} speakers connected",
+      "speakers": "{count} speaker | {count} speakers",
       "noSpeakers": "No speakers",
       "makeSpeaker": "Make it a speaker",
       "speakerConfirm": "Erase settings and restart?",

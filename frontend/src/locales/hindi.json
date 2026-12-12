@@ -1008,7 +1008,7 @@
       "inServiceSince": "{date} से सेवा में",
       "inServiceToday": "आज से सेवा में",
       "notSetUp": "अभी सेटअप नहीं हुआ",
-      "speakers": "{count} स्पीकर जुड़े हैं",
+      "speakers": "{count} स्पीकर",
       "noSpeakers": "कोई स्पीकर नहीं",
       "makeSpeaker": "स्पीकर बनाएँ",
       "speakerConfirm": "सेटिंग्स मिटाएँ और पुनः आरंभ करें?",

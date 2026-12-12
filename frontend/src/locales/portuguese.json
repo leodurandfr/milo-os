@@ -1008,7 +1008,7 @@
       "inServiceSince": "Em serviço desde {date}",
       "inServiceToday": "Em serviço desde hoje",
       "notSetUp": "Ainda não configurado",
-      "speakers": "{count} coluna ligada | {count} colunas ligadas",
+      "speakers": "{count} coluna | {count} colunas",
       "noSpeakers": "Nenhuma coluna",
       "makeSpeaker": "Tornar coluna",
       "speakerConfirm": "Apagar as definições e reiniciar?",

@@ -1008,7 +1008,7 @@
       "inServiceSince": "En service depuis le {date}",
       "inServiceToday": "En service depuis aujourd'hui",
       "notSetUp": "Pas encore configuré",
-      "speakers": "{count} enceinte connectée | {count} enceintes connectées",
+      "speakers": "{count} enceinte | {count} enceintes",
       "noSpeakers": "Aucune enceinte",
       "makeSpeaker": "En faire une enceinte",
       "speakerConfirm": "Effacer les réglages et redémarrer ?",

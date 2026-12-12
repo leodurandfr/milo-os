@@ -1008,7 +1008,7 @@
       "inServiceSince": "En servicio desde el {date}",
       "inServiceToday": "En servicio desde hoy",
       "notSetUp": "Aún sin configurar",
-      "speakers": "{count} altavoz conectado | {count} altavoces conectados",
+      "speakers": "{count} altavoz | {count} altavoces",
       "noSpeakers": "Ningún altavoz",
       "makeSpeaker": "Convertir en altavoz",
       "speakerConfirm": "¿Borrar los ajustes y reiniciar?",

@@ -1008,7 +1008,7 @@
       "inServiceSince": "自 {date} 起投入使用",
       "inServiceToday": "今天起投入使用",
       "notSetUp": "尚未设置",
-      "speakers": "已连接 {count} 个音箱",
+      "speakers": "{count} 个音箱",
       "noSpeakers": "没有音箱",
       "makeSpeaker": "设为音箱",
       "speakerConfirm": "清除设置并重启？",

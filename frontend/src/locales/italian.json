@@ -1008,7 +1008,7 @@
       "inServiceSince": "In servizio dal {date}",
       "inServiceToday": "In servizio da oggi",
       "notSetUp": "Non ancora configurato",
-      "speakers": "{count} altoparlante collegato | {count} altoparlanti collegati",
+      "speakers": "{count} altoparlante | {count} altoparlanti",
       "noSpeakers": "Nessun altoparlante",
       "makeSpeaker": "Trasforma in altoparlante",
       "speakerConfirm": "Cancellare le impostazioni e riavviare?",
