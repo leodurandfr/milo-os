@@ -218,7 +218,7 @@ def _logical_lines(text: str) -> list[str]:
     return lines
 
 
-_FOR_RE = re.compile(r"\bfor\s+(\w+)\s+in\s+([^\s;]+)\s*(?:;|$)")
+_FOR_RE = re.compile(r"\bfor\s+(\w+)\s+in\s+([^;]+?)\s*(?:;|$)")
 
 
 def _sites(where: str, text: str) -> list[Site]:
@@ -226,17 +226,22 @@ def _sites(where: str, text: str) -> list[Site]:
     is the glob of the nearest `for` above it (the stage reuses names across
     loops over different trees), the basename of a glob is `*`, and
     $MILO_APP_DIR is the checkout."""
-    bindings: dict[str, str] = {}
+    bindings: dict[str, list[str]] = {}
     sites = []
-    for line in _logical_lines(text):
-        loop = _FOR_RE.search(line)
+    for logical in _logical_lines(text):
+        loop = _FOR_RE.search(logical)
         if loop:
-            bindings[loop.group(1)] = loop.group(2).strip('"')
-        for name, glob in bindings.items():
-            line = re.sub(rf'"\$\{{?{name}\}}?"|\$\{{?{name}\}}?(?!\w)', lambda _, g=glob: g, line)
-        line = re.sub(r'\$\(basename\s+"?([^")\s]+)"?\)', lambda m: m.group(1).rsplit("/", 1)[-1], line)
-        line = re.sub(r"\$\{?MILO_APP_DIR\}?", CHECKOUT, line)
-        sites += [Site(where, line, kind) for kind, pattern in _SITE_PATTERNS if pattern.search(line)]
+            bindings[loop.group(1)] = [word.strip('"') for word in loop.group(2).split()]
+        # A loop over several globs installs each: the line is read once per glob.
+        lines = [logical]
+        for name, globs in bindings.items():
+            pattern = rf'"\$\{{?{name}\}}?"|\$\{{?{name}\}}?(?!\w)'
+            if any(re.search(pattern, line) for line in lines):
+                lines = [re.sub(pattern, lambda _, g=glob: g, line) for line in lines for glob in globs]
+        for line in lines:
+            line = re.sub(r'\$\(basename\s+"?([^")\s]+)"?\)', lambda m: m.group(1).rsplit("/", 1)[-1], line)
+            line = re.sub(r"\$\{?MILO_APP_DIR\}?", CHECKOUT, line)
+            sites += [Site(where, line, kind) for kind, pattern in _SITE_PATTERNS if pattern.search(line)]
     return sites
 
 
@@ -261,9 +266,10 @@ def _system_destinations() -> dict[str, str]:
     """{system/ file or glob: where the sync installs it}."""
     text = DEPLOY.read_text().replace("\\\n", " ")
     found = {}
-    if re.search(r'for service_file in "\$REPO_PATH"/system/\*\.service', text) and \
-            'install_atomic "$service_file" "/etc/systemd/system/$(basename "$service_file")"' in text:
-        found["*.service"] = "/etc/systemd/system/"
+    loop = re.search(r'for service_file in ((?:"\$REPO_PATH"/system/\S+\s*)+); do', text)
+    if loop and 'install_atomic "$service_file" "/etc/systemd/system/$(basename "$service_file")"' in text:
+        for glob in loop.group(1).split():
+            found[glob.rsplit("/", 1)[-1]] = "/etc/systemd/system/"
     for name, dest in re.findall(r'install_atomic "\$REPO_PATH/system/([^"]+)"\s+(\S+)', text):
         found[name] = dest
     assert {"*.service", "avahi-daemon-override.conf"} <= set(found), (
@@ -1295,3 +1301,29 @@ def test_a_manifest_missing_an_array_is_refused(tmp_path):
     result = _run(tmp_path, "true", manifest=broken)
     assert result.returncode != 0
     assert "declares no SYSTEM_UNITS_MASKED array" in result.stderr
+
+
+UNIT_COPY_RE = re.compile(r'for \w+ in (?:/home/milo/milo|"\$REPO_PATH")/system/(.+?); do')
+# Files of system/ that are not units, each copied (or not) on its own line.
+NOT_UNITS = {"README.md": "documentation", "avahi-daemon-override.conf": "a drop-in, copied by name"}
+
+
+@pytest.mark.parametrize("script", [
+    "pi-gen/stage-milo/02-install-milo/01-run.sh",
+    "rootfs/usr/local/bin/milo-deploy-update",
+])
+def test_every_unit_of_system_is_copied_by_the_image_and_the_update(script):
+    """A unit the loops' globs miss is one `systemctl enable` cannot find: the
+    image build fails at the manifest's units (measured: milo-system-trial.timer,
+    the first .timer, broke the v0.1.7 build), and an update would leave it
+    off the unit in silence."""
+    text = (REPO_ROOT / script).read_text()
+    globs = [g for match in UNIT_COPY_RE.findall(text) for g in match.split()]
+    assert any(g.endswith("*.service") for g in globs), f"no unit copy loop read in {script}"
+    globs = [g.rsplit("/", 1)[-1] for g in globs]
+
+    missed = sorted(
+        path.name for path in (REPO_ROOT / "system").iterdir()
+        if path.name not in NOT_UNITS and not any(fnmatch.fnmatch(path.name, g) for g in globs)
+    )
+    assert not missed, f"{script} copies system/{' '.join(globs)}, which misses {missed}"

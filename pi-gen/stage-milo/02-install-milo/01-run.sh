@@ -11,7 +11,7 @@ CHROOT
 # ── Systemd services ─────────────────────────────────────────────────────────
 
 on_chroot << 'CHROOT'
-for service_file in /home/milo/milo/system/*.service; do
+for service_file in /home/milo/milo/system/*.service /home/milo/milo/system/*.timer; do
     if [ -f "$service_file" ]; then
         cp "$service_file" /etc/systemd/system/
     fi

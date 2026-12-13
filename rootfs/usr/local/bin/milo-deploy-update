@@ -501,9 +501,9 @@ cmd_sync_system_files() {
         esac
     done < <(find . -type f)
 
-    # 2. Deploy systemd service files
+    # 2. Deploy systemd units (services and timers)
     echo "Deploying systemd service files..."
-    for service_file in "$REPO_PATH"/system/*.service; do
+    for service_file in "$REPO_PATH"/system/*.service "$REPO_PATH"/system/*.timer; do
         [ -f "$service_file" ] || continue
         install_atomic "$service_file" "/etc/systemd/system/$(basename "$service_file")"
         echo "  Installed $(basename "$service_file")"
