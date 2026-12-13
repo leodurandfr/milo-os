@@ -12,6 +12,9 @@
 #   sudo ./inspect-image.sh /mnt/milo-image       # a mounted image root
 #   sudo ./inspect-image.sh --img milo.img        # mount the image, check, unmount
 #
+# An image is the A/B one (pi-gen/make-ab-image.sh): slot A's root is p5 and
+# its boot partition p2. A live root is checked as whichever layout it runs.
+#
 # --ref <tag-or-branch> names what the image was supposed to be built from, in any
 # position. Given a release tag, pre-release included, the checkout inside the
 # image must sit exactly on it: that is the only check that ties the artefact to
@@ -35,7 +38,9 @@ LOOP=""
 MNT=""
 REF=""
 
+AUTOBOOT=""
 cleanup() {
+    [[ -n "$AUTOBOOT" ]] && { umount "$AUTOBOOT" 2>/dev/null; rmdir "$AUTOBOOT" 2>/dev/null; }
     [[ -n "$MNT" ]] && { umount "$MNT/boot/firmware" 2>/dev/null; umount "$MNT" 2>/dev/null; rmdir "$MNT" 2>/dev/null; }
     [[ -n "$LOOP" ]] && losetup -d "$LOOP" 2>/dev/null
 }
@@ -67,10 +72,11 @@ if [[ -n "$IMG" ]]; then
     [[ -f "$IMG" ]] || { echo "no such image: $IMG" >&2; exit 126; }
     LOOP=$(losetup --show -fP "$IMG") || exit 126
     MNT=$(mktemp -d)
-    # pi-gen lays out p1 = boot (FAT), p2 = root (ext4).
-    mount "${LOOP}p2" "$MNT" || exit 126
-    mkdir -p "$MNT/boot/firmware"
-    mount "${LOOP}p1" "$MNT/boot/firmware" || exit 126
+    # The A/B layout (make-ab-image.sh): p1 autoboot, p2 boot-a, p5 root-a.
+    mount -o ro "${LOOP}p5" "$MNT" || exit 126
+    mount -o ro "${LOOP}p2" "$MNT/boot/firmware" || exit 126
+    AUTOBOOT=$(mktemp -d)
+    mount -o ro "${LOOP}p1" "$AUTOBOOT" || exit 126
     ROOT="$MNT"
 fi
 
@@ -126,6 +132,42 @@ check "config.txt has silent boot" "grep -q 'disable_splash=1' '$BOOT/config.txt
 # the base device tree.
 check "config.txt turns Ethernet EEE off, for every board" \
     "awk '/^\\[/{s=\$0} /^dtparam=eee=off\$/{print s \"|\" p} !/^#/ && NF {p=\$0}' '$BOOT/config.txt' | grep -qx '\\[all\\]|dtoverlay='"
+
+# --------------------------------------------------------------------------
+section "A/B layout"
+# --------------------------------------------------------------------------
+# The card the firmware boots slot A from, and what slot A needs to lay out the
+# rest of the card at its first boot (rootfs/etc/milo/ab-layout).
+if [[ -n "$IMG" ]]; then
+    TABLE=$(sfdisk --dump "$IMG" 2>/dev/null)
+    DISK=$(sed -n 's/^label-id: 0x//p' <<<"$TABLE")
+    # shellcheck source=../rootfs/etc/milo/ab-layout
+    . "$REPO/rootfs/etc/milo/ab-layout"
+    part() { grep -E "^[^ ]*$1 :" <<<"$TABLE"; }
+    check "five partitions, p4 extended"          "[ \$(grep -c ' : start=' <<<\"\$TABLE\") = 5 ] && part 4 | grep -q 'type=5'"
+    check "p1 autoboot is ${AUTOBOOT_MIB} MiB FAT"  "part 1 | grep -q 'size= *$((AUTOBOOT_MIB * 2048)), type=c'"
+    check "p2, p3 boot slots are ${BOOT_MIB} MiB FAT" "part 2 | grep -q 'size= *$((BOOT_MIB * 2048)), type=c' && part 3 | grep -q 'size= *$((BOOT_MIB * 2048)), type=c'"
+    check "autoboot.txt boots p2, tries p3" \
+        "[ \"\$(cat '$AUTOBOOT/autoboot.txt')\" = \"\$(printf '[all]\\ntryboot_a_b=1\\nboot_partition=2\\n[tryboot]\\nboot_partition=3')\" ]"
+    check "boot-a's cmdline names root p5"        "grep -q 'root=PARTUUID=$DISK-05 ' '$BOOT/cmdline.txt'"
+    check "fstab mounts p5 at / and p2 at /boot/firmware" \
+        "grep -Eq '^PARTUUID=$DISK-05 +/ ' '${ROOT%/}/etc/fstab' && grep -Eq '^PARTUUID=$DISK-02 +/boot/firmware ' '${ROOT%/}/etc/fstab'"
+fi
+if [[ -n "$IMG" || -f "${ROOT%/}/etc/milo/slot-id" ]]; then
+    check "no \` resize\` (the growth is milo-data's)" "! grep -q ' resize' '$BOOT/cmdline.txt'"
+    check "cmdline carries panic=10"               "grep -q ' panic=10' '$BOOT/cmdline.txt'"
+    check "slot id is a UUID"                      "grep -Eqx '[0-9a-f-]{36}' '${ROOT%/}/etc/milo/slot-id'"
+    check "system epoch is the manifest's" \
+        "[ \"\$(cat '${ROOT%/}/etc/milo/system-epoch')\" = \"\$(bash -c \". '$REPO/system-manifest.env'; echo \\\$SYSTEM_EPOCH\")\" ]"
+    for f in etc/milo/ab-layout etc/milo/data-paths; do
+        check "/$f matches rootfs/"                "cmp -s '$REPO/rootfs/$f' '${ROOT%/}/$f'"
+    done
+    check "data generator installed, executable" \
+        "[ -x '${ROOT%/}/usr/lib/systemd/system-generators/milo-data-generator' ] && cmp -s '$REPO/rootfs/usr/lib/systemd/system-generators/milo-data-generator' '${ROOT%/}/usr/lib/systemd/system-generators/milo-data-generator'"
+    check "milo-client is uid 1001 on every unit"   "grep -q '^milo-client:[^:]*:1001:1001:' '${ROOT%/}/etc/passwd'"
+else
+    printf '  \033[0;33mskip\033[0m  A/B checks (this root is not a slot)\n'
+fi
 
 # --------------------------------------------------------------------------
 section "Helpers — both trees reach /usr/local"

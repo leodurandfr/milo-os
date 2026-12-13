@@ -424,6 +424,10 @@ IMAGE_ONLY_LINES = {
     # Set once for the image, owned elsewhere afterwards
     r"usermod -aG \S+ milo$":
         "the device groups of the account the image creates, set with the account",
+    r"^id milo-client >/dev/null 2>&1 \|\| useradd -u 1001 -U -m -s /bin/bash milo-client$":
+        "the satellite's account at a fixed uid, which only a flashed card can give: files on an "
+        "A/B card's data partition outlive a slot only if their owner's uid does, and every unit "
+        "is flashed with that layout",
     r"^plymouth-set-default-theme milo$|^update-initramfs -u$":
         "the splash chosen once; its theme files are rootfs/ files every update installs",
     r"^systemctl set-default graphical\.target$":

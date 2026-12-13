@@ -1,0 +1,23 @@
+[Unit]
+Description=Milō data partition: lay out the card on its first boot
+Documentation=file:/etc/milo/ab-layout
+# Pulled in by data.mount, which milo-data-generator emits only on an A/B card,
+# so this never runs on a unit of the old layout. Early, with the root already
+# writable (resize2fs grows it online) and before /data is mounted: on the first
+# boot of a flashed card it creates the partition /data mounts. On every later
+# boot it finds the card laid out and exits at once.
+DefaultDependencies=no
+After=systemd-remount-fs.service systemd-udevd.service
+Before=data.mount local-fs.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/milo-data prepare
+# Formatting a large card's data partition takes a few seconds; growing the
+# root online, a few more.
+TimeoutStartSec=300
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=milo-data

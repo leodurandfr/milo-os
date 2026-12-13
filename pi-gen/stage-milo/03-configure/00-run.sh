@@ -63,6 +63,14 @@ cp /home/milo/milo/rootfs/etc/systemd/journald.conf.d/99-milo-journald.conf \
 mkdir -p /var/log/journal
 CHROOT
 
+# ── Hardware watchdog at 15 s instead of Raspberry Pi OS's 1 min ─────────────
+# The reason is in the drop-in itself (rootfs/etc/systemd/system.conf.d/).
+on_chroot << 'CHROOT'
+mkdir -p /etc/systemd/system.conf.d
+cp /home/milo/milo/rootfs/etc/systemd/system.conf.d/90-milo-watchdog.conf \
+    /etc/systemd/system.conf.d/90-milo-watchdog.conf
+CHROOT
+
 # ── ARP: each interface answers for its own addresses ────────────────────────
 # eth0 and wlan0 share the LAN; without this eth0 answers ARP for wlan0's
 # address, and NetworkManager's conflict probe at a lease renewal removes it
@@ -107,6 +115,22 @@ on_chroot << 'CHROOT'
 mkdir -p /etc/milo
 cp /home/milo/milo/rootfs/etc/milo/release-signing.pub /etc/milo/release-signing.pub
 chmod 0644 /etc/milo/release-signing.pub
+CHROOT
+
+# ── The A/B card's data partition ────────────────────────────────────────────
+# pi-gen/make-ab-image.sh repacks this image into the A/B layout once pi-gen is
+# done; these are what slot A needs to grow the card at its first boot and keep
+# its state on the data partition: the layout and the list of paths on data, and the generator that mounts
+# them (milo-data and its two units come with every other script and unit).
+# The generator acts only on a slot (/etc/milo/slot-id, written by
+# make-ab-image.sh), so the files are inert anywhere else.
+
+on_chroot << 'CHROOT'
+cp /home/milo/milo/rootfs/etc/milo/ab-layout /etc/milo/ab-layout
+cp /home/milo/milo/rootfs/etc/milo/data-paths /etc/milo/data-paths
+chmod 0644 /etc/milo/ab-layout /etc/milo/data-paths
+install -D -m 0755 /home/milo/milo/rootfs/usr/lib/systemd/system-generators/milo-data-generator \
+    /usr/lib/systemd/system-generators/milo-data-generator
 CHROOT
 
 # ── OS security fixes: unattended-upgrades, Debian-Security only ─────────────

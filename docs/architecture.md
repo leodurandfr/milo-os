@@ -1140,6 +1140,30 @@ TSOP4838 pulses → gpio-ir overlay → /dev/lirc0
 
 A versioned file (`"schema_version": N`, read and written through `backend/shared/persistence.py`) that cannot be used — not JSON, not an object, another `schema_version` (older, or newer after a rollback), a top-level key its owner always writes missing, a value its owner cannot take — is **set aside**: renamed `<name>.<UTC stamp>.bad` beside itself (for example `settings.json.20261121T143005Z.bad`), and read as absent. Its owner starts that section again from its defaults, exactly as on a fresh install, and the unit always starts: nothing loops on a mismatch and no write is refused. Nothing reads the old shape back — this is not a migration — but its bytes are kept, mode and owner included, for whoever wants them; putting one back is a rename while the backend is stopped. Each set-aside is one ERROR line in the journal and `errors.log` (`report_set_aside`), which also hands it to `core/system/notices.py`: kept in `notices.json` until acknowledged, it reaches every screen as a translated banner naming the files — in the initial state, by `GET /api/system/notices` at every resync and by `system/notices_changed` — because the live error banner is lost at boot, when no client listens, and a set-aside `settings.json` brings the setup wizard back first. A card that cannot be read at all (an `OSError`), or a file that cannot be renamed aside, is not a set-aside: the file stays where it is, its owner degrades as for any failed init, and nothing the owner holds in memory is written over it — the volume store and the equalizer hold their writes until the next start, and the DAC-mode toggle reads `hardware.json` before it writes. The files this applies to are the ten versioned ones — `settings.json`, `hardware.json`, `push_tokens.json`, `equalizer.json`, `radio_data.json`, `podcast_data.json`, `music_library_data.json`, `spotify/profiles.json`, `spotify/history.json` and `notices.json` (`VERSIONED_DATA_FILES`) — and `last_volume.json`, outside the versioned API. Disposable caches are wiped instead.
 
+### The card: two system slots and a data partition
+
+An image is laid out for two systems side by side (`rootfs/etc/milo/ab-layout`, the one
+place the geometry is declared): `autoboot` (p1, FAT, holding only `autoboot.txt`), `boot-a`
+and `boot-b` (p2, p3), and in an extended partition `root-a`, `root-b` and `data` (p5, p6,
+p7). The firmware boots `boot_partition=2`; a system update will write the other slot and try
+it once with Raspberry Pi tryboot (`[tryboot]` → `boot_partition=3`). The published image
+carries p1, p2 and p5 only (`pi-gen/make-ab-image.sh` repacks pi-gen's two partitions);
+the unit's first boot grows root-a to a whole slot and creates root-b and data on the rest
+of the card (`milo-data prepare`). A card too small for two slots and 4 GiB of data is
+left as flashed. Raspberry Pi OS's own first-boot resize is turned off (no `resize` in
+`cmdline.txt`): its initramfs scripts act only on a root on p2.
+
+What must outlive a system is on data, bind-mounted from `/data/state<path>` before
+`local-fs.target` (`milo-data-generator`): the paths of `rootfs/etc/milo/data-paths` —
+`/var/lib/milo`, `/var/lib/milo-client`, `/opt/milo`, the Bluetooth pairings, the WiFi
+networks, the journal, and both accounts' `.ssh`. The first boot copies the slot's own
+copy there once (`milo-data seed`), so what the image put there is kept; from then on the
+slot's copy is hidden. Everything else is the slot's, and a system update replaces it.
+`milo-client` is created by the image at uid 1001 on every unit, so files it owns on data
+keep their owner across systems. Each slot carries `/etc/milo/slot-id` (a UUID drawn at
+build) and `/etc/milo/system-epoch` (`SYSTEM_EPOCH`, `system-manifest.env`). On a unit of
+the earlier two-partition layout none of this runs: the generator writes nothing there.
+
 ### Configuration files in /var/lib/milo/
 
 **settings.json** - Central file for all system parameters:

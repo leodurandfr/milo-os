@@ -19,6 +19,7 @@ eggs/
 lib/
 !rootfs/var/lib/
 !rootfs/usr/local/lib/
+!rootfs/usr/lib/
 !milo-client/rootfs/usr/local/lib/
 lib64/
 parts/

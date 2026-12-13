@@ -1,0 +1,20 @@
+[Unit]
+Description=Milō data partition: fill it from the slot once
+Documentation=file:/etc/milo/data-paths
+# Pulled in by the bind mounts milo-data-generator emits, between /data and
+# them: each path of /etc/milo/data-paths missing from /data/state is copied
+# there from the slot (whose own copy the bind mount is about to hide), or
+# created empty. A path already on data is never touched again.
+DefaultDependencies=no
+Requires=data.mount
+After=data.mount
+Before=local-fs.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/milo-data seed
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=milo-data

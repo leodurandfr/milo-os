@@ -73,9 +73,11 @@ jobs:
       # `discid.read` -- which imports it; `cairosvg` does the same with
       # libcairo.so.2 (radio logos). The appliance ships both libraries
       # (system-manifest.env, installed by the image and by every update), so the
-      # tests pass on the unit and only ever fail here.
+      # tests pass on the unit and only ever fail here. mtools and dosfstools are
+      # pi-gen/make-ab-image.sh's, which tests/test_ab_data.py runs end to end
+      # on a synthetic image (and fails, rather than skips, under CI without them).
       - name: Install the native libraries the tests import
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdiscid0 libcairo2
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdiscid0 libcairo2 mtools dosfstools
       # The lock a unit installs, with the same --require-hashes, so the suite
       # runs the versions the appliance runs; then the test runner and the
       # linter, which never reach a unit.

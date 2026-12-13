@@ -1,0 +1,30 @@
+# The A/B card's geometry, declared once.
+#
+# Read by pi-gen/make-ab-image.sh, which lays out the image, and on the unit by
+# milo-data (which grows the card at its first boot) and milo-data-generator
+# (which mounts the data partition), so the three agree on one set of numbers.
+# Sourced by sh and parsed by Python: plain NAME=integer lines only.
+#
+#   p1 autoboot  FAT   AUTOBOOT_MIB  autoboot.txt only
+#   p2 boot-a    FAT   BOOT_MIB      slot A's kernel, config.txt, cmdline.txt
+#   p3 boot-b    FAT   BOOT_MIB      slot B's
+#   p4 extended
+#   p5 root-a    ext4  SLOT_MIB      slot A's root
+#   p6 root-b    ext4  SLOT_MIB      slot B's
+#   p7 data      ext4  the rest      what outlives a slot (/etc/milo/data-paths)
+#
+# The image ships p1-p5 with p5 only as large as its filesystem; the first boot
+# grows p5 to SLOT_MIB and creates p6 and p7. A card too small for both slots and
+# DATA_MIN_MIB of data is left as flashed: slot A runs, with no data partition.
+#
+# The layout cannot move once units carry it: a unit is never repartitioned
+# after its first boot. Changing a number here is a new image and a reflash.
+
+# Where p1 starts, and the space each logical partition's EBR takes before it.
+FIRST_MIB=4
+EBR_GAP_MIB=1
+AUTOBOOT_MIB=64
+BOOT_MIB=512
+# 10 GiB, decided by the owner on 2026-12-13 (gate G3 measured 4.72 GiB of root).
+SLOT_MIB=10240
+DATA_MIN_MIB=4096

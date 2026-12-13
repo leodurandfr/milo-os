@@ -164,6 +164,18 @@ else
     ./build.sh
 fi
 
+# The image published is the A/B one (rootfs/etc/milo/ab-layout), repacked
+# from pi-gen's under the same file name, as build-image.yml does.
+IMAGE=$(ls "${PIGEN_DIR}/deploy/"*.img 2>/dev/null | head -1)
+if [[ -z "$IMAGE" ]]; then
+    ZIP=$(ls "${PIGEN_DIR}/deploy/"*.zip 2>/dev/null | head -1)
+    [[ -n "$ZIP" ]] && unzip -o "$ZIP" -d "${PIGEN_DIR}/deploy/" && rm -f "$ZIP"
+    IMAGE=$(ls "${PIGEN_DIR}/deploy/"*.img 2>/dev/null | head -1)
+fi
+[[ -n "$IMAGE" ]] || { echo "ERROR: no image in ${PIGEN_DIR}/deploy/" >&2; exit 1; }
+"${SCRIPT_DIR}/make-ab-image.sh" "$IMAGE" "$IMAGE.ab"
+mv "$IMAGE.ab" "$IMAGE"
+
 echo ""
 echo "=== Build complete ==="
 echo "Image location: ${PIGEN_DIR}/deploy/"

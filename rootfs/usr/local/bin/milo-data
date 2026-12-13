@@ -1,0 +1,297 @@
+#!/usr/bin/python3
+"""The data partition of an A/B card: create it once, then fill it once.
+
+/etc/milo/ab-layout and /etc/milo/data-paths. Run as root by two units the
+generator (milo-data-generator) pulls in, both before local-fs.target:
+
+  prepare  milo-data-prepare.service, before /data is mounted. On the first boot
+           of a flashed card, grows slot A's root partition (p5) to SLOT_MIB,
+           creates p6 (root-b, empty) and p7 (data, the rest of the card), and
+           grows the root filesystem. On every later boot it finds p7 in the
+           table and does nothing.
+  seed     milo-data-seed.service, once /data is mounted and before the bind
+           mounts. Each path of /etc/milo/data-paths missing from /data/state is
+           copied there from the slot (or created empty), so what the image put
+           under those paths is what the unit starts with.
+
+The one rule that keeps data safe: **a partition already in the table is never
+formatted.** p7's filesystem is made through a loop device over its future
+extent *before* the table names it, so a power cut anywhere in prepare leaves
+either the shipped table (prepare starts again, formatting space nothing used)
+or the whole new table with its filesystem in place.
+
+Every other case — not an A/B slot, a table that is not the shipped one, a card
+too small — leaves the card exactly as it is and exits 0: slot A runs without a
+data partition rather than not at all.
+"""
+
+import json
+import os
+import pwd
+import grp
+import shutil
+import subprocess
+import sys
+import time
+
+ETC = os.environ.get("MILO_DATA_ETC", "/etc/milo")
+LAYOUT_FILE = os.path.join(ETC, "ab-layout")
+PATHS_FILE = os.path.join(ETC, "data-paths")
+SLOT_ID_FILE = os.path.join(ETC, "slot-id")
+DATA_MOUNT = "/data"
+STATE_DIR = os.path.join(DATA_MOUNT, "state")
+DATA_LABEL = "milo-data"
+SECTOR = 512
+MIB = 1024 * 1024 // SECTOR  # sectors per MiB
+ROOT_PARTITIONS = (5, 6)
+EXTENDED_TYPES = ("5", "f", "85")
+
+
+def log(message: str) -> None:
+    print(f"milo-data: {message}", flush=True)
+
+
+def read_layout(path: str = None) -> dict:
+    """NAME=integer lines of ab-layout, in MiB."""
+    layout = {}
+    with open(path or LAYOUT_FILE) as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                name, _, value = line.partition("=")
+                layout[name.strip()] = int(value.strip())
+    return layout
+
+
+def read_data_paths(path: str = None) -> list:
+    """(path, owner, group, mode) per line of data-paths."""
+    entries = []
+    with open(path or PATHS_FILE) as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                target, owner, group, mode = line.split()
+                entries.append((target, owner, group, int(mode, 8)))
+    return entries
+
+
+def plan_table(table: dict, disk_sectors: int, layout: dict):
+    """The full A/B table for a card that still carries the shipped one.
+
+    `table` is `sfdisk --json`'s "partitiontable". Returns (script, reason):
+    the sfdisk script to write, or None and why nothing is to be done.
+    """
+    if table.get("label") != "dos":
+        return None, f"not an MBR table ({table.get('label')})"
+    if table.get("sectorsize", SECTOR) != SECTOR:
+        return None, f"sector size {table.get('sectorsize')} is not {SECTOR}"
+    device = table["device"]
+    prefix = device + ("p" if device[-1].isdigit() else "")
+    parts = {int(p["node"][len(prefix):]): p for p in table.get("partitions", [])}
+    numbers = sorted(parts)
+    if numbers == [1, 2, 3, 4, 5, 6, 7]:
+        return None, "the card is already laid out"
+    if numbers != [1, 2, 3, 4, 5]:
+        return None, f"unexpected partitions {numbers}"
+    if parts[4]["type"] not in EXTENDED_TYPES:
+        return None, f"p4 is not an extended partition ({parts[4]['type']})"
+
+    slot = layout["SLOT_MIB"] * MIB
+    gap = layout["EBR_GAP_MIB"] * MIB
+    ext_start = parts[4]["start"]
+    root_start = parts[5]["start"]
+    if parts[5]["size"] > slot:
+        return None, "the root partition is already larger than a slot"
+    b_start = root_start + slot + gap
+    data_start = b_start + slot + gap
+    end = (disk_sectors // MIB) * MIB  # the last whole MiB of the card
+    data_size = end - data_start
+    if data_size < layout["DATA_MIN_MIB"] * MIB:
+        return None, (f"the card is too small for two slots and a data partition "
+                      f"({disk_sectors // MIB} MiB)")
+
+    lines = [
+        "label: dos",
+        f"label-id: {table['id']}",
+        "unit: sectors",
+        f"sector-size: {SECTOR}",
+        "",
+    ]
+    for n in (1, 2, 3):
+        p = parts[n]
+        lines.append(f"start={p['start']}, size={p['size']}, type={p['type']}")
+    lines.append(f"start={ext_start}, size={end - ext_start}, type={parts[4]['type']}")
+    lines.append(f"start={root_start}, size={slot}, type={parts[5]['type']}")
+    lines.append(f"start={b_start}, size={slot}, type=83")
+    lines.append(f"start={data_start}, size={data_size}, type=83")
+    return "\n".join(lines) + "\n", None
+
+
+def data_extent(script: str):
+    """(start, size) in sectors of p7, the last line of a plan_table script."""
+    last = script.strip().splitlines()[-1]
+    fields = dict(f.strip().split("=") for f in last.split(","))
+    return int(fields["start"]), int(fields["size"])
+
+
+def b_extent(script: str):
+    last = script.strip().splitlines()[-2]
+    fields = dict(f.strip().split("=") for f in last.split(","))
+    return int(fields["start"]), int(fields["size"])
+
+
+def write_table(device: str, script: str) -> None:
+    """One sfdisk write of the whole table, without asking the kernel to re-read
+    it (the root partition is mounted): partx tells it afterwards."""
+    subprocess.run(
+        ["sfdisk", "--no-reread", "--no-tell-kernel", "--wipe", "never",
+         "--wipe-partitions", "never", "--quiet", device],
+        input=script, text=True, check=True)
+
+
+def read_table(device: str) -> dict:
+    out = subprocess.run(["sfdisk", "--json", device], capture_output=True,
+                         text=True, check=True).stdout
+    return json.loads(out)["partitiontable"]
+
+
+def root_partition(mountinfo: str = "/proc/self/mountinfo", sysfs: str = "/sys"):
+    """(disk, partition name, partition number) of the mounted root, or None."""
+    with open(mountinfo) as f:
+        for line in f:
+            left, _, right = line.partition(" - ")
+            if left.split()[4] == "/":
+                source = right.split()[1]
+                break
+        else:
+            return None
+    name = os.path.basename(source)
+    block = os.path.join(sysfs, "class", "block", name)
+    try:
+        with open(os.path.join(block, "partition")) as f:
+            number = int(f.read())
+    except OSError:
+        return None
+    disk = os.path.basename(os.path.realpath(os.path.join(block, "..")))
+    return disk, name, number
+
+
+def partition_node(disk: str, number: int) -> str:
+    """The kernel's name for partition `number` of `disk`: mmcblk0p7, sda7."""
+    return f"/dev/{disk}{'p' if disk[-1].isdigit() else ''}{number}"
+
+
+def zero_head(device: str, start: int) -> None:
+    """Zero the first MiB at sector `start` of the whole disk, so a filesystem a
+    previous system left at that offset is not read as root-b."""
+    fd = os.open(device, os.O_WRONLY)
+    try:
+        os.pwrite(fd, bytes(MIB * SECTOR), start * SECTOR)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def format_extent(device: str, start: int, size: int) -> None:
+    """mkfs.ext4 on p7's future extent, through a loop device: the table does
+    not name p7 yet, so a power cut here formats nothing anyone used."""
+    loop = subprocess.run(
+        ["losetup", "--find", "--show", "--offset", str(start * SECTOR),
+         "--sizelimit", str(size * SECTOR), device],
+        capture_output=True, text=True, check=True).stdout.strip()
+    try:
+        subprocess.run(["mkfs.ext4", "-q", "-F", "-L", DATA_LABEL, "-m", "1",
+                        "-E", "nodiscard", loop], check=True)
+    finally:
+        subprocess.run(["losetup", "--detach", loop], check=False)
+
+
+def wait_for(node: str, seconds: float = 10.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if os.path.exists(node):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def prepare() -> int:
+    if not os.path.exists(SLOT_ID_FILE):
+        log("not an A/B slot: nothing to do")
+        return 0
+    root = root_partition()
+    if root is None or root[2] not in ROOT_PARTITIONS:
+        log(f"the root is not a slot partition ({root}): nothing to do")
+        return 0
+    disk, root_name, _ = root
+    device = f"/dev/{disk}"
+    table = read_table(device)
+    with open(f"/sys/class/block/{disk}/size") as f:
+        disk_sectors = int(f.read())
+    script, reason = plan_table(table, disk_sectors, read_layout())
+    if script is None:
+        log(reason)
+        return 0
+
+    log(f"first boot of this card: laying out {device}")
+    b_start, _ = b_extent(script)
+    data_start, data_size = data_extent(script)
+    zero_head(device, b_start)
+    format_extent(device, data_start, data_size)
+    write_table(device, script)
+    subprocess.run(["partx", "--update", "--nr", "4:5", device], check=True)
+    subprocess.run(["partx", "--add", "--nr", "6:7", device], check=True)
+    subprocess.run(["resize2fs", f"/dev/{root_name}"], check=True)
+    for n in (6, 7):
+        if not wait_for(partition_node(disk, n)):
+            log(f"{partition_node(disk, n)} did not appear")
+            return 1
+    log(f"done: root grown to a slot, {partition_node(disk, 7)} is the data partition "
+        f"({data_size // MIB} MiB)")
+    return 0
+
+
+def seed() -> int:
+    os.makedirs(STATE_DIR, mode=0o755, exist_ok=True)
+    for target, owner, group, mode in read_data_paths():
+        dest = STATE_DIR + target
+        if os.path.lexists(dest):
+            continue
+        temp = dest + ".seeding"
+        if os.path.lexists(temp):
+            shutil.rmtree(temp)
+        try:
+            uid = pwd.getpwnam(owner).pw_uid
+            gid = grp.getgrnam(group).gr_gid
+        except KeyError:
+            log(f"{target}: {owner}:{group} does not exist here, left off data")
+            continue
+        os.makedirs(os.path.dirname(dest), mode=0o755, exist_ok=True)
+        if os.path.isdir(target):
+            subprocess.run(["cp", "-a", target, temp], check=True)
+            how = "copied from the slot"
+        else:
+            os.mkdir(temp)
+            how = "created empty"
+        # The directory itself takes the declared owner and mode, whatever the
+        # slot's copy had: the image makes some of them as root (measured:
+        # /var/lib/milo-client root:root), and data outlives that image. What is
+        # inside keeps the owners the slot gave it.
+        os.chown(temp, uid, gid)
+        os.chmod(temp, mode)
+        os.rename(temp, dest)
+        log(f"{target}: {how}")
+    subprocess.run(["sync"], check=False)
+    return 0
+
+
+def main(argv: list) -> int:
+    commands = {"prepare": prepare, "seed": seed}
+    if len(argv) != 2 or argv[1] not in commands:
+        print("usage: milo-data prepare|seed", file=sys.stderr)
+        return 2
+    return commands[argv[1]]()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

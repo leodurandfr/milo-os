@@ -308,32 +308,35 @@ jobs:
       # It compares against this job's checkout, which is the commit the image
       # cloned (it checks that too): both are the commit the vars job resolved,
       # whatever the run was launched from and wherever the ref moved since.
+      # The image published is the A/B one (rootfs/etc/milo/ab-layout): pi-gen's
+      # p1 boot + p2 root, repacked into autoboot, boot-a, boot-b and slot A's
+      # root, under pi-gen's own file name. pi-gen/build.sh does the same for a
+      # local build.
+      - name: Assemble the A/B image
+        run: |
+          sudo chown -R runner:runner pi-gen-build/deploy/
+          ZIP=$(ls pi-gen-build/deploy/*.zip 2>/dev/null | head -1)
+          if [ -n "$ZIP" ]; then
+            unzip -o "$ZIP" -d pi-gen-build/deploy/
+            rm -f "$ZIP"
+          fi
+          IMAGE=$(ls pi-gen-build/deploy/*.img 2>/dev/null | head -1)
+          [ -n "$IMAGE" ] || { echo "no .img from pi-gen"; exit 1; }
+          sudo apt-get install -y --no-install-recommends mtools dosfstools
+          ./pi-gen/make-ab-image.sh "$IMAGE" "$IMAGE.ab"
+          mv "$IMAGE.ab" "$IMAGE"
+
       - name: Inspect image
         id: inspect
         continue-on-error: true
         run: |
           IMAGE=$(ls pi-gen-build/deploy/*.img 2>/dev/null | head -1)
-          if [ -z "$IMAGE" ]; then
-            ZIP=$(ls pi-gen-build/deploy/*.zip 2>/dev/null | head -1)
-            [ -n "$ZIP" ] && sudo unzip -o "$ZIP" -d pi-gen-build/deploy/
-            IMAGE=$(ls pi-gen-build/deploy/*.img 2>/dev/null | head -1)
-          fi
           [ -n "$IMAGE" ] || { echo "no .img to inspect"; exit 1; }
           sudo ./pi-gen/inspect-image.sh --img "$IMAGE" --ref "${{ needs.vars.outputs.milo_ref }}"
 
       - name: Compress image
         run: |
-          # pi-gen outputs as root — fix permissions first
-          sudo chown -R runner:runner pi-gen-build/deploy/
-
-          # pi-gen outputs a .zip — extract the .img first
-          ZIP=$(ls pi-gen-build/deploy/*.zip 2>/dev/null | head -1)
-          if [ -n "$ZIP" ]; then
-            echo "Extracting ${ZIP}..."
-            unzip -o "$ZIP" -d pi-gen-build/deploy/
-            rm -f "$ZIP"
-          fi
-
+          # The A/B image the assembly step left (pi-gen's .zip is gone by then)
           IMAGE=$(ls pi-gen-build/deploy/*.img 2>/dev/null | head -1)
           if [ -z "$IMAGE" ]; then
             echo "ERROR: No .img file found in deploy/"

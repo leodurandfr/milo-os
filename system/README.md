@@ -194,6 +194,13 @@ Unlike the per-source units above (`BindsTo=milo-backend.service`, started/stopp
 - **Dependencies**: `ConditionPathExists=/sys/class/rc`; After systemd-modules-load.service; Before milo-backend.service
 - **Startup**: Enabled at boot (`system-manifest.env`)
 
+#### milo-data-prepare.service / milo-data-seed.service
+- **Role**: On an A/B card, lay out the card at its first boot (`milo-data prepare`: slot A grown to a whole slot, slot B and the data partition created, the root grown) and fill the data partition once from the slot (`milo-data seed`: each path of `/etc/milo/data-paths` copied to `/data/state<path>`, or created with its declared owner and mode)
+- **Type**: oneshot (`RemainAfterExit=yes`), run as root, no sudoers entry
+- **Dependencies**: no `[Install]` — pulled in by the units `milo-data-generator` writes at each boot: `data.mount` (`/dev/<disk>7` at `/data`) `Requires=` prepare, and each bind mount `Requires=` `data.mount` and seed, all wanted (never required) by `local-fs.target`
+- **Startup**: Only on an A/B card (`/etc/milo/slot-id` present, the root on partition 5 or 6, the card large enough): elsewhere the generator writes nothing and neither unit runs
+- **Notes**: Both are idempotent: prepare stops at a card that already has partition 7, seed at a path already on data. A data partition that cannot be mounted leaves the slot running on its own copies, never in emergency mode. The partition table is written once, after p7 was formatted through a loop device over its future extent: a partition already in the table is never formatted.
+
 ### Utility Services (Always Enabled)
 
 #### milo-cpu-governor.service
@@ -210,6 +217,10 @@ graphical.target (the default target)
   └─ milo-kiosk.service (seeded by the image, then milo-apply-hardware)
        ├─ milo-readiness.service (Wants= + After=)
        └─ seatd.service (Requires=)
+
+local-fs.target (A/B card only — written each boot by milo-data-generator)
+  ├─ data.mount (/data, Requires= milo-data-prepare.service)
+  └─ one bind .mount per path of /etc/milo/data-paths (Requires= data.mount, milo-data-seed.service)
 
 multi-user.target (system-manifest.env: SYSTEM_UNITS_ENABLED)
   ├─ milo-first-boot.service (oneshot, before avahi-daemon, the backend and the readiness)

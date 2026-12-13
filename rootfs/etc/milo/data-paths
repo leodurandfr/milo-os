@@ -1,0 +1,21 @@
+# What lives on the data partition of an A/B card (the layout: ab-layout
+# beside this file), declared once: everything written at run time that must
+# outlive a slot. Each path is bind-mounted from /data/state<path> by
+# milo-data-generator, ahead of local-fs.target, so every unit sees it there.
+#
+# The first boot of a card fills /data/state<path> from the slot's own copy
+# (milo-data seed), so what the image put there is kept. From then on the slot's
+# copy is hidden: a release cannot change a file under these paths by shipping
+# it in its root, only by writing it at run time.
+#
+#   path                                    owner        group            mode
+#   (the directory on data takes this owner, group and mode; what a slot copy
+#   holds inside it keeps its own)
+/var/lib/milo                               milo         milo             0755
+/var/lib/milo-client                        milo-client  milo-client      0755
+/opt/milo                                   root         root             0755
+/var/lib/bluetooth                          root         root             0700
+/etc/NetworkManager/system-connections      root         root             0700
+/var/log/journal                            root         systemd-journal  2755
+/home/milo/.ssh                             milo         milo             0700
+/home/milo-client/.ssh                      milo-client  milo-client      0700
