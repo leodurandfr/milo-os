@@ -57,6 +57,8 @@ jobs:
       is_prerelease: ${{ steps.set.outputs.is_prerelease }}
       frontend_asset: ${{ steps.set.outputs.frontend_asset }}
       release_manifest: ${{ steps.set.outputs.release_manifest }}
+      boot_slot_asset: ${{ steps.set.outputs.boot_slot_asset }}
+      root_slot_asset: ${{ steps.set.outputs.root_slot_asset }}
     steps:
       - name: Set build variables
         id: set
@@ -104,6 +106,8 @@ jobs:
           echo "milo_commit=${COMMIT}" >> "$GITHUB_OUTPUT"
           echo "frontend_asset=milo-frontend-${REF}.tar.gz" >> "$GITHUB_OUTPUT"
           echo "release_manifest=milo-release-${REF}.manifest" >> "$GITHUB_OUTPUT"
+          echo "boot_slot_asset=milo-system-boot-${REF}.img.xz" >> "$GITHUB_OUTPUT"
+          echo "root_slot_asset=milo-system-root-${REF}.img.xz" >> "$GITHUB_OUTPUT"
 
   # The frontend is built exactly once, here, and both consumers take that one
   # artefact: the image bakes it in, and the release publishes it for units to
@@ -311,7 +315,8 @@ jobs:
       # The image published is the A/B one (rootfs/etc/milo/ab-layout): pi-gen's
       # p1 boot + p2 root, repacked into autoboot, boot-a, boot-b and slot A's
       # root, under pi-gen's own file name. pi-gen/build.sh does the same for a
-      # local build.
+      # local build. The same run leaves the two pieces a system update writes
+      # into a unit's other slot (boot.img, root.img) in pi-gen-build/slots.
       - name: Assemble the A/B image
         run: |
           sudo chown -R runner:runner pi-gen-build/deploy/
@@ -323,7 +328,8 @@ jobs:
           IMAGE=$(ls pi-gen-build/deploy/*.img 2>/dev/null | head -1)
           [ -n "$IMAGE" ] || { echo "no .img from pi-gen"; exit 1; }
           sudo apt-get install -y --no-install-recommends mtools dosfstools
-          ./pi-gen/make-ab-image.sh "$IMAGE" "$IMAGE.ab"
+          mkdir -p pi-gen-build/slots
+          ./pi-gen/make-ab-image.sh "$IMAGE" "$IMAGE.ab" pi-gen-build/slots
           mv "$IMAGE.ab" "$IMAGE"
 
       - name: Inspect image
@@ -332,7 +338,7 @@ jobs:
         run: |
           IMAGE=$(ls pi-gen-build/deploy/*.img 2>/dev/null | head -1)
           [ -n "$IMAGE" ] || { echo "no .img to inspect"; exit 1; }
-          sudo ./pi-gen/inspect-image.sh --img "$IMAGE" --ref "${{ needs.vars.outputs.milo_ref }}"
+          sudo ./pi-gen/inspect-image.sh --img "$IMAGE" --slots pi-gen-build/slots --ref "${{ needs.vars.outputs.milo_ref }}"
 
       - name: Compress image
         run: |
@@ -350,11 +356,32 @@ jobs:
           echo "image_basename=$(basename "${COMPRESSED}")" >> "$GITHUB_ENV"
           ls -lh "${COMPRESSED}"
 
+          # The slot pieces, under the names a unit downloads them by; their
+          # size before compression is what the unit checks room for.
+          for piece in boot root; do
+            asset="${{ needs.vars.outputs.boot_slot_asset }}"
+            [ "$piece" = root ] && asset="${{ needs.vars.outputs.root_slot_asset }}"
+            echo "${piece}_slot_size=$(stat -c %s "pi-gen-build/slots/${piece}.img")" >> "$GITHUB_ENV"
+            xz -9 -T0 -c "pi-gen-build/slots/${piece}.img" > "pi-gen-build/slots/${asset}"
+            rm -f "pi-gen-build/slots/${piece}.img"
+            echo "${piece}_slot=pi-gen-build/slots/${asset}" >> "$GITHUB_ENV"
+            ls -lh "pi-gen-build/slots/${asset}"
+          done
+
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ needs.vars.outputs.image_name }}
           path: ${{ env.compressed_image }}
+          retention-days: 14
+
+      - name: Upload the slot pieces
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.vars.outputs.image_name }}-slots
+          path: |
+            ${{ env.boot_slot }}
+            ${{ env.root_slot }}
           retention-days: 14
 
       # After the upload, so a failed inspection still leaves an image to examine.
@@ -369,8 +396,10 @@ jobs:
       # the two artifacts a release is used through. A unit verifies the
       # signature before it installs anything (backend/core/updates/
       # release_signature.py) and checks the frontend and the commit against
-      # this file; the image's line is for whoever flashes a card. The keys are
-      # frozen and append-only: release N reads release N+1's manifest.
+      # this file; the image's line is for whoever flashes a card. The system
+      # lines are what a system update installs: the epoch it carries and the
+      # two slot pieces, each by name, digest and size before compression. The
+      # keys are frozen and append-only: release N reads release N+1's manifest.
       - name: Write the release manifest
         if: needs.vars.outputs.is_release == 'true'
         run: |
@@ -385,6 +414,13 @@ jobs:
             echo "frontend_sha256=$(sha256sum "frontend-artefact/${ASSET}" | cut -d' ' -f1)"
             echo "image=$(basename "${IMAGE}")"
             echo "image_sha256=$(sha256sum "${IMAGE}" | cut -d' ' -f1)"
+            echo "system_epoch=$(bash -c '. ./system-manifest.env; echo "$SYSTEM_EPOCH"')"
+            echo "boot_slot=$(basename "${{ env.boot_slot }}")"
+            echo "boot_slot_sha256=$(sha256sum "${{ env.boot_slot }}" | cut -d' ' -f1)"
+            echo "boot_slot_size=${{ env.boot_slot_size }}"
+            echo "root_slot=$(basename "${{ env.root_slot }}")"
+            echo "root_slot_sha256=$(sha256sum "${{ env.root_slot }}" | cut -d' ' -f1)"
+            echo "root_slot_size=${{ env.root_slot_size }}"
           } > "${MANIFEST}"
           cat "${MANIFEST}"
 
@@ -430,6 +466,8 @@ jobs:
             frontend-artefact/${{ needs.vars.outputs.frontend_asset }}
             frontend-artefact/${{ needs.vars.outputs.frontend_asset }}.sha256
             ${{ needs.vars.outputs.release_manifest }}
+            ${{ env.boot_slot }}
+            ${{ env.root_slot }}
           draft: true
           prerelease: ${{ needs.vars.outputs.is_prerelease }}
           body: ${{ steps.notes.outputs.body }}

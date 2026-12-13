@@ -11,9 +11,14 @@
 #   sudo ./inspect-image.sh                       # the running unit
 #   sudo ./inspect-image.sh /mnt/milo-image       # a mounted image root
 #   sudo ./inspect-image.sh --img milo.img        # mount the image, check, unmount
+#   sudo ./inspect-image.sh --img milo.img --slots DIR
+#                                                 # and the slot pieces beside it
 #
 # An image is the A/B one (pi-gen/make-ab-image.sh): slot A's root is p5 and
 # its boot partition p2. A live root is checked as whichever layout it runs.
+# --slots names the directory make-ab-image.sh left the slot pieces in (boot.img,
+# root.img): they must be the slot the image boots, since a system update
+# installs them on units no card was flashed with.
 #
 # --ref <tag-or-branch> names what the image was supposed to be built from, in any
 # position. Given a release tag, pre-release included, the checkout inside the
@@ -34,6 +39,7 @@ set -uo pipefail
 ROOT="/"
 BOOT=""
 IMG=""
+SLOTS=""
 LOOP=""
 MNT=""
 REF=""
@@ -46,7 +52,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-refuse() { echo "$1" >&2; echo "usage: $0 [--ref <tag>] [--img <image.img> | <root>]" >&2; exit 126; }
+refuse() { echo "$1" >&2; echo "usage: $0 [--ref <tag>] [--img <image.img> [--slots <dir>] | <root>]" >&2; exit 126; }
 # An option's value is never another option: `--ref --img x.img` would otherwise
 # read as the ref "--img" and a root "x.img", and the tag check would vanish.
 value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || refuse "$1 needs a value"; }
@@ -56,15 +62,17 @@ while (($#)); do
     case $1 in
         --ref) value "$@"; [[ -z "$REF" ]] || refuse "--ref given twice"; REF="$2"; shift 2 ;;
         --img) value "$@"; [[ -z "$IMG" ]] || refuse "--img given twice"; IMG="$2"; shift 2 ;;
+        --slots) value "$@"; [[ -z "$SLOTS" ]] || refuse "--slots given twice"; SLOTS="$2"; shift 2 ;;
         -*) refuse "unknown option: $1" ;;
         *) [[ -z "$ROOT_ARG" ]] || refuse "one root only"; ROOT_ARG="$1"; shift ;;
     esac
 done
 [[ -z "$IMG" || -z "$ROOT_ARG" ]] || refuse "--img and a root are exclusive"
+[[ -z "$SLOTS" || -n "$IMG" ]] || refuse "--slots needs --img"
 [[ -n "$ROOT_ARG" ]] && ROOT="${ROOT_ARG%/}/"
 
 if [[ "${INSPECT_PARSE_ONLY:-}" == 1 ]]; then
-    echo "REF=$REF"; echo "IMG=$IMG"; echo "ROOT=$ROOT"
+    echo "REF=$REF"; echo "IMG=$IMG"; echo "SLOTS=$SLOTS"; echo "ROOT=$ROOT"
     exit 0
 fi
 
@@ -167,6 +175,21 @@ if [[ -n "$IMG" || -f "${ROOT%/}/etc/milo/slot-id" ]]; then
     check "milo-client is uid 1001 on every unit"   "grep -q '^milo-client:[^:]*:1001:1001:' '${ROOT%/}/etc/passwd'"
 else
     printf '  \033[0;33mskip\033[0m  A/B checks (this root is not a slot)\n'
+fi
+if [[ -n "$SLOTS" ]]; then
+    # The pieces a system update writes into a unit's other slot, held to the
+    # slot this image boots: boot-a byte for byte, root-a's own filesystem.
+    SB="$SLOTS/boot.img" SR="$SLOTS/root.img"
+    fs_uuid() { dumpe2fs -h "$1" 2>/dev/null | sed -n 's/^Filesystem UUID: *//p'; }
+    check "slot boot piece is boot-a, byte for byte" \
+        "[ -s '$SB' ] && cmp -s -n \$(stat -c %s '$SB') '$SB' '${LOOP}p2'"
+    check "slot root piece checks clean"         "e2fsck -fn '$SR'"
+    check "slot root piece is root-a's filesystem" \
+        "[ -n \"\$(fs_uuid '$SR')\" ] && [ \"\$(fs_uuid '$SR')\" = \"\$(fs_uuid '${LOOP}p5')\" ]"
+    check "slot root piece carries slot A's id" \
+        "[ \"\$(debugfs -R 'cat /etc/milo/slot-id' '$SR' 2>/dev/null)\" = \"\$(cat '${ROOT%/}/etc/milo/slot-id')\" ]"
+    check "slot root piece is shrunk, and fits a slot" \
+        "[ \$(stat -c %s '$SR') -lt \$(blockdev --getsize64 '${LOOP}p5') ] && [ \$(stat -c %s '$SR') -le $((SLOT_MIB * 1048576)) ]"
 fi
 
 # --------------------------------------------------------------------------

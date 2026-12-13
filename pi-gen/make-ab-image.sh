@@ -1,5 +1,5 @@
 #!/bin/bash
-# make-ab-image.sh IN.img OUT.img
+# make-ab-image.sh IN.img OUT.img [SLOTS_DIR]
 #
 # Repacks the image pi-gen builds (p1 boot FAT, p2 root ext4) into the A/B
 # layout /etc/milo/ab-layout declares (rootfs/etc/milo/ab-layout):
@@ -16,14 +16,21 @@
 # Both builders run this after pi-gen (pi-gen/build.sh and build-image.yml), so
 # the published image is this one.
 #
+# With SLOTS_DIR, it also leaves there the two pieces a system update writes into
+# a unit's other slot, cut from this same image so the slot a unit installs is
+# the slot a card is flashed with: boot.img (boot-a's FAT, as in p2) and root.img
+# (root-a's ext4, as in p5, then shrunk to its smallest with resize2fs -M; the
+# update grows it to the slot). CI compresses and publishes both beside the image.
+#
 # No root needed: the partitions are pieces of plain files, the FAT ones edited
 # with mtools, the ext4 one with debugfs, the table written by sfdisk on a file.
 # Needs sfdisk, mtools, mkfs.vfat (dosfstools), debugfs and e2fsck (e2fsprogs).
 set -euo pipefail
 
 die() { echo "make-ab-image: $*" >&2; exit 1; }
-[[ $# -eq 2 ]] || die "usage: make-ab-image.sh IN.img OUT.img"
-IN=$1 OUT=$2
+[[ $# -eq 2 || $# -eq 3 ]] || die "usage: make-ab-image.sh IN.img OUT.img [SLOTS_DIR]"
+IN=$1 OUT=$2 SLOTS=${3:-}
+[[ -z "$SLOTS" || -d "$SLOTS" ]] || die "no such directory: $SLOTS"
 [[ -f "$IN" ]] || die "no such image: $IN"
 [[ "$IN" -ef "$OUT" ]] && die "OUT must be another file than IN"
 
@@ -32,7 +39,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$REPO/rootfs/etc/milo/ab-layout"
 SYSTEM_EPOCH=$(bash -c ". '$REPO/system-manifest.env'; echo \"\$SYSTEM_EPOCH\"")
 [[ "$SYSTEM_EPOCH" =~ ^[0-9]+$ ]] || die "system-manifest.env declares no SYSTEM_EPOCH"
-for tool in sfdisk mcopy mtype mkfs.vfat debugfs e2fsck; do
+for tool in sfdisk mcopy mtype mkfs.vfat debugfs e2fsck resize2fs; do
     command -v "$tool" >/dev/null || die "$tool is missing"
 done
 export MTOOLS_SKIP_CHECK=1
@@ -127,3 +134,18 @@ dd if="$WORK/root.img" of="$OUT" bs=512 seek="$AT5" conv=notrunc,sparse status=n
 
 echo "A/B image: $OUT ($((END / MIB)) MiB), slot A $(cat "$WORK/slot-id"), system epoch $SYSTEM_EPOCH"
 sfdisk --dump "$OUT" | sed -n '/^start\|^\//p'
+
+# ── The slot pieces ──────────────────────────────────────────────────────────
+if [[ -n "$SLOTS" ]]; then
+    mv "$WORK/boot.img" "$SLOTS/boot.img"
+    mv "$WORK/root.img" "$SLOTS/root.img"
+    # resize2fs -M wants a filesystem just checked; it was, read-only, above.
+    e2fsck -fy "$SLOTS/root.img" >"$WORK/e2fsck.out" 2>&1 || { cat "$WORK/e2fsck.out" >&2; die "the slot root does not check clean"; }
+    resize2fs -M "$SLOTS/root.img" >"$WORK/resize.out" 2>&1 || { cat "$WORK/resize.out" >&2; die "resize2fs -M failed"; }
+    BLOCKS=$(debugfs -R stats "$SLOTS/root.img" 2>/dev/null | sed -n 's/^Block count: *//p')
+    BSIZE=$(debugfs -R stats "$SLOTS/root.img" 2>/dev/null | sed -n 's/^Block size: *//p')
+    [[ "$BLOCKS" =~ ^[0-9]+$ && "$BSIZE" =~ ^[0-9]+$ ]] || die "cannot read the shrunk root's size"
+    truncate -s $((BLOCKS * BSIZE)) "$SLOTS/root.img"
+    e2fsck -fn "$SLOTS/root.img" >"$WORK/e2fsck.out" 2>&1 || { cat "$WORK/e2fsck.out" >&2; die "the shrunk slot root does not check clean"; }
+    echo "slot pieces: boot.img $(( $(stat -c %s "$SLOTS/boot.img") / 1048576 )) MiB, root.img $(( $(stat -c %s "$SLOTS/root.img") / 1048576 )) MiB, in $SLOTS"
+fi

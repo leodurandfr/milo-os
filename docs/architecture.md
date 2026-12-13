@@ -1147,7 +1147,10 @@ place the geometry is declared): `autoboot` (p1, FAT, holding only `autoboot.txt
 and `boot-b` (p2, p3), and in an extended partition `root-a`, `root-b` and `data` (p5, p6,
 p7). The firmware boots `boot_partition=2`; a system update will write the other slot and try
 it once with Raspberry Pi tryboot (`[tryboot]` → `boot_partition=3`). The published image
-carries p1, p2 and p5 only (`pi-gen/make-ab-image.sh` repacks pi-gen's two partitions);
+carries p1, p2 and p5 only (`pi-gen/make-ab-image.sh` repacks pi-gen's two partitions,
+and leaves beside it the two slot pieces a release publishes for a system update: p2's
+FAT and p5's ext4 shrunk to its smallest, `inspect-image.sh --slots` holding both to the
+image);
 the unit's first boot grows root-a to a whole slot and creates root-b and data on the rest
 of the card (`milo-data prepare`). A card too small for two slots and 4 GiB of data is
 left as flashed. Raspberry Pi OS's own first-boot resize is turned off (no `resize` in

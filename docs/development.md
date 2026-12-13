@@ -974,7 +974,7 @@ where the release key lives. Pushing one runs
 `npm ci`, bakes that artefact into the image once the checks have passed, and
 leaves a **draft** GitHub Release. The owner signs it and publishes it
 ([Signing a release](#signing-a-release)); a draft is offered to no unit. A
-published release carries five files, and their names are frozen and
+published release carries seven files, and their names are frozen and
 append-only (`test_release_channel.py`): release N installs N+1 by them.
 
 | Asset | Read by |
@@ -982,8 +982,10 @@ append-only (`test_release_channel.py`): release N installs N+1 by them.
 | `<build date>-milo.img.xz` (e.g. `2026-10-23-milo.img.xz`) | whoever flashes a card |
 | `milo-frontend-<tag>.tar.gz` | every unit's OTA update, via the `frontend_asset_url` entry in `core/updates/catalog.py` |
 | `milo-frontend-<tag>.tar.gz.sha256` | the releases from before signing, before they swap `frontend/dist` |
-| `milo-release-<tag>.manifest` | every unit's OTA update: the tag, its commit, the frontend's and the image's sha256, written by CI |
+| `milo-release-<tag>.manifest` | every unit's OTA update: the tag, its commit, the frontend's and the image's sha256, the system epoch and each slot piece's name, sha256 and decompressed size, written by CI |
 | `milo-release-<tag>.manifest.sig` | the same update, which installs nothing it does not verify; attached by the owner |
+| `milo-system-boot-<tag>.img.xz` | a system update: the boot partition (FAT) it writes into a unit's other boot slot, cut from the image's p2 |
+| `milo-system-root-<tag>.img.xz` | a system update: the root filesystem (ext4, shrunk with `resize2fs -M`) it writes into a unit's other root slot, cut from the image's p5 |
 
 **The tag's annotation is the release page.** The workflow reads it with
 `git tag -l --format='%(contents)'` and passes it as the release body; it asks

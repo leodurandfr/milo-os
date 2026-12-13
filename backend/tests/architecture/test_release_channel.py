@@ -691,6 +691,23 @@ def test_the_image_build_passes_a_ref_inspect_image_reads(workflow, tmp_path):
         assert f"IMG={image}" in result.stdout.splitlines(), result.stdout
 
 
+def test_the_image_build_has_the_slot_pieces_inspected(workflow, tmp_path):
+    """The slot pieces a system update installs are held to the slot the image
+    boots by the inspector alone, and only when it is told where they are: a
+    call without `--slots` publishes two pieces nothing compared with anything.
+    The directory is the one the assembly step hands make-ab-image.sh."""
+    argv = _inspector_argv(workflow, "v9.8.7", str(tmp_path / "milo.img"))
+    result = _parse_only(argv)
+    assert result.returncode == 0, result.stderr
+    slots = [line.removeprefix("SLOTS=") for line in result.stdout.splitlines() if line.startswith("SLOTS=")]
+    assert slots and slots[0], f"the workflow does not pass --slots to the inspector: {argv}"
+
+    assemble = [step for step in workflow["build"]["steps"] if "make-ab-image.sh" in step.get("run", "")]
+    assert len(assemble) == 1, "expected one step running make-ab-image.sh"
+    call = next(line for line in assemble[0]["run"].splitlines() if "make-ab-image.sh" in line)
+    assert shlex.split(call)[-1] == slots[0], f"the image is assembled with its pieces elsewhere: {call}"
+
+
 def test_inspect_image_refuses_what_it_cannot_parse(tmp_path):
     """An option the parser does not know used to be taken for a root to
     inspect, which is how a misplaced `--ref` vanished. Refused, it fails the
@@ -711,6 +728,8 @@ def test_inspect_image_refuses_what_it_cannot_parse(tmp_path):
         ([script, "--img", image, "--ref"], "--ref needs a value"),
         ([script, "--ref", "v9.8.7", "--img", image, "--ref", "main"], "--ref given twice"),
         ([script, "--img", image, str(tmp_path)], "--img and a root are exclusive"),
+        ([script, "--slots", str(tmp_path)], "--slots needs --img"),
+        ([script, "--img", image, "--slots"], "--slots needs a value"),
     ):
         result = _parse_only(argv)
         assert result.returncode != 0, f"{argv} was accepted: {result.stdout!r}"
@@ -926,6 +945,24 @@ FROZEN_SIGNER_IDENTITY = "milo-release"
 # The keys a unit reads out of a manifest. Append-only: release N requires
 # these of release N+1's manifest, so every later CI writes them.
 FROZEN_MANIFEST_KEYS = ("tag", "commit", "frontend_sha256")
+# What a system update reads out of the same manifest: the epoch the release
+# carries and the two slot pieces, each by asset name, digest of the published
+# (compressed) file and size once decompressed — what the unit checks room for.
+# Written by every release since the A/B layout, and frozen from that first
+# signed one: the release that installs a system reads the next one's keys.
+# Not required of a manifest (FROZEN_MANIFEST_KEYS is): a release from before
+# them is one a unit can still be withdrawn to.
+FROZEN_SYSTEM_KEYS = ("system_epoch", "boot_slot", "boot_slot_sha256", "boot_slot_size",
+                      "root_slot", "root_slot_sha256", "root_slot_size")
+FROZEN_SYSTEM_SHAPES = {
+    "system_epoch": re.compile(r"[0-9]+"),
+    "boot_slot": re.compile(r"milo-system-boot-(?P<tag>[\x21-\x7e]+)\.img\.xz"),
+    "boot_slot_sha256": re.compile(r"[0-9a-f]{64}"),
+    "boot_slot_size": re.compile(r"[1-9][0-9]*"),
+    "root_slot": re.compile(r"milo-system-root-(?P<tag>[\x21-\x7e]+)\.img\.xz"),
+    "root_slot_sha256": re.compile(r"[0-9a-f]{64}"),
+    "root_slot_size": re.compile(r"[1-9][0-9]*"),
+}
 
 # The manifest's grammar, frozen apart from the parser that reads it today —
 # restated, not imported, for the reason _sidecar_digest is: the parser in this
@@ -1026,6 +1063,8 @@ def test_ci_drafts_the_release_with_its_manifest_and_signs_nothing(workflow):
         "frontend-artefact/${{ needs.vars.outputs.frontend_asset }}.sha256",
     ], files
     assert "${{ needs.vars.outputs.release_manifest }}" in files, files
+    for piece in ("${{ env.boot_slot }}", "${{ env.root_slot }}"):
+        assert piece in files, f"the release does not carry the slot piece {piece}: {files}"
     assert not [name for name in files if name.endswith(FROZEN_SIGNATURE_SUFFIX)], files
 
     for path in sorted((REPO_ROOT / ".github").rglob("*.yml")):
@@ -1043,6 +1082,10 @@ def _run_manifest_step(workflow, root: Path, tag: str) -> Path:
         "needs.vars.outputs.frontend_asset": f"milo-frontend-{tag}.tar.gz",
         "needs.vars.outputs.release_manifest": f"milo-release-{tag}.manifest",
         "env.compressed_image": "deploy/2026-11-21-milo.img.xz",
+        "env.boot_slot": f"slots/milo-system-boot-{tag}.img.xz",
+        "env.root_slot": f"slots/milo-system-root-{tag}.img.xz",
+        "env.boot_slot_size": "536870912",
+        "env.root_slot_size": "3221225472",
     }
     script = steps[0]["run"]
     for expression, value in names.items():
@@ -1053,6 +1096,10 @@ def _run_manifest_step(workflow, root: Path, tag: str) -> Path:
     (root / "frontend-artefact" / names["needs.vars.outputs.frontend_asset"]).write_bytes(b"the frontend")
     (root / "deploy").mkdir(exist_ok=True)
     (root / names["env.compressed_image"]).write_bytes(b"the image")
+    (root / "slots").mkdir(exist_ok=True)
+    (root / names["env.boot_slot"]).write_bytes(b"the boot piece")
+    (root / names["env.root_slot"]).write_bytes(b"the root piece")
+    (root / "system-manifest.env").write_text((REPO_ROOT / "system-manifest.env").read_text())
     result = subprocess.run(["bash", "-e", "-c", script], cwd=root, capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr
     return root / names["needs.vars.outputs.release_manifest"]
@@ -1093,6 +1140,34 @@ def test_the_manifest_ci_writes_is_the_one_a_unit_reads(workflow, tmp_path):
     assert _frozen_grammar_findings(manifest) == [], manifest.decode()
     # Whoever flashes a card verifies the image by the same signature.
     assert f"image_sha256={hashlib.sha256(b'the image').hexdigest()}" in manifest.decode()
+
+    # And a system update the slot pieces, named, digested and sized as the
+    # frozen keys say — the release that installs a system reads them.
+    fields = dict(line.split("=", 1) for line in manifest.decode().splitlines())
+    for key in FROZEN_SYSTEM_KEYS:
+        assert key in fields and FROZEN_SYSTEM_SHAPES[key].fullmatch(fields[key]), (key, fields.get(key))
+    assert FROZEN_SYSTEM_SHAPES["boot_slot"].fullmatch(fields["boot_slot"])["tag"] == "v9.8.7"
+    assert FROZEN_SYSTEM_SHAPES["root_slot"].fullmatch(fields["root_slot"])["tag"] == "v9.8.7"
+    assert fields["boot_slot_sha256"] == hashlib.sha256(b"the boot piece").hexdigest()
+    assert fields["root_slot_sha256"] == hashlib.sha256(b"the root piece").hexdigest()
+    assert (fields["boot_slot_size"], fields["root_slot_size"]) == ("536870912", "3221225472")
+    epoch = subprocess.run(["bash", "-c", ". ./system-manifest.env; echo \"$SYSTEM_EPOCH\""], cwd=REPO_ROOT,
+                           capture_output=True, text=True, check=True).stdout.strip()
+    assert fields["system_epoch"] == epoch
+
+
+def test_the_slot_pieces_are_published_under_their_frozen_names(workflow):
+    """The names the vars job gives the two slot pieces are the ones the manifest's
+    frozen shapes describe: a unit finds each piece by the manifest's name, then
+    downloads it from the release, so a rename here publishes a piece no unit
+    after it looks for under that name."""
+    text = WORKFLOW.read_text()
+    for key in ("boot_slot", "root_slot"):
+        literal = re.search(rf'{key}_asset=(\S+)" >> "\$GITHUB_OUTPUT"', text)
+        assert literal, f"the vars job no longer names {key}_asset"
+        name = literal[1].replace("${REF}", "v9.8.7")
+        assert FROZEN_SYSTEM_SHAPES[key].fullmatch(name), f"{key} is published as {name}"
+        assert workflow["vars"]["outputs"][f"{key}_asset"], f"the vars job publishes no {key}_asset"
 
 
 def test_a_manifest_signed_today_still_parses():

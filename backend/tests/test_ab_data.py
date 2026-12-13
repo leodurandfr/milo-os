@@ -324,7 +324,7 @@ def test_every_data_path_is_owned_by_an_account_every_image_has():
 
 # ── make-ab-image.sh ─────────────────────────────────────────────────────────
 
-IMAGE_TOOLS = ("sfdisk", "mcopy", "mtype", "mkfs.vfat", "debugfs", "e2fsck", "mke2fs")
+IMAGE_TOOLS = ("sfdisk", "mcopy", "mtype", "mkfs.vfat", "debugfs", "e2fsck", "mke2fs", "resize2fs")
 
 
 def _tool_path():
@@ -440,3 +440,40 @@ def test_make_ab_image_refuses_a_cmdline_without_panic(tmp_path, image_tools):
     result = subprocess.run(["bash", str(MAKE_AB), str(image), str(tmp_path / "ab.img")],
                             env=env, capture_output=True, text=True)
     assert result.returncode != 0 and "panic=10" in result.stderr
+
+
+def test_the_slot_pieces_are_the_slot_the_image_boots(tmp_path, image_tools):
+    """What a system update writes into a unit's other slot is cut from the image
+    a card is flashed with: boot-a byte for byte, and root-a's filesystem — the
+    same one, with its slot id, shrunk to its smallest so the download and the
+    write carry no empty blocks. A piece that differed from the image would be a
+    system no card was ever tested with, installed by the update alone."""
+    image, env = _pigen_image(tmp_path)
+    out, slots = tmp_path / "ab.img", tmp_path / "slots"
+    slots.mkdir()
+    subprocess.run(["bash", str(MAKE_AB), str(image), str(out), str(slots)], env=env, check=True,
+                   capture_output=True)
+
+    table = json.loads(subprocess.run(["sfdisk", "--json", str(out)], env=env, capture_output=True,
+                                      text=True, check=True).stdout)["partitiontable"]
+    parts = {int(p["node"][len(table["device"]):]): p for p in table["partitions"]}
+    boot = (slots / "boot.img").read_bytes()
+    p2 = _extract(out, parts[2]["start"], parts[2]["size"], tmp_path / "p2.img").read_bytes()
+    assert len(boot) >= 1024 * 1024 and p2[:len(boot)] == boot
+
+    piece = slots / "root.img"
+    p5 = _extract(out, parts[5]["start"], parts[5]["size"], tmp_path / "p5.img")
+    assert subprocess.run(["e2fsck", "-fn", str(piece)], env=env, capture_output=True).returncode == 0
+    assert piece.stat().st_size < p5.stat().st_size
+
+    def read(fs, what):
+        return subprocess.run(["debugfs", "-R", what, str(fs)], env=env, capture_output=True,
+                              text=True, check=True).stdout
+
+    def uuid_of(fs):
+        return next(line.split()[-1] for line in read(fs, "stats").splitlines()
+                    if line.startswith("Filesystem UUID"))
+
+    assert uuid_of(piece) == uuid_of(p5)
+    for path in ("/etc/milo/slot-id", "/etc/milo/system-epoch", "/etc/fstab"):
+        assert read(piece, f"cat {path}") == read(p5, f"cat {path}") != ""
