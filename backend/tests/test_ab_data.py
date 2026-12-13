@@ -14,12 +14,11 @@ file, the generator against a fake sysfs and mount table, mtools and debugfs on 
 synthetic pi-gen image. What needs root on a block device (partx, resize2fs,
 mkfs on a loop device, the mounts) is measured on a card in a unit instead.
 """
-import importlib.machinery
-import importlib.util
 import json
 import os
 import shutil
 import subprocess
+import types
 import uuid
 from pathlib import Path
 
@@ -36,11 +35,12 @@ SFDISK = shutil.which("sfdisk") or shutil.which("sfdisk", path="/usr/sbin:/sbin"
 
 
 def _load_milo_data():
-    loader = importlib.machinery.SourceFileLoader(
-        "milo_data", str(REPO / "rootfs" / "usr" / "local" / "bin" / "milo-data"))
-    spec = importlib.util.spec_from_loader("milo_data", loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
+    """The program as a module, compiled in memory: an import would leave a
+    __pycache__ in rootfs/, which deploys every file it holds."""
+    path = REPO / "rootfs" / "usr" / "local" / "bin" / "milo-data"
+    module = types.ModuleType("milo_data")
+    module.__file__ = str(path)
+    exec(compile(path.read_text(), str(path), "exec"), module.__dict__)  # noqa: S102 -- our own program
     return module
 
 

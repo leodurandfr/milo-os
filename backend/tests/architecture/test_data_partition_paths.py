@@ -45,7 +45,7 @@ OUTSIDE_DATA = {
                        "hardware.json and the settings against the new slot's",
     "/boot/config.txt": "the pre-bookworm location, named to be refused",
 
-    # Identity and system files, copied or replayed (D3)
+    # Identity and system files, copied or replayed
     "/etc/hostname": COPIED,
     "/etc/hosts": COPIED + ", with /etc/hostname: milo-first-boot writes both with the name",
     "/etc/machine-info": COPIED + ", with /etc/hostname (the Bluetooth name)",
