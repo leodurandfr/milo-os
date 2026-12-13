@@ -50,10 +50,20 @@ KEY_TAG = "tag"
 KEY_COMMIT = "commit"
 KEY_FRONTEND_SHA256 = "frontend_sha256"
 REQUIRED_KEYS = (KEY_TAG, KEY_COMMIT, KEY_FRONTEND_SHA256)
+# What a system update reads (backend/core/updates/update.py,
+# `_update_milo_system`): the epoch the release carries and the two slot
+# pieces, each by asset name, digest of the published file and size once
+# decompressed. Written by every release since the A/B layout, all or none;
+# never required, so a release from before them still parses (a withdrawal can
+# offer one back).
+SYSTEM_KEYS = ("system_epoch", "boot_slot", "boot_slot_sha256", "boot_slot_size",
+               "root_slot", "root_slot_sha256", "root_slot_size")
 
 _COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 _KEY_RE = re.compile(r"[a-z0-9_]+")
+_COUNT_RE = re.compile(r"[0-9]+")
+_SIZE_RE = re.compile(r"[1-9][0-9]*")
 
 
 class UnverifiableRelease(Exception):
@@ -64,12 +74,32 @@ class UnverifiableRelease(Exception):
 
 
 @dataclass(frozen=True)
+class SlotPiece:
+    """One of the two files a system update writes into the other slot."""
+
+    name: str
+    sha256: str
+    size: int
+
+
+@dataclass(frozen=True)
+class SystemRelease:
+    """The system a release carries, as the manifest describes it."""
+
+    epoch: int
+    boot: SlotPiece
+    root: SlotPiece
+
+
+@dataclass(frozen=True)
 class ReleaseManifest:
     """What the owner's signature vouches for, as the install uses it."""
 
     tag: str
     commit: str
     frontend_sha256: str
+    # None for a release from before the A/B layout.
+    system: SystemRelease | None = None
 
 
 def parse_manifest(data: bytes) -> ReleaseManifest:
@@ -101,7 +131,32 @@ def parse_manifest(data: bytes) -> ReleaseManifest:
         raise UnverifiableRelease(f"the release manifest's commit is not a full hash: {fields[KEY_COMMIT]!r}")
     if not _SHA256_RE.fullmatch(fields[KEY_FRONTEND_SHA256]):
         raise UnverifiableRelease("the release manifest's frontend digest is not a sha256")
-    return ReleaseManifest(fields[KEY_TAG], fields[KEY_COMMIT], fields[KEY_FRONTEND_SHA256])
+    return ReleaseManifest(
+        fields[KEY_TAG], fields[KEY_COMMIT], fields[KEY_FRONTEND_SHA256], _system_release(fields),
+    )
+
+
+def _system_release(fields: dict[str, str]) -> SystemRelease | None:
+    present = [key for key in SYSTEM_KEYS if key in fields]
+    if not present:
+        return None
+    if len(present) != len(SYSTEM_KEYS):
+        missing = [key for key in SYSTEM_KEYS if key not in fields]
+        raise UnverifiableRelease(f"the release manifest describes a system without {', '.join(missing)}")
+    if not _COUNT_RE.fullmatch(fields["system_epoch"]):
+        raise UnverifiableRelease("the release manifest's system epoch is not a number")
+    pieces = []
+    for slot in ("boot", "root"):
+        name, sha256, size = fields[f"{slot}_slot"], fields[f"{slot}_slot_sha256"], fields[f"{slot}_slot_size"]
+        # A file name the install downloads into its own directory, never a path.
+        if not re.fullmatch(rf"milo-system-{slot}-[\x21-\x7e]+\.img\.xz", name) or "/" in name:
+            raise UnverifiableRelease(f"the release manifest's {slot} slot is not a slot piece: {name!r}")
+        if not _SHA256_RE.fullmatch(sha256):
+            raise UnverifiableRelease(f"the release manifest's {slot} slot digest is not a sha256")
+        if not _SIZE_RE.fullmatch(size):
+            raise UnverifiableRelease(f"the release manifest's {slot} slot size is not a size")
+        pieces.append(SlotPiece(name, sha256, int(size)))
+    return SystemRelease(int(fields["system_epoch"]), pieces[0], pieces[1])
 
 
 def _signature_file(signature: bytes) -> str:

@@ -77,7 +77,12 @@ class Server:
             "MILO_UPDATE_STATE_DIR": str(self.state),
             "MILO_UPDATE_BACKUP_DIR": str(self.backup),
             "MILO_UPDATE_JOURNALCTL": str(self.bin / "journalctl"),
+            "MILO_UPDATE_CMDLINE": str(root / "cmdline"),
+            "MILO_UPDATE_BOOT_ID": str(root / "boot_id"),
+            "MILO_UPDATE_SYSTEM_DOWNLOAD_DIR": str(root / "system-update"),
         }
+        self.downloads = root / "system-update"
+        self.boots("p5", "boot-1")
         self.data = {
             "settings": self.data_dir / "settings.json",
             "podcast": self.data_dir / "podcast_data.json",
@@ -107,6 +112,12 @@ class Server:
     def head_unreadable_once(self) -> None:
         """The next read of HEAD fails, as on a card that stalls past its timeout."""
         (self.calls / "head.fail").write_text("")
+
+    def boots(self, slot: str, boot_id: str) -> None:
+        """The slot this boot runs (its root partition, "p5" or "p6") and the boot's id."""
+        (self.root / "cmdline").write_text(
+            f"console=tty1 root=PARTUUID=55607139-0{slot[1:]} rootfstype=ext4 panic=10\n")
+        (self.root / "boot_id").write_text(f"{boot_id}\n")
 
     def calls_to(self, name: str) -> list[str]:
         path = self.calls / name
@@ -653,3 +664,174 @@ def test_commit_outside_a_trial_changes_nothing(server):
 
     assert server.journal()[mj.KEY_STEP] == "installed"
     assert (server.backup / mj.KEPT_VENV_NAME).is_dir()
+
+
+# --------------------------------------------------------------------------- #
+# A system update: the same journal, judged by the slot that runs.
+# --------------------------------------------------------------------------- #
+
+SYSTEM_HELPER_COMMIT = "-n /usr/local/bin/milo-system-update commit"
+REBOOT = "-n /usr/bin/systemctl reboot"
+
+
+def system_trial(server: Server, step: str = mj.TRIAL_STEP, failure=None) -> Server:
+    """A system update from slot A (p5, running v0.1.0) to slot B (p6), as
+    `_update_milo_system` leaves it once `step` is recorded, asked for its
+    tryboot in boot "boot-1". The slot pieces it downloaded are still on data."""
+    server.open_journal("started")
+    journal = json.loads((server.state / mj.JOURNAL_NAME).read_text())
+    journal.update({
+        mj.KEY_STEP: step,
+        mj.KEY_FAILURE: failure,
+        mj.KEY_KIND: mj.KIND_SYSTEM,
+        mj.KEY_ORIGIN_ROOT: 5,
+        mj.KEY_TARGET_ROOT: 6,
+        mj.KEY_ORIGIN_SLOT_ID: "slot-a",
+        mj.KEY_TARGET_SLOT_ID: "slot-b",
+        mj.KEY_TRYBOOT_BOOT: "boot-1",
+    })
+    (server.state / mj.JOURNAL_NAME).write_text(json.dumps(journal))
+    server.downloads.mkdir(exist_ok=True)
+    (server.downloads / "milo-system-root-v0.2.0.img.xz").write_bytes(b"1.2 GB")
+    return server
+
+
+def on_the_new_slot(server: Server) -> Server:
+    """The tryboot landed: slot B runs, its own checkout on v0.2.0, and writes its data."""
+    server.boots("p6", "boot-2")
+    server.check_out_target()
+    server.run_new_release()
+    return server
+
+
+def assert_came_back(server: Server, step: str) -> dict:
+    """The slot the update left runs again: its data as the update found it,
+    the journal closed, the pieces dropped — and nothing done to its tree,
+    which the update never touched."""
+    assert server.head() == server.origin
+    assert server.runs() == ("OLD", "OLD", "OLD")
+    assert server.data["settings"].read_text() == '{"v": "OLD"}'
+    assert not server.data["lyrics"].exists()
+    assert server.journal() is None
+    assert list(server.downloads.iterdir()) == []
+    assert server.calls_to("sudo") == [], "no system files and no checkout: the slot was never touched"
+    record = server.last_update()
+    assert (record[mj.KEY_FROM], record[mj.KEY_TO]) == ("v0.1.0", "v0.2.0")
+    assert (record[mj.KEY_OUTCOME], record[mj.KEY_STEP]) == ("rolled_back", step)
+    return record
+
+
+def test_a_trial_the_firmware_came_back_from_puts_the_data_back(server):
+    """The new slot crashed, hung or never committed; the next boot is the
+    firmware's own, of the slot the update left. Its guard reads why from the
+    other slot's journal — the boot before, on the data partition."""
+    system_trial(server)
+    on_the_new_slot(server)
+    server.git("checkout", "-q", "--force", "v0.1.0")
+    server.boots("p5", "boot-3")
+
+    result = server.guard("start")
+
+    assert result.returncode == 0, result.stderr
+    record = assert_came_back(server, mj.TRIAL_STEP)
+    assert record[mj.KEY_DETAIL] == "ModuleNotFoundError: No module named 'zeroconf'"
+    assert "-u milo-backend.service -b -1" in server.calls_to("journalctl")[0]
+
+
+def test_a_tryboot_that_never_happened_is_said_so(server):
+    """The reboot was refused and the backend restarted in the same boot."""
+    system_trial(server)
+
+    server.guard("start")
+
+    record = assert_came_back(server, mj.TRIAL_STEP)
+    assert record[mj.KEY_DETAIL] == "the reboot into v0.2.0 did not happen"
+
+
+@pytest.mark.parametrize("step, failure, says", [
+    ("started", None, "stopped before it finished (at step started)"),
+    ("installed", None, "stopped before it finished (at step installed)"),
+    ("started", "the new system could not be written: no space", "could not be written"),
+])
+def test_an_install_cut_or_failed_on_the_leaving_slot_puts_the_data_back(server, step, failure, says):
+    system_trial(server, step, failure)
+
+    server.guard("start")
+
+    assert says in assert_came_back(server, step)[mj.KEY_DETAIL]
+
+
+def test_the_new_slot_gets_two_starts_and_the_third_reboots_into_the_previous_one(server):
+    """The app's own count, on the slot on trial; its way back is a reboot,
+    which the firmware turns into the previous slot, not a checkout."""
+    system_trial(server)
+    on_the_new_slot(server)
+
+    for start in (1, 2):
+        result = server.guard("start")
+        assert result.returncode == 0, result.stderr
+        assert f"system v0.2.0: start {start} of 2" in result.stderr
+        assert server.calls_to("sudo") == []
+
+    result = server.guard("start")
+
+    assert server.calls_to("sudo") == [REBOOT]
+    assert "rebooting into the previous system" in result.stderr
+    assert server.head() == server.target, "the slot on trial is never checked out back"
+    assert server.journal()[mj.KEY_STEP] == mj.TRIAL_STEP, "its rollback is the other slot's guard's"
+
+
+def test_the_new_slot_commits_by_making_the_firmware_boot_it_first(server):
+    system_trial(server)
+    on_the_new_slot(server)
+    server.guard("start")
+
+    result = server.guard("commit")
+
+    assert result.returncode == 0, result.stderr
+    assert server.calls_to("sudo") == [SYSTEM_HELPER_COMMIT]
+    assert server.journal()[mj.KEY_STEP] == mj.COMMITTED_STEP
+    assert list(server.downloads.iterdir()) == []
+    assert not (server.backup / mj.DATA_SNAPSHOT_NAME).exists()
+
+
+def test_a_slot_the_firmware_does_not_boot_yet_is_not_committed(server):
+    """The journal says committed only once autoboot.txt says so: committed
+    first, a power cut would leave a journal past its trial on a card whose
+    firmware boots the old slot, which would then never put its data back."""
+    system_trial(server)
+    on_the_new_slot(server)
+    (server.calls / "sudo.fail").write_text("")
+
+    result = server.guard("commit")
+
+    assert result.returncode == 1
+    assert server.journal()[mj.KEY_STEP] == mj.TRIAL_STEP
+    assert "could not be made the one that boots" in result.stderr
+
+
+def test_the_leaving_slot_never_commits_a_system_trial(server):
+    system_trial(server)
+
+    result = server.guard("commit")
+
+    assert result.returncode == 0
+    assert server.calls_to("sudo") == []
+    assert server.journal()[mj.KEY_STEP] == mj.TRIAL_STEP
+
+
+def test_a_system_journal_is_judged_by_the_slot_not_by_head(server):
+    """Each slot holds its own checkout, and a repair installs the commit that
+    runs: HEAD names no side. A journal an app update would close as naming
+    neither side of HEAD is a system trial all the same."""
+    system_trial(server)
+    on_the_new_slot(server)
+    server.git("checkout", "-q", "-b", "dev", "v0.2.0")
+    (server.repo / "backend" / "dev.py").write_text("DEV\n")
+    server.git("add", "-A")
+    server.git("commit", "-q", "-m", "dev")
+
+    result = server.guard("start")
+
+    assert "start 1 of 2" in result.stderr
+    assert server.journal()[mj.KEY_STEP] == mj.TRIAL_STEP

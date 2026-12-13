@@ -48,7 +48,14 @@ NOT_THE_GUARDS = {
     "KEY_QOBUZ_RELOCKED": "the post-commit phase is the arriving backend's, past the guard's last act",
     "KEY_GUARD_RETRY_BOOT": "the backend's own record of having restarted into the guard once this boot",
     "KEY_DISMISSED": "the banner's state, set by the backend; a record the guard writes is new, so not dismissed",
+    "KEY_ORIGIN_SLOT_ID": "recorded for the reader; the guard tells the sides apart by root partition",
+    "KEY_TARGET_SLOT_ID": "recorded for the reader; the guard tells the sides apart by root partition",
 }
+
+SYSTEM_HELPER = REPO_ROOT / "rootfs" / "usr" / "local" / "bin" / "milo-system-update"
+# What the system helper's `deadline` reads of the journal, restated there.
+HELPERS_NAMES = ("STATE_DIR", "JOURNAL_NAME", "KEY_KIND", "KIND_SYSTEM", "KEY_STEP",
+                 "TRIAL_STEP", "KEY_TARGET_ROOT", "KEY_TARGET_TAG", "SYSTEM_DOWNLOAD_DIR")
 
 
 def _constants(path: Path) -> dict:
@@ -102,6 +109,15 @@ def test_the_guard_reads_the_names_the_updater_writes():
     differ = {name: (contract[name], guard[name]) for name in shared if name in guard and guard[name] != contract[name]}
     assert not missing, f"the guard does not restate {missing}"
     assert differ == {}, f"contract vs guard: {differ}"
+
+
+def test_the_system_helper_reads_the_names_the_updater_writes():
+    """The deadline of a system trial reads the journal as root, from its own
+    script: a name renamed on one side is a trial nothing lets go of."""
+    contract = _constants(JOURNAL_MODULE)
+    helper = _constants(SYSTEM_HELPER)
+    assert {name: helper.get(name) for name in HELPERS_NAMES} == {name: contract[name] for name in HELPERS_NAMES}
+    assert contract["SYSTEM_HELPER"] == "/usr/local/bin/" + SYSTEM_HELPER.name
 
 
 def test_the_guard_runs_every_restore_step():

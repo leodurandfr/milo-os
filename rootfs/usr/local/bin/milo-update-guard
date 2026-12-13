@@ -84,6 +84,13 @@ KEY_DETAIL = "detail"
 OUTCOMES = ("committed", "rolled_back", "rollback_failed")
 MAX_ATTEMPTS = 3
 RESTORE_STEPS = ("checkout", "clean", "venv", "dist", "data", "system_files")
+KEY_KIND = "kind"
+KIND_SYSTEM = "system"
+KEY_ORIGIN_ROOT = "origin_root"
+KEY_TARGET_ROOT = "target_root"
+KEY_TRYBOOT_BOOT = "tryboot_boot"
+SYSTEM_HELPER = "/usr/local/bin/milo-system-update"
+SYSTEM_DOWNLOAD_DIR = "/var/lib/milo/system-update"
 
 # The checkout milo-backend.service runs (its WorkingDirectory), and the helper
 # that installs a checkout's system files, through the backend's existing grant.
@@ -95,6 +102,13 @@ _REPO = Path(os.environ.get("MILO_UPDATE_REPO_DIR", REPO_DIR))
 _STATE = Path(os.environ.get("MILO_UPDATE_STATE_DIR", STATE_DIR))
 _BACKUP = Path(os.environ.get("MILO_UPDATE_BACKUP_DIR", BACKUP_DIR))
 _JOURNALCTL = os.environ.get("MILO_UPDATE_JOURNALCTL", "journalctl")
+# Which slot runs (the root= of the kernel command line) and which boot this
+# is: what a system update's journal is judged by.
+_CMDLINE = Path(os.environ.get("MILO_UPDATE_CMDLINE", "/proc/cmdline"))
+_BOOT_ID = Path(os.environ.get("MILO_UPDATE_BOOT_ID", "/proc/sys/kernel/random/boot_id"))
+_DOWNLOADS = Path(os.environ.get("MILO_UPDATE_SYSTEM_DOWNLOAD_DIR", SYSTEM_DOWNLOAD_DIR))
+SYSTEM_RESTORE_STEPS = ("data",)
+ROOT_PARTUUID_RE = re.compile(r"(?:^|\s)root=PARTUUID=[0-9a-fA-F]+-0*([0-9]+)(?:\s|$)")
 
 # Only these, and only while a journal is open: a checkout cut by a power loss
 # leaves its lock behind, and git then refuses every later checkout. Restated
@@ -278,6 +292,10 @@ def _open() -> tuple[dict | None, str | None, int]:
                 _state(name).unlink(missing_ok=True)
         return None, None, 0
     head = _head()
+    if _is_system(journal):
+        # Judged by the slot that runs, never by HEAD (a repair installs the
+        # commit that runs, and each slot holds its own checkout).
+        return journal, head, 0
     if head is None:
         # A stalled card or a damaged ref: the journal is still acted on. A
         # restore checks the origin out by hash and needs no HEAD, and a trial
@@ -444,13 +462,15 @@ STEP_FUNCTIONS = {
 FATAL_STEPS = ("checkout",)
 
 
-def _journal_detail(since: float) -> str | None:
+def _journal_detail(since: float, boot: str = "0") -> str | None:
     """The line that best says why the trial's starts failed, read from this
     unit's journal for this boot (the trial runs in the boot the update
-    rebooted into, or in the same one when the reboot was refused)."""
+    rebooted into, or in the same one when the reboot was refused) — or, for a
+    system update, for the boot before, which ran the other slot: the journal
+    is on the data partition, so both slots read it."""
     try:
         result = subprocess.run(
-            [_JOURNALCTL, "-u", UNIT, "-b", "-o", "cat", "--no-pager", "-q",
+            [_JOURNALCTL, "-u", UNIT, "-b", boot, "-o", "cat", "--no-pager", "-q",
              "--since", f"@{int(since)}"],
             capture_output=True, text=True, timeout=10, check=False,
         )
@@ -501,13 +521,13 @@ def _finish(journal: dict, outcome: str, detail: str, step: str | None) -> int:
     return 1
 
 
-def _restore(journal: dict, detail: str | None) -> int:
+def _restore(journal: dict, detail: str | None, steps: tuple = RESTORE_STEPS) -> int:
     marker = _read_marker()
     if marker is not None:
         runs = marker["runs"] + 1
         detail = marker["detail"]
         if runs > MAX_ATTEMPTS:
-            cut_at = marker.get("step") if marker.get("step") in RESTORE_STEPS else RESTORE_STEPS[0]
+            cut_at = marker.get("step") if marker.get("step") in steps else steps[0]
             return _finish(
                 journal, "rollback_failed",
                 f"{detail}; the rollback was cut {runs - 1} times, last during {cut_at}", cut_at,
@@ -520,7 +540,7 @@ def _restore(journal: dict, detail: str | None) -> int:
     detail = detail[:DETAIL_MAX]
 
     failed_step, failure = None, None
-    for step in RESTORE_STEPS:
+    for step in steps:
         _mark(detail, runs, step)
         try:
             STEP_FUNCTIONS[step](journal)
@@ -538,6 +558,137 @@ def _restore(journal: dict, detail: str | None) -> int:
 
 
 # --------------------------------------------------------------------------- #
+# A system update: the same journal, judged by the slot that runs.
+# --------------------------------------------------------------------------- #
+
+def _is_system(journal: dict) -> bool:
+    return journal.get(KEY_KIND) == KIND_SYSTEM
+
+
+def _running_root() -> int | None:
+    try:
+        matched = ROOT_PARTUUID_RE.search(_CMDLINE.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    return int(matched.group(1)) if matched else None
+
+
+def _side(journal: dict) -> str | None:
+    """"origin" on the slot the update left, "target" on the slot it wrote,
+    None when this boot runs neither (it cannot be told)."""
+    root = _running_root()
+    if root is not None and root == journal.get(KEY_ORIGIN_ROOT):
+        return "origin"
+    if root is not None and root == journal.get(KEY_TARGET_ROOT):
+        return "target"
+    return None
+
+
+def _boot_id() -> str | None:
+    try:
+        return _BOOT_ID.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def _drop_downloads() -> None:
+    """The slot pieces, 1.3 GB on data: never needed again once the trial ends."""
+    if _DOWNLOADS.is_dir():
+        for path in _DOWNLOADS.iterdir():
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+
+def _came_back(journal: dict) -> str:
+    """Why the slot the update left is running under its trial."""
+    target = journal.get(KEY_TARGET_TAG)
+    origin = journal.get(KEY_ORIGIN_TAG)
+    if journal.get(KEY_FAILURE):
+        return str(journal[KEY_FAILURE])
+    step = journal[KEY_STEP]
+    if step in STEPS and STEPS.index(step) < STEPS.index(TRIAL_STEP):
+        return f"the system update to {target} stopped before it finished (at step {step})"
+    boot = _boot_id()
+    if boot is not None and boot == journal.get(KEY_TRYBOOT_BOOT):
+        return f"the reboot into {target} did not happen"
+    return _journal_detail(0, "-1") or f"{target} did not hold its trial: the unit came back to {origin}"
+
+
+def _system_restore(journal: dict, detail: str | None) -> int:
+    """On the slot the update left: its tree was never touched, so the data
+    snapshot is all there is to put back."""
+    code = _restore(journal, detail, SYSTEM_RESTORE_STEPS)
+    _drop_downloads()
+    return code
+
+
+def _fall_back(reason: str) -> int:
+    """On the slot on trial: reboot, and the firmware, which tried it once, boots
+    the slot the update left — whose guard puts the data back."""
+    _error(f"{reason}: rebooting into the previous system")
+    os.sync()
+    try:
+        result = subprocess.run(["sudo", "-n", "/usr/bin/systemctl", "reboot"],
+                                capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        _error(f"the reboot was refused: {type(e).__name__}: {e}")
+        return 1
+    if result.returncode != 0:
+        _error(f"the reboot was refused: {_last_line(result.stderr) or result.returncode}")
+        return 1
+    return 0
+
+
+def _system_start(journal: dict) -> int:
+    step = journal[KEY_STEP]
+    target = journal.get(KEY_TARGET_TAG)
+    if step == COMMITTED_STEP or step not in STEPS:
+        return 0
+    side = _side(journal)
+    if side == "origin":
+        if _read_marker() is not None:
+            return _system_restore(journal, None)
+        return _system_restore(journal, _came_back(journal))
+    if side == "target":
+        if journal.get(KEY_FAILURE) or STEPS.index(step) < STEPS.index(TRIAL_STEP):
+            return _fall_back(f"the system update to {target} is not on trial here (step {step})")
+        attempts = _attempts() + 1
+        try:
+            _write_atomic(_state(ATTEMPTS_NAME), f"{attempts}\n")
+        except OSError as e:
+            return _fall_back(f"a start of {target} could not be counted: {type(e).__name__}: {e}")
+        if attempts >= MAX_ATTEMPTS:
+            return _fall_back(f"{target} did not stay up through {attempts - 1} start(s)")
+        _say(f"trial of the system {target}: start {attempts} of {MAX_ATTEMPTS - 1}")
+        return 0
+    _error(f"the system update to {target} names neither slot as this one (root p{_running_root()}): nothing done")
+    return 0
+
+
+def _system_commit(journal: dict) -> int | None:
+    """None once the firmware boots this slot: the journal is then committed
+    like an app update's; an exit code otherwise."""
+    target = journal.get(KEY_TARGET_TAG)
+    if _side(journal) != "target":
+        _say(f"this slot is not the one {target} was written to: not committed")
+        return 0
+    # The firmware boots this slot from now on, before the journal says so: a
+    # cut between the two leaves a slot that boots, on trial, which commits
+    # again (the helper's write is idempotent).
+    try:
+        result = subprocess.run(["sudo", "-n", SYSTEM_HELPER, "commit"],
+                                capture_output=True, text=True, timeout=DEPLOY_TIMEOUT_S, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        _error(f"the system {target} could not be made the one that boots: {type(e).__name__}: {e}")
+        return 1
+    if result.returncode != 0:
+        why = _last_line(result.stderr) or f"exit code {result.returncode}"
+        _error(f"the system {target} could not be made the one that boots: {why}")
+        return 1
+    return None
+
+
+# --------------------------------------------------------------------------- #
 # Commands.
 # --------------------------------------------------------------------------- #
 
@@ -550,6 +701,8 @@ def start() -> int:
     journal, _, code = _open()
     if journal is None:
         return code
+    if _is_system(journal):
+        return _system_start(journal)
     step = journal[KEY_STEP]
     target = journal.get(KEY_TARGET_TAG)
     if step == COMMITTED_STEP:
@@ -588,6 +741,10 @@ def restore(detail: str | None) -> int:
         _say(f"the update to {journal.get(KEY_TARGET_TAG)} is past its trial "
              f"(step {journal[KEY_STEP]}), nothing to restore")
         return 0
+    if _is_system(journal):
+        if _side(journal) == "target":
+            return _fall_back(detail or f"the trial of {journal.get(KEY_TARGET_TAG)} was given up")
+        return _system_restore(journal, detail or _came_back(journal))
     return _restore(journal, detail)
 
 
@@ -604,12 +761,17 @@ def commit() -> int:
     if step != TRIAL_STEP or journal.get(KEY_FAILURE) or _read_marker() is not None:
         _say(f"the update to {target} is not on trial (step {step}): not committed")
         return 0
-    if head is None:
-        _error(f"the update to {target} is not committed while HEAD cannot be read")
-        return 1
-    if head != journal[KEY_TARGET_COMMIT]:
-        _say(f"HEAD is not {target}: not committed")
-        return 0
+    if _is_system(journal):
+        refused = _system_commit(journal)
+        if refused is not None:
+            return refused
+    else:
+        if head is None:
+            _error(f"the update to {target} is not committed while HEAD cannot be read")
+            return 1
+        if head != journal[KEY_TARGET_COMMIT]:
+            _say(f"HEAD is not {target}: not committed")
+            return 0
     # Committed first, so no start can roll back over a half-dropped set of
     # copies; dropped after, so a cut here only leaves disk to free.
     try:
@@ -619,6 +781,8 @@ def commit() -> int:
         return 1
     _state(ATTEMPTS_NAME).unlink(missing_ok=True)
     _drop_kept()
+    if _is_system(journal):
+        _drop_downloads()
     _say(f"update to {target} committed")
     return 0
 

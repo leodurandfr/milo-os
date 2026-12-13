@@ -39,7 +39,10 @@ from backend.core.updates.milo_journal import (
     KEY_FAILURE,
     KEY_FROM,
     KEY_GUARD_RETRY_BOOT,
+    KEY_KIND,
     KEY_ORIGIN_COMMIT,
+    KEY_ORIGIN_ROOT,
+    KEY_ORIGIN_SLOT_ID,
     KEY_ORIGIN_TAG,
     KEY_OUTCOME,
     KEY_POST_COMMIT_AT,
@@ -47,14 +50,21 @@ from backend.core.updates.milo_journal import (
     KEY_QOBUZ_RELOCKED,
     KEY_STEP,
     KEY_TARGET_COMMIT,
+    KEY_TARGET_ROOT,
+    KEY_TARGET_SLOT_ID,
     KEY_TARGET_TAG,
     KEY_TO,
+    KEY_TRYBOOT_BOOT,
+    KIND_SYSTEM,
     KEY_VENV_KEPT,
     LAST_UPDATE_NAME,
     MAX_ATTEMPTS,
     STEPS,
+    SYSTEM_DOWNLOAD_DIR,
+    SYSTEM_HELPER,
     TRIAL_STEP,
 )
+from backend.core.updates.release_signature import ReleaseManifest
 from backend.config.constants import DEPLOY_UPDATE_CMD
 from backend.shared import timing
 
@@ -190,6 +200,21 @@ _CLEARED_BACKUPS = (
 
 # Which boot this is, for what a backend may do once per boot.
 BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
+
+# What a system update reads of the slot that runs (pi-gen/make-ab-image.sh
+# writes the first two into every slot; the kernel's root= names the third).
+SYSTEM_EPOCH_PATH = "/etc/milo/system-epoch"
+SLOT_ID_PATH = "/etc/milo/slot-id"
+CMDLINE_PATH = "/proc/cmdline"
+ROOT_PARTITIONS = (5, 6)
+_ROOT_PARTUUID_RE = re.compile(r"(?:^|\s)root=PARTUUID=[0-9a-fA-F]+-0*([0-9]+)(?:\s|$)")
+# Room left on the data partition once the slot pieces are downloaded.
+SYSTEM_UPDATE_MARGIN_BYTES = 512 * 1024 * 1024
+# A slot piece is 1.2 GB: no bound on the whole download, one on each read.
+SYSTEM_DOWNLOAD_READ_TIMEOUT_S = 120
+# Writing 5 GB to an SD card: the helper's verdict is waited for whatever it
+# takes; past this a warning says it is still running.
+SYSTEM_WRITE_WARN_S = 900
 
 # The phases the arriving release runs once its trial committed.
 _POST_COMMIT_PHASES = ("dependencies", "satellites")
@@ -1057,7 +1082,9 @@ class UpdateService(VersionService):
         return digest_for(self.programs[program_key], version, asset)
 
     @_step("update.download")
-    async def _download_release_asset(self, url: str, dest: Path, sha256: Optional[str]) -> None:
+    async def _download_release_asset(
+        self, url: str, dest: Path, sha256: Optional[str], *, read_timeout: Optional[float] = None,
+    ) -> None:
         """Stream one release asset to disk and check it against `sha256`.
         Raises on anything but a 200, and on a file that is not the one declared.
 
@@ -1069,7 +1096,11 @@ class UpdateService(VersionService):
         """
         name = url.rsplit("/", 1)[-1]
         digest = hashlib.sha256()
-        timeout = aiohttp.ClientTimeout(total=300)
+        # A slot piece takes minutes: bounded per read rather than as a whole.
+        timeout = (
+            aiohttp.ClientTimeout(total=None, sock_read=read_timeout)
+            if read_timeout is not None else aiohttp.ClientTimeout(total=300)
+        )
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(url) as response:
                 if response.status != 200:
@@ -1334,6 +1365,11 @@ class UpdateService(VersionService):
                 # The signature before anything else is downloaded: what it
                 # vouches for is what every later check compares against.
                 manifest = await self.verify_release(tag)
+                # A release that carries a newer system is installed as a
+                # system, never as an app: what it changes only a slot carries.
+                if self._takes_a_new_system(manifest):
+                    handed_over, result = await self._update_milo_system(status, tag, origin_tag, manifest)
+                    return result
                 staging = await self._stage_release_frontend(tag, manifest.frontend_sha256)
 
                 # Before the fetch, and by hash: tags have been re-cut, so the
@@ -1459,6 +1495,159 @@ class UpdateService(VersionService):
             if staging is not None:
                 await self._cleanup_temp_files(str(staging))
 
+    # === The system update ===
+
+    @staticmethod
+    def _read_int(path: str) -> Optional[int]:
+        try:
+            text = Path(path).read_text().strip()
+        except OSError:
+            return None
+        return int(text) if text.isdigit() else None
+
+    @staticmethod
+    def _running_root() -> Optional[int]:
+        """The root partition this slot runs from (5 or 6), from the kernel's root=."""
+        try:
+            matched = _ROOT_PARTUUID_RE.search(Path(CMDLINE_PATH).read_text())
+        except OSError:
+            return None
+        return int(matched.group(1)) if matched else None
+
+    def _takes_a_new_system(self, manifest: ReleaseManifest) -> bool:
+        """Whether `manifest`'s release carries a system newer than the slot that
+        runs. A release from before the A/B layout carries none; a card that is
+        not a slot runs epoch 0, so it is told to flash rather than handed an app
+        whose system it does not have."""
+        if manifest.system is None:
+            return False
+        return manifest.system.epoch > (self._read_int(SYSTEM_EPOCH_PATH) or 0)
+
+    def _clear_system_downloads(self) -> None:
+        """Remove what a system update downloaded. Blocking."""
+        downloads = Path(SYSTEM_DOWNLOAD_DIR)
+        if downloads.is_dir():
+            for path in downloads.iterdir():
+                with contextlib.suppress(OSError):
+                    path.unlink()
+
+    def _system_room(self, compressed: int) -> tuple[int, int]:
+        """(bytes the download needs on the data partition, bytes free there,
+        counting what a previous attempt left). Blocking."""
+        downloads = Path(SYSTEM_DOWNLOAD_DIR)
+        downloads.mkdir(parents=True, exist_ok=True)
+        left = sum(p.stat().st_size for p in downloads.iterdir() if p.is_file())
+        return compressed + SYSTEM_UPDATE_MARGIN_BYTES, shutil.disk_usage(downloads).free + left
+
+    async def _update_milo_system(
+        self, status: Dict[str, Any], tag: str, origin_tag: str, manifest: ReleaseManifest,
+    ) -> tuple[bool, Dict[str, Any]]:
+        """Install release `tag` as a system: written into the slot that does not
+        run, then tried once. Returns (handed over, the answer).
+
+        The slot that runs is never touched, so its rollback is the firmware's:
+        the trial boots the other slot once (tryboot), and any boot after it
+        that the new slot did not commit comes back here, where the guard puts
+        the data snapshot back and records rolled_back. The new slot commits
+        through the same guard, which also makes the firmware boot it from then
+        on; its post-commit phase is the app update's (the dependency set, the
+        satellites). One journal, the app update's, marked KIND_SYSTEM
+        (milo_journal.py).
+
+        Refusals until the journal opens, nothing moved: a card that is not laid
+        out for two systems, a release that does not publish its pieces, a data
+        partition without room for them, a piece whose digest is not the
+        signed manifest's (checked once fully downloaded, before any write).
+        """
+        system = manifest.system
+        running = self._running_root()
+        if not Path(SLOT_ID_PATH).exists() or running not in ROOT_PARTITIONS:
+            raise Exception(
+                f"{tag} carries a new system, and this card holds only one: install it by flashing its image"
+            )
+        target = ROOT_PARTITIONS[1] if running == ROOT_PARTITIONS[0] else ROOT_PARTITIONS[0]
+        sizes = status["latest"].get("asset_sizes") or {}
+        compressed = [sizes.get(system.boot.name), sizes.get(system.root.name)]
+        if None in compressed:
+            raise Exception(f"{tag} does not publish its system pieces")
+        needed, free = await asyncio.to_thread(self._system_room, sum(compressed))
+        if needed > free:
+            raise Exception(
+                f"Not enough free space: the system update needs {needed >> 20} MB, {free >> 20} MB are free"
+            )
+        base = self.programs["milo"]["release_manifest_url"].format(tag=tag).rsplit("/", 1)[0]
+        downloads = Path(SYSTEM_DOWNLOAD_DIR)
+        pieces = []
+        try:
+            await asyncio.to_thread(self._clear_system_downloads)
+            for piece in (system.boot, system.root):
+                dest = downloads / piece.name
+                await self._download_release_asset(
+                    f"{base}/{piece.name}", dest, piece.sha256, read_timeout=SYSTEM_DOWNLOAD_READ_TIMEOUT_S,
+                )
+                pieces += [str(dest), piece.sha256, str(piece.size)]
+            origin_commit = await self._git_output("rev-parse", "HEAD")
+            # The reboot that ends the install would cut a dpkg run on this slot.
+            held_by = await self._wait_for_apt()
+            if held_by:
+                raise Exception(f"apt is busy ({held_by} after {APT_LOCK_WAIT_S} s); nothing was installed")
+        except BaseException:
+            await asyncio.to_thread(self._clear_system_downloads)
+            raise
+
+        await self._milo_progress("install")
+        await asyncio.to_thread(self._clear_milo_backups)
+        await asyncio.to_thread(
+            take_snapshot, self.programs["milo"]["data_files"], self._milo_backup(DATA_SNAPSHOT_NAME)
+        )
+        await self._write_journal(**{
+            KEY_ORIGIN_COMMIT: origin_commit,
+            KEY_ORIGIN_TAG: origin_tag,
+            KEY_TARGET_TAG: tag,
+            KEY_TARGET_COMMIT: manifest.commit,
+            KEY_STEP: "started",
+            KEY_FAILURE: None,
+            KEY_VENV_KEPT: False,
+            KEY_KIND: KIND_SYSTEM,
+            KEY_ORIGIN_ROOT: running,
+            KEY_TARGET_ROOT: target,
+            KEY_ORIGIN_SLOT_ID: Path(SLOT_ID_PATH).read_text().strip(),
+            KEY_TARGET_SLOT_ID: None,
+        })
+        self._last_update = None
+        await asyncio.to_thread(self._forget_last_update)
+        if not await self._systemd.start(self.programs["milo"]["inhibit_service_name"]):
+            self.update_logger.error(
+                "The shutdown inhibitor did not start; a power key or a "
+                "shutdown from outside Milo can now cut the install"
+            )
+        try:
+            written, output = await self._run_root_helper(
+                SYSTEM_HELPER, "install", *pieces, warn_after=SYSTEM_WRITE_WARN_S,
+            )
+            if not written:
+                raise Exception(f"the new system could not be written: {_last_line(output) or output}")
+            words = _last_line(output).split()
+            if len(words) != 2 or words[0] != str(target):
+                raise Exception(f"the system helper wrote another slot than p{target}: {output!r}")
+            await self._write_journal(**{KEY_TARGET_SLOT_ID: words[1]})
+            await self._record_step("installed")
+            await self._milo_progress("restart")
+            await self._write_journal(**{KEY_STEP: TRIAL_STEP, KEY_TRYBOOT_BOOT: _boot_id()})
+        except Exception as e:
+            return True, await self._hand_over_to_the_guard(tag, origin_tag, str(e))
+
+        self.update_logger.info(f"Milo {tag} written into p{target}: rebooting into it once")
+        # logind refuses a reboot while it holds, root's included (systemd 257).
+        await self._stop_inhibitor()
+        rebooting, output = await self._run_root_helper(SYSTEM_HELPER, "tryboot")
+        if not rebooting:
+            # The guard of this slot, at the restart, meets the trial in the boot
+            # that asked for it: the reboot never happened, the data goes back.
+            self.update_logger.error(f"The reboot into the new system was refused ({output}); restarting the backend")
+            await self._systemd.restart_self(self.programs["milo"]["service_name"])
+        return True, {"success": True, "pending": True}
+
     def _remove_stale_git_locks(self) -> None:
         """Remove the lock files a git command cut by a power loss left behind.
         Blocking.
@@ -1558,7 +1747,11 @@ class UpdateService(VersionService):
             await self._systemd.restart_self(config["service_name"])
 
     async def _run_deploy(self, *args, warn_after: float = 120) -> tuple[bool, str]:
-        """Run a milo-deploy-update subcommand via sudo and return its real exit.
+        """Run a milo-deploy-update subcommand via sudo and return its real exit."""
+        return await self._run_root_helper(DEPLOY_UPDATE_CMD, *args, warn_after=warn_after)
+
+    async def _run_root_helper(self, helper: str, *args, warn_after: float = 120) -> tuple[bool, str]:
+        """Run a granted root helper's subcommand via sudo and return its real exit.
 
         ``warn_after`` is the threshold for a warning and bounds nothing: milo
         cannot signal the root helper, and sudo does not relay SIGKILL, so a
@@ -1566,7 +1759,7 @@ class UpdateService(VersionService):
         """
         try:
             proc = await asyncio.create_subprocess_exec(
-                "sudo", "-n", DEPLOY_UPDATE_CMD, *args,
+                "sudo", "-n", helper, *args,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE
             )
@@ -1575,7 +1768,7 @@ class UpdateService(VersionService):
                 done, _ = await asyncio.wait({comm}, timeout=warn_after)
                 if not done:
                     self.update_logger.warning(
-                        f"milo-deploy-update {args[0]} still running after {warn_after}s; waiting for its exit"
+                        f"{os.path.basename(helper)} {args[0]} still running after {warn_after}s; waiting for its exit"
                     )
                 stdout, stderr = await comm
             finally:

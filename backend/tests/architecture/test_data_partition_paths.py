@@ -50,6 +50,7 @@ OUTSIDE_DATA = {
     "/etc/hosts": COPIED + ", with /etc/hostname: milo-first-boot writes both with the name",
     "/etc/machine-info": COPIED + ", with /etc/hostname (the Bluetooth name)",
     "/etc/localtime": COPIED,
+    "/etc/shadow": COPIED + ": the milo and milo-client lines (their passwords), the rest the release's",
     "/etc/timezone": "named only to say it is not kept: the timezone is /etc/localtime",
     "/etc/rc_keymaps/": REPLAYED + ": the backend applies the IR keymap at each start, "
                         "from hardware.json",

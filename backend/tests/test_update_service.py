@@ -6589,3 +6589,184 @@ class TestTheSessionEndsRightBeforeTheStop:
         assert ("end_session", "qobuz-proxy") not in world.calls, "Qobuz was cut for nothing"
         assert world.calls == [("download",), ("backup",)]
         assert world.active[unit] is True
+
+
+class SystemRelease:
+    """v0.2.0 as a release that carries a new system: its manifest adds the
+    system keys build-image.yml writes, and the release host serves its two
+    slot pieces. The unit runs slot A (p5) of an A/B card at epoch 1 unless a
+    test says otherwise."""
+
+    BOOT = b"the boot piece, compressed"
+    ROOT = b"the root piece, compressed"
+    SLOT_ID = "1b6c2a8e-0000-4000-8000-0000000000a5"
+    NEW_SLOT_ID = "1b6c2a8e-0000-4000-8000-0000000000b6"
+
+    def __init__(self, unit: MiloUnit, tmp_path, *, epoch=2, running_epoch="1", slot=True,
+                 root_sha256=None, helper=None):
+        from backend.core.updates import update as update_module
+
+        self.unit = unit
+        self.update_module = update_module
+        self.etc = tmp_path / "etc-milo"
+        self.etc.mkdir()
+        if running_epoch is not None:
+            (self.etc / "system-epoch").write_text(f"{running_epoch}\n")
+        if slot:
+            (self.etc / "slot-id").write_text(f"{self.SLOT_ID}\n")
+        self.cmdline = tmp_path / "cmdline"
+        self.cmdline.write_text("console=tty1 root=PARTUUID=55607139-05 rootfstype=ext4 rootwait panic=10\n")
+        self.downloads = tmp_path / "system-update"
+        self.boot_name, self.root_name = "milo-system-boot-v0.2.0.img.xz", "milo-system-root-v0.2.0.img.xz"
+        self.boot_sha256 = hashlib.sha256(self.BOOT).hexdigest()
+        self.root_sha256 = root_sha256 or hashlib.sha256(self.ROOT).hexdigest()
+        base = unit.manifest_url.rsplit("/", 1)[0]
+        self.boot_url, self.root_url = f"{base}/{self.boot_name}", f"{base}/{self.root_name}"
+        unit.assets.files[self.boot_url] = self.BOOT
+        unit.assets.files[self.root_url] = self.ROOT
+        unit.sign(manifest_for("v0.2.0", unit.TARGET, unit.frontend_digest) + (
+            f"system_epoch={epoch}\n"
+            f"boot_slot={self.boot_name}\nboot_slot_sha256={self.boot_sha256}\nboot_slot_size=536870912\n"
+            f"root_slot={self.root_name}\nroot_slot_sha256={self.root_sha256}\nroot_slot_size=5356605440\n"
+        ).encode())
+        self.helper = helper or (lambda argv: (0, f"6 {self.NEW_SLOT_ID}\n".encode(), b""))
+        unit.other = self._answer
+        self.status = {
+            **MILO_STATUS,
+            "latest": {**MILO_STATUS["latest"], "asset_sizes": {self.boot_name: len(self.BOOT),
+                                                                self.root_name: len(self.ROOT)}},
+        }
+
+    def _answer(self, argv):
+        if argv[:3] == ("sudo", "-n", self.update_module.SYSTEM_HELPER):
+            return self.helper(argv)
+        raise AssertionError(f"a system update spawned something unexpected: {argv}")
+
+    @contextmanager
+    def running(self):
+        module = self.update_module
+        with ExitStack() as stack:
+            stack.enter_context(self.unit.running())
+            stack.enter_context(patch.object(module, "SYSTEM_EPOCH_PATH", str(self.etc / "system-epoch")))
+            stack.enter_context(patch.object(module, "SLOT_ID_PATH", str(self.etc / "slot-id")))
+            stack.enter_context(patch.object(module, "CMDLINE_PATH", str(self.cmdline)))
+            stack.enter_context(patch.object(module, "SYSTEM_DOWNLOAD_DIR", str(self.downloads)))
+            yield self
+
+    def helper_calls(self) -> list[tuple]:
+        return [argv[3:] for argv in self.unit.spawned()
+                if argv[:3] == ("sudo", "-n", self.update_module.SYSTEM_HELPER)]
+
+
+class TestTheSystemInstall:
+    """A release whose system epoch is above the slot's is installed as a
+    system: written into the other slot by the root helper, tried once by a
+    tryboot, under the app update's journal marked as a system's. The slot that
+    runs is never touched — no fetch, no checkout, no pip, no system files —
+    since its rollback is the firmware's boot back to it."""
+
+    @pytest.mark.asyncio
+    async def test_the_other_slot_is_written_then_tried_under_a_system_journal(self, update_service, tmp_path):
+        from backend.core.updates import milo_journal as mj
+
+        unit = MiloUnit(update_service, tmp_path)
+        release = SystemRelease(unit, tmp_path)
+        with release.running():
+            result = await update_service._update_milo_app(release.status)
+
+        assert result == {"success": True, "pending": True}
+        assert unit.journal_steps() == ["started", "started", "installed", mj.TRIAL_STEP]
+        journal = unit.journal()
+        assert journal[mj.KEY_KIND] == mj.KIND_SYSTEM
+        assert (journal[mj.KEY_ORIGIN_ROOT], journal[mj.KEY_TARGET_ROOT]) == (5, 6)
+        assert journal[mj.KEY_ORIGIN_SLOT_ID] == release.SLOT_ID
+        assert journal[mj.KEY_TARGET_SLOT_ID] == release.NEW_SLOT_ID
+        assert (journal[mj.KEY_ORIGIN_COMMIT], journal[mj.KEY_TARGET_COMMIT]) == (unit.ORIGIN, unit.TARGET)
+        assert journal[mj.KEY_TRYBOOT_BOOT]
+
+        # The pieces the signed manifest names, by its digests and sizes.
+        assert release.helper_calls() == [
+            ("install",
+             str(release.downloads / release.boot_name), release.boot_sha256, "536870912",
+             str(release.downloads / release.root_name), release.root_sha256, "5356605440"),
+            ("tryboot",),
+        ]
+        assert unit.manifest_at_open is True, "the data is copied before the journal opens"
+        # The running slot moves not at all.
+        assert not unit.ran(lambda argv: argv[0] == "git" and argv[3] in ("fetch", "checkout"))
+        assert not unit.ran(_deploy("sync-system-files"))
+        assert unit.frontend_url not in unit.assets.requested
+        # The power key is held while the slot is written, and let go before the tryboot.
+        start = unit.index_of(_systemctl("start", _INHIBITOR))
+        install = unit.index_of(lambda argv: argv[3:4] == ("install",))
+        stop = unit.index_of(_systemctl("stop", _INHIBITOR))
+        tryboot = unit.index_of(lambda argv: argv[3:4] == ("tryboot",))
+        assert start < install < stop < tryboot
+
+    @pytest.mark.asyncio
+    async def test_a_release_at_the_slots_epoch_is_an_app_update(self, update_service, tmp_path):
+        unit = MiloUnit(update_service, tmp_path)
+        release = SystemRelease(unit, tmp_path, epoch=1)
+        unit.other = None
+        with release.running():
+            result = await update_service._update_milo_app(release.status)
+
+        assert result == {"success": True, "pending": True}
+        assert release.helper_calls() == []
+        assert unit.ran(_git("checkout", "--force", unit.TARGET))
+        assert unit.journal().get("kind") is None
+
+    @pytest.mark.asyncio
+    async def test_a_card_with_one_system_is_told_to_flash(self, update_service, tmp_path):
+        unit = MiloUnit(update_service, tmp_path)
+        release = SystemRelease(unit, tmp_path, running_epoch=None, slot=False)
+        with release.running():
+            result = await update_service._update_milo_app(release.status)
+
+        assert result["success"] is False
+        assert "flashing its image" in result["error"]
+        assert unit.journal() is None
+        assert release.boot_url not in unit.assets.requested
+        assert release.helper_calls() == []
+
+    @pytest.mark.asyncio
+    async def test_a_data_partition_without_room_is_refused_before_the_download(self, update_service, tmp_path):
+        unit = MiloUnit(update_service, tmp_path, free_bytes=1024)
+        release = SystemRelease(unit, tmp_path)
+        with release.running():
+            result = await update_service._update_milo_app(release.status)
+
+        assert result["success"] is False and "Not enough free space" in result["error"]
+        assert release.boot_url not in unit.assets.requested
+        assert unit.journal() is None
+
+    @pytest.mark.asyncio
+    async def test_a_piece_that_is_not_the_signed_one_is_refused_and_removed(self, update_service, tmp_path):
+        unit = MiloUnit(update_service, tmp_path)
+        release = SystemRelease(unit, tmp_path, root_sha256="f" * 64)
+        with release.running():
+            result = await update_service._update_milo_app(release.status)
+
+        assert result["success"] is False and "checksum mismatch" in result["error"]
+        assert unit.journal() is None
+        assert release.helper_calls() == []
+        assert list(release.downloads.iterdir()) == []
+
+    @pytest.mark.asyncio
+    async def test_a_slot_that_cannot_be_written_is_handed_to_the_guard(self, update_service, tmp_path):
+        """The guard of this slot, at the restart, puts the data back and
+        records the failure: there is one rollback, and it is the guard's."""
+        from backend.core.updates import milo_journal as mj
+
+        unit = MiloUnit(update_service, tmp_path)
+        release = SystemRelease(unit, tmp_path, helper=lambda argv: (
+            (1, b"", b"milo-system-update: the new root does not check clean\n")
+            if argv[3] == "install" else (0, b"", b"")))
+        with release.running():
+            result = await update_service._update_milo_app(release.status)
+
+        assert result["pending"] is True and result["success"] is False
+        assert "does not check clean" in unit.journal()[mj.KEY_FAILURE]
+        assert unit.journal()[mj.KEY_STEP] == "started"
+        assert unit.ran(_RESTART_SELF)
+        assert [call[0] for call in release.helper_calls()] == ["install"]

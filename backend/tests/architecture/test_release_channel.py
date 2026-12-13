@@ -1154,6 +1154,9 @@ def test_the_manifest_ci_writes_is_the_one_a_unit_reads(workflow, tmp_path):
     epoch = subprocess.run(["bash", "-c", ". ./system-manifest.env; echo \"$SYSTEM_EPOCH\""], cwd=REPO_ROOT,
                            capture_output=True, text=True, check=True).stdout.strip()
     assert fields["system_epoch"] == epoch
+    # And the unit's reader takes them as the system the release carries.
+    assert parsed.system is not None and parsed.system.epoch == int(epoch)
+    assert (parsed.system.root.name, parsed.system.root.size) == (fields["root_slot"], 3221225472)
 
 
 def test_the_slot_pieces_are_published_under_their_frozen_names(workflow):

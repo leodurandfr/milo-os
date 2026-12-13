@@ -423,16 +423,21 @@ def test_extractors_see_a_real_surface(tree_name):
     assert all(argv for _, argv in issued), f"{tree_name}: an empty argv was extracted"
 
 
-def test_the_update_guard_privileged_call_is_read():
-    """The rollback's one privileged call lives in a rootfs program, not in
-    backend/: unread, a grant moved under it would surface as a rollback that
-    leaves the new release's units and helpers in place."""
+def test_the_update_guard_privileged_calls_are_read():
+    """The guard's privileged calls live in a rootfs program, not in backend/:
+    unread, a grant moved under one would surface as a rollback that leaves the
+    new release's units and helpers in place, a system trial that never gives
+    up its slot, or one that never becomes the slot the firmware boots."""
     guard_calls = [
         argv for where, argv in _issued_argvs("backend")
         if where == "rootfs/usr/local/bin/milo-update-guard"
     ]
 
-    assert guard_calls == [("/usr/local/bin/milo-deploy-update", "sync-system-files")]
+    assert sorted(guard_calls) == sorted([
+        ("/usr/local/bin/milo-deploy-update", "sync-system-files"),
+        ("/usr/bin/systemctl", "reboot"),
+        ("/usr/local/bin/milo-system-update", "commit"),
+    ])
 
 
 def test_argument_scoped_grants_stay_argument_scoped():

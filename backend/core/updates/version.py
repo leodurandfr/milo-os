@@ -409,6 +409,13 @@ class VersionService:
                         asset_names = [
                             asset.get("name") for asset in data.get("assets") or []
                         ]
+                        # And how large each is: a system update checks its
+                        # room for the slot pieces before it downloads them.
+                        asset_sizes = {
+                            asset.get("name"): asset.get("size")
+                            for asset in data.get("assets") or []
+                            if isinstance(asset.get("size"), int)
+                        }
 
                         result = {
                             "status": "success",
@@ -417,6 +424,7 @@ class VersionService:
                             "published_at": data.get("published_at"),
                             "html_url": data.get("html_url"),
                             "asset_names": asset_names,
+                            "asset_sizes": asset_sizes,
                         }
 
                         self._github_cache[cache_key] = result

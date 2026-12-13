@@ -1167,6 +1167,32 @@ keep their owner across systems. Each slot carries `/etc/milo/slot-id` (a UUID d
 build) and `/etc/milo/system-epoch` (`SYSTEM_EPOCH`, `system-manifest.env`). On a unit of
 the earlier two-partition layout none of this runs: the generator writes nothing there.
 
+**The system update.** A release whose `system_epoch` (in its signed manifest) is above the
+running slot's is installed as a system, never as an app (`UpdateService._update_milo_system`);
+the user still sees one Update. The running slot downloads the two slot pieces onto data,
+checks each against the manifest's sha256 once fully downloaded, copies the versioned data
+aside and opens the app update's own journal, marked `kind: system` with both slots' root
+partitions (`milo_journal.py`). The root helper `milo-system-update install` then writes the
+pieces into the other slot (hashing what it writes; a mismatch wipes the slot), grows its
+root, gives it a filesystem UUID of its own, and carries what is the unit's rather than the
+release's: this card's PARTUUIDs in `cmdline.txt` and `fstab`, the unit's MILO blocks of
+`config.txt` (all but `SYSTEM`, the release's) and its WiFi country token, the machine id, the
+SSH host keys, the `milo`/`milo-client` passwords, the names, the time zone, and whether SSH
+and the kiosk start. `milo-system-update tryboot` reboots into it once; `autoboot.txt` is not
+touched. On the new slot the guard counts the backend's starts as for an app trial, and the
+backend commits after `HOLD_S` through `milo-update-guard commit`, which first has
+`milo-system-update commit` rewrite `autoboot.txt` (a rename, the protocol's one non-atomic
+instant) so the firmware boots that slot from then on; the post-commit phase (dependencies,
+satellites) is the app update's. Any other way out comes back to the slot that left: a third
+failed start or `milo-system-trial.timer` (15 min into the boot, the trial not committed)
+reboots, a crash or a hang resets (`panic=10`, the hardware watchdog), and the firmware boots
+the slot it boots. Its guard reads the journal at the trial, puts the data snapshot back and
+records `rolled_back` with the line the other slot's journal ended on (`journalctl -b -1`: the
+journal is on data). A system journal is judged by the root partition that runs, never by HEAD.
+What the slot that left installed for itself outside data (go-librespot, a dependency at a
+forced version) is not in the new slot: the post-commit reconciliation and `core/installs/`
+install it again.
+
 ### Configuration files in /var/lib/milo/
 
 **settings.json** - Central file for all system parameters:

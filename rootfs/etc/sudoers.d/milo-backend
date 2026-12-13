@@ -48,6 +48,8 @@ milo ALL=(root) NOPASSWD: /usr/bin/systemctl
 milo ALL=(root) NOPASSWD: /usr/local/bin/milo-apply-hardware
 # Update deployment (file ops, packages, udev — all via secure wrapper)
 milo ALL=(root) NOPASSWD: /usr/local/bin/milo-deploy-update
+# System update: write the other slot, try it, keep it (and the guard's commit)
+milo ALL=(root) NOPASSWD: /usr/local/bin/milo-system-update
 # WiFi regulatory domain
 milo ALL=(root) NOPASSWD: /usr/local/bin/milo-set-wifi-country
 # Account password for SSH + sudo (reads the password on stdin, never argv)

@@ -201,6 +201,13 @@ Unlike the per-source units above (`BindsTo=milo-backend.service`, started/stopp
 - **Startup**: Only on an A/B card (`/etc/milo/slot-id` present, the root on partition 5 or 6, the card large enough): elsewhere the generator writes nothing and neither unit runs
 - **Notes**: Both are idempotent: prepare stops at a card that already has partition 7, seed at a path already on data. A data partition that cannot be mounted leaves the slot running on its own copies, never in emergency mode. The partition table is written once, after p7 was formatted through a loop device over its future extent: a partition already in the table is never formatted.
 
+#### milo-system-trial.timer / milo-system-trial.service
+- **Role**: The deadline of a system update's trial: 15 minutes into every boot, `milo-system-update deadline` reboots a slot that is on trial (the update journal's `kind` `system`, step `rebooting`, this slot its target) and has not committed, so the firmware brings back the slot the update left
+- **Type**: oneshot from a timer, run as root, no sudoers entry
+- **Dependencies**: the timer is in `SYSTEM_UNITS_ENABLED` (`timers.target`)
+- **Startup**: Every boot; does nothing unless this boot is an uncommitted trial
+- **Notes**: The guard counts the backend's starts and reboots at the third; this catches the trial that never gets that far. A hang short of a crash is the hardware watchdog's
+
 ### Utility Services (Always Enabled)
 
 #### milo-cpu-governor.service
@@ -217,6 +224,9 @@ graphical.target (the default target)
   └─ milo-kiosk.service (seeded by the image, then milo-apply-hardware)
        ├─ milo-readiness.service (Wants= + After=)
        └─ seatd.service (Requires=)
+
+timers.target
+  └─ milo-system-trial.timer (OnBootSec=15min → milo-system-trial.service)
 
 local-fs.target (A/B card only — written each boot by milo-data-generator)
   ├─ data.mount (/data, Requires= milo-data-prepare.service)

@@ -1,0 +1,14 @@
+[Unit]
+Description=Milō system update: let go of a trial that did not commit
+Documentation=file:/usr/local/bin/milo-system-update
+# Started by its timer some minutes into every boot. It does nothing unless
+# this boot is the trial of a system update (the journal's kind "system", step
+# "rebooting", and this slot its target) that has not committed by then: it
+# then reboots, and the firmware, which tried this slot once, boots the
+# previous one. The update guard counts the backend's starts; this catches a
+# trial that never gets that far (a backend that never starts, a hang short of
+# the watchdog).
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/milo-system-update deadline

@@ -1,0 +1,574 @@
+#!/usr/bin/python3 -I
+"""milo-system-update — write a release into the other system slot, try it, keep it.
+
+A card carries two systems (rootfs/etc/milo/ab-layout): slot A boots p2 and runs
+p5, slot B boots p3 and runs p6, and p1's autoboot.txt says which one the
+firmware boots, and which one a tryboot tries. A system update is carried out by
+the running slot (backend/core/updates/update.py, `_update_milo_system`) and
+judged by the slot it installs, under the app update's own journal
+(backend/core/updates/milo_journal.py, KIND_SYSTEM). This helper is its root
+half; the backend runs it through sudo, and the update guard runs `commit`.
+
+  install BOOT.xz BOOT_SHA256 BOOT_SIZE ROOT.xz ROOT_SHA256 ROOT_SIZE
+            Writes the two slot pieces the release publishes into the slot that
+            is not running: the boot piece over its boot partition, the root piece
+            over its root partition, then grown to the partition and given a
+            filesystem UUID of its own. Each piece is hashed as it is read, the
+            bytes that are written: a digest or a size that is not the manifest's
+            leaves the slot wiped. Then what the unit is, not the release, is
+            carried into the new slot (carry_unit): its disk's PARTUUIDs in
+            cmdline.txt and fstab, the managed blocks of config.txt and the WiFi
+            country token, the machine id, the SSH host keys, the two accounts'
+            passwords, the names, the time zone and whether SSH and the kiosk
+            start. Prints the root partition it wrote and the new slot's id.
+            A failure wipes it.
+  tryboot   Reboots into the other slot once ("0 tryboot"). autoboot.txt is not
+            touched: any later boot comes back to the slot the firmware boots.
+  commit    Makes the firmware boot the running slot from now on: autoboot.txt is
+            rewritten (a temporary file, renamed, synced), the only write to p1,
+            and the protocol's one non-atomic instant — a cut before the rename
+            keeps the old slot, one after keeps the new one, both whole.
+  deadline  Run by milo-system-trial.timer, some minutes into every boot: a slot
+            on trial that has not committed by then is let go of with a reboot,
+            which brings the firmware back to the slot it boots. The guard
+            counts the backend's starts; this catches the trial that never gets
+            that far.
+
+Standalone: the standard library alone, and sfdisk, xz, e2fsprogs, mount, systemctl.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+
+ETC = os.environ.get("MILO_SYSTEM_ETC", "/etc/milo")
+SLOT_ID_FILE = os.path.join(ETC, "slot-id")
+# Restated from backend/core/updates/milo_journal.py, held equal by
+# tests/architecture/test_server_update_trial.py: the pieces are read from the
+# directory the backend downloads them to, and `deadline` reads the journal.
+SYSTEM_DOWNLOAD_DIR = "/var/lib/milo/system-update"
+STATE_DIR = "/var/lib/milo/app-update"
+JOURNAL_NAME = "journal.json"
+KEY_KIND = "kind"
+KIND_SYSTEM = "system"
+KEY_STEP = "step"
+TRIAL_STEP = "rebooting"
+KEY_TARGET_ROOT = "target_root"
+KEY_TARGET_TAG = "target_tag"
+WORK_DIR = "/run/milo-system-update"
+
+ROOT_PARTITIONS = (5, 6)
+AUTOBOOT_PARTITION = 1
+SECTOR = 512
+CHUNK = 4 * 1024 * 1024
+
+# What the release owns in config.txt: everything else in a MILO block is the
+# unit's (the card, the screen, the IR receiver, the power LED), written by
+# milo-apply-hardware from hardware.json, and carried as the running slot has it.
+RELEASE_BLOCKS = ("SYSTEM",)
+BLOCK_RE = re.compile(r"^# BEGIN MILO (?P<name>[A-Z][A-Z ]*?)\s*$")
+REGDOM_RE = re.compile(r"(?:^|\s)(cfg80211\.ieee80211_regdom=\S+)")
+ROOT_RE = re.compile(r"\broot=PARTUUID=\S+")
+# Units whose enablement the unit changes at runtime: SSH from Settings (the
+# backend's set_enabled), the kiosk from milo-apply-hardware.
+UNIT_STATES = ("ssh.service", "milo-kiosk.service")
+# The accounts whose passwords are the unit's, not the image's.
+ACCOUNTS = ("milo", "milo-client")
+# Copied whole when the running slot has them.
+IDENTITY_FILES = ("etc/machine-id", "etc/hostname", "etc/hosts", "etc/machine-info", "etc/localtime")
+
+
+class Refused(Exception):
+    """Something this helper does not do on this card, said in one line."""
+
+
+def log(message: str) -> None:
+    print(f"milo-system-update: {message}", file=sys.stderr, flush=True)
+
+
+def run(*args: str, **kwargs) -> subprocess.CompletedProcess:
+    return subprocess.run(list(args), check=True, capture_output=True, text=True, **kwargs)
+
+
+# --------------------------------------------------------------------------- #
+# The card.
+# --------------------------------------------------------------------------- #
+
+def root_partition(mountinfo: str = "/proc/self/mountinfo", sysfs: str = "/sys"):
+    """(disk, partition number) of the mounted root, or None. Restated from
+    milo-data, which lays the card out at first boot."""
+    with open(mountinfo) as f:
+        for line in f:
+            left, _, right = line.partition(" - ")
+            if left.split()[4] == "/":
+                source = right.split()[1]
+                break
+        else:
+            return None
+    block = os.path.join(sysfs, "class", "block", os.path.basename(source))
+    try:
+        with open(os.path.join(block, "partition")) as f:
+            number = int(f.read())
+    except OSError:
+        return None
+    return os.path.basename(os.path.realpath(os.path.join(block, ".."))), number
+
+
+def partition_node(disk: str, number: int) -> str:
+    return f"/dev/{disk}{'p' if disk[-1].isdigit() else ''}{number}"
+
+
+def other_root(root: int) -> int:
+    return ROOT_PARTITIONS[1] if root == ROOT_PARTITIONS[0] else ROOT_PARTITIONS[0]
+
+
+def boot_of(root: int) -> int:
+    """A slot's boot partition: p2 for p5, p3 for p6."""
+    return root - 3
+
+
+def autoboot_text(boot: int) -> str:
+    """autoboot.txt booting `boot` and trying the other boot partition. Slot A's
+    is the one pi-gen/make-ab-image.sh writes into a fresh image."""
+    other = 5 - boot
+    return f"[all]\ntryboot_a_b=1\nboot_partition={boot}\n[tryboot]\nboot_partition={other}\n"
+
+
+def the_card():
+    """(disk, running root partition, partition table) of a card laid out for
+    two slots; Refused otherwise."""
+    if not os.path.exists(SLOT_ID_FILE):
+        raise Refused("this system is not a slot (no /etc/milo/slot-id): the card holds one system")
+    found = root_partition()
+    if found is None or found[1] not in ROOT_PARTITIONS:
+        raise Refused(f"the root is not a slot partition ({found})")
+    disk, root = found
+    table = json.loads(run("sfdisk", "--json", f"/dev/{disk}").stdout)["partitiontable"]
+    numbers = {int(re.search(r"(\d+)$", p["node"]).group(1)) for p in table["partitions"]}
+    missing = sorted({1, 2, 3, 5, 6, 7} - numbers)
+    if missing:
+        raise Refused(f"the card is not laid out for two systems yet (no partition {missing})")
+    return disk, root, table
+
+
+def disk_id(table: dict) -> str:
+    """The PARTUUID prefix of this card's partitions: its MBR disk id."""
+    return f"{int(table['id'], 16):08x}"
+
+
+def partition_bytes(table: dict, number: int) -> int:
+    for p in table["partitions"]:
+        if int(re.search(r"(\d+)$", p["node"]).group(1)) == number:
+            return p["size"] * table.get("sectorsize", SECTOR)
+    raise Refused(f"no partition {number}")
+
+
+def mounted(node: str, mountinfo: str = "/proc/self/mountinfo") -> bool:
+    real = os.path.realpath(node)
+    with open(mountinfo) as f:
+        return any(os.path.realpath(line.partition(" - ")[2].split()[1]) == real for line in f if " - " in line)
+
+
+# --------------------------------------------------------------------------- #
+# What the unit is, carried into the new slot. Pure functions on text, and one
+# on two root trees, so the tests run them on plain directories.
+# --------------------------------------------------------------------------- #
+
+def rewrite_cmdline(new: str, running: str, disk: str, root: int) -> str:
+    """The new slot's cmdline.txt naming its own root on this card, carrying the
+    WiFi country the running slot was given (milo-set-wifi-country)."""
+    line = new.strip()
+    if not ROOT_RE.search(line):
+        raise Refused("the new slot's cmdline.txt names no root=PARTUUID=")
+    line = ROOT_RE.sub(f"root=PARTUUID={disk}-{root:02d}", line)
+    line = " ".join(token for token in line.split() if not token.startswith("cfg80211.ieee80211_regdom="))
+    regdom = REGDOM_RE.search(running)
+    if regdom:
+        line = f"{line} {regdom.group(1)}"
+    return line + "\n"
+
+
+def rewrite_fstab(new: str, disk: str, root: int) -> str:
+    """The new slot's fstab mounting its own pair: its root at / and its boot
+    partition at /boot/firmware."""
+    wanted = {"/": f"PARTUUID={disk}-{root:02d}", "/boot/firmware": f"PARTUUID={disk}-{boot_of(root):02d}"}
+    seen = set()
+    lines = []
+    for line in new.splitlines():
+        fields = line.split()
+        if fields and not fields[0].startswith("#") and len(fields) >= 2 and fields[1] in wanted:
+            seen.add(fields[1])
+            line = line.replace(fields[0], wanted[fields[1]], 1)
+        lines.append(line)
+    if seen != set(wanted):
+        raise Refused(f"the new slot's fstab does not mount {sorted(set(wanted) - seen)}")
+    return "\n".join(lines) + "\n"
+
+
+def config_blocks(text: str) -> dict:
+    """{name: the block's lines, BEGIN and END included} for each MILO block."""
+    blocks, current, name = {}, None, None
+    for line in text.splitlines():
+        begin = BLOCK_RE.match(line)
+        if begin and current is None:
+            name, current = begin.group("name"), [line]
+            continue
+        if current is not None:
+            current.append(line)
+            if line.strip() == f"# END MILO {name}":
+                blocks[name] = current
+                current = None
+    return blocks
+
+
+def carry_config(new: str, running: str) -> str:
+    """The new slot's config.txt with the unit's MILO blocks as the running slot
+    has them: each replaces the new slot's block of that name in place, or is
+    appended when the new slot has none. The release's own blocks
+    (RELEASE_BLOCKS) and a block the running slot does not have stay the new
+    slot's."""
+    carried = {name: lines for name, lines in config_blocks(running).items() if name not in RELEASE_BLOCKS}
+    out, skipping = [], None
+    for line in new.splitlines():
+        if skipping is not None:
+            if line.strip() == f"# END MILO {skipping}":
+                skipping = None
+            continue
+        begin = BLOCK_RE.match(line)
+        if begin and begin.group("name") in carried:
+            out.extend(carried.pop(begin.group("name")))
+            skipping = begin.group("name")
+            continue
+        out.append(line)
+    for lines in carried.values():
+        out.append("")
+        out.extend(lines)
+    return "\n".join(out) + "\n"
+
+
+def carry_shadow(new: str, running: str) -> str:
+    """The new slot's /etc/shadow with the running slot's lines for ACCOUNTS: the
+    factory password would come back otherwise, and SSH refuse to open."""
+    theirs = {line.split(":", 1)[0]: line for line in running.splitlines() if ":" in line}
+    lines = []
+    for line in new.splitlines():
+        account = line.split(":", 1)[0]
+        lines.append(theirs[account] if account in ACCOUNTS and account in theirs else line)
+    return "\n".join(lines) + "\n"
+
+
+def _replace(path: str, text: str, like: str) -> None:
+    """Write `text` at `path` with `like`'s mode and owner, by a rename."""
+    st = os.stat(like)
+    fd, temp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".milo-")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chown(temp, st.st_uid, st.st_gid)
+        os.chmod(temp, st.st_mode & 0o7777)
+        os.replace(temp, path)
+    except BaseException:
+        _unlink_quietly(temp)
+        raise
+
+
+def _unlink_quietly(path: str) -> None:
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def _copy_entry(source: str, dest: str) -> None:
+    """A file or a symlink, as it is (/etc/localtime is a link)."""
+    if os.path.lexists(dest):
+        os.unlink(dest)
+    if os.path.islink(source):
+        os.symlink(os.readlink(source), dest)
+    else:
+        shutil.copy2(source, dest)
+        st = os.stat(source)
+        os.chown(dest, st.st_uid, st.st_gid)
+
+
+def carry_unit(running: str, new: str, boot_dir: str, disk: str, root: int) -> None:
+    """Everything the running slot holds that is the unit's rather than the
+    release's, into the new slot mounted at `new` (its boot partition at
+    `boot_dir`). `running` is "/" on a unit."""
+    run_boot = os.path.join(running, "boot/firmware")
+
+    cmdline = os.path.join(boot_dir, "cmdline.txt")
+    with open(cmdline) as f, open(os.path.join(run_boot, "cmdline.txt")) as g:
+        text = rewrite_cmdline(f.read(), g.read(), disk, root)
+    _replace(cmdline, text, cmdline)
+
+    config = os.path.join(boot_dir, "config.txt")
+    with open(config) as f, open(os.path.join(run_boot, "config.txt")) as g:
+        text = carry_config(f.read(), g.read())
+    _replace(config, text, config)
+
+    fstab = os.path.join(new, "etc/fstab")
+    with open(fstab) as f:
+        text = rewrite_fstab(f.read(), disk, root)
+    _replace(fstab, text, fstab)
+
+    shadow = os.path.join(new, "etc/shadow")
+    with open(shadow) as f, open(os.path.join(running, "etc/shadow")) as g:
+        text = carry_shadow(f.read(), g.read())
+    _replace(shadow, text, shadow)
+
+    for name in IDENTITY_FILES:
+        source = os.path.join(running, name)
+        if os.path.lexists(source):
+            _copy_entry(source, os.path.join(new, name))
+
+    ssh_dir = os.path.join(new, "etc/ssh")
+    for name in os.listdir(ssh_dir):
+        if name.startswith("ssh_host_"):
+            os.unlink(os.path.join(ssh_dir, name))
+    for name in sorted(os.listdir(os.path.join(running, "etc/ssh"))):
+        if name.startswith("ssh_host_"):
+            _copy_entry(os.path.join(running, "etc/ssh", name), os.path.join(ssh_dir, name))
+
+
+def carry_unit_states(new: str) -> None:
+    """Whether SSH and the kiosk start, as the running slot has it."""
+    for unit in UNIT_STATES:
+        state = subprocess.run(["systemctl", "is-enabled", unit], capture_output=True, text=True).stdout.strip()
+        action = "enable" if state == "enabled" else "disable"
+        run("systemctl", f"--root={new}", "--quiet", action, unit)
+
+
+# --------------------------------------------------------------------------- #
+# The write.
+# --------------------------------------------------------------------------- #
+
+def write_piece(piece: str, sha256: str, size: int, node: str) -> None:
+    """Decompress `piece` over `node`, hashing the compressed bytes it reads:
+    those are what the manifest's digest names. Raises once all is written if
+    the digest or the decompressed size is not the expected one."""
+    digest = hashlib.sha256()
+    xz = subprocess.Popen(["xz", "-dc"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    feed_error = []
+
+    def feed():
+        try:
+            with open(piece, "rb") as f:
+                while chunk := f.read(CHUNK):
+                    digest.update(chunk)
+                    xz.stdin.write(chunk)
+        except (OSError, ValueError) as e:  # a broken pipe when xz quits
+            feed_error.append(e)
+        finally:
+            try:
+                xz.stdin.close()
+            except OSError:
+                pass
+
+    feeder = threading.Thread(target=feed, daemon=True)
+    feeder.start()
+    written = 0
+    fd = os.open(node, os.O_WRONLY)
+    try:
+        while chunk := xz.stdout.read(CHUNK):
+            if written + len(chunk) > size:
+                xz.kill()
+                raise Refused(f"{os.path.basename(piece)} decompresses past its {size} bytes")
+            os.write(fd, chunk)
+            written += len(chunk)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+        feeder.join()
+        stderr = xz.stderr.read().decode(errors="replace").strip()
+        xz.wait()
+    if xz.returncode != 0:
+        raise Refused(f"xz could not decompress {os.path.basename(piece)}: {stderr or xz.returncode}")
+    if feed_error:
+        raise Refused(f"{os.path.basename(piece)} could not be read: {feed_error[0]}")
+    if digest.hexdigest() != sha256:
+        raise Refused(f"{os.path.basename(piece)} is not the file the manifest names (sha256)")
+    if written != size:
+        raise Refused(f"{os.path.basename(piece)} holds {written} bytes, the manifest says {size}")
+
+
+def wipe_head(node: str) -> None:
+    """Zero the first MiB of a partition, so nothing half written there reads as a system."""
+    try:
+        fd = os.open(node, os.O_WRONLY)
+        try:
+            os.write(fd, bytes(1024 * 1024))
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as e:
+        log(f"{node} could not be wiped: {e}")
+
+
+def piece_path(path: str) -> str:
+    real = os.path.realpath(path)
+    if os.path.dirname(real) != SYSTEM_DOWNLOAD_DIR or not os.path.isfile(real):
+        raise Refused(f"a slot piece is read from {SYSTEM_DOWNLOAD_DIR} only: {path}")
+    return real
+
+
+def install(args: list) -> int:
+    if len(args) != 6:
+        raise Refused("usage: install BOOT.xz BOOT_SHA256 BOOT_SIZE ROOT.xz ROOT_SHA256 ROOT_SIZE")
+    boot_piece, boot_sha, boot_size, root_piece, root_sha, root_size = args
+    pieces = []
+    for piece, sha, size in ((boot_piece, boot_sha, boot_size), (root_piece, root_sha, root_size)):
+        if not re.fullmatch(r"[0-9a-f]{64}", sha) or not re.fullmatch(r"[1-9][0-9]*", size):
+            raise Refused(f"not a digest and a size: {sha} {size}")
+        pieces.append((piece_path(piece), sha, int(size)))
+
+    disk, running, table = the_card()
+    target = other_root(running)
+    boot = boot_of(target)
+    boot_node, root_node = partition_node(disk, boot), partition_node(disk, target)
+    for node in (boot_node, root_node):
+        if mounted(node):
+            raise Refused(f"{node} is mounted: it is not a slot this helper writes")
+    if pieces[0][2] > partition_bytes(table, boot):
+        raise Refused(f"the boot piece is larger than {boot_node}")
+    if pieces[1][2] > partition_bytes(table, target):
+        raise Refused(f"the root piece is larger than {root_node}")
+
+    log(f"writing the release into p{boot} and p{target} (running p{running})")
+    try:
+        write_piece(*pieces[0], boot_node)
+        write_piece(*pieces[1], root_node)
+        # e2fsck answers 1 when it corrected something: still a clean filesystem.
+        fsck = subprocess.run(["e2fsck", "-fy", root_node], capture_output=True, text=True)
+        if fsck.returncode not in (0, 1):
+            raise Refused(f"the new root does not check clean: {fsck.stdout.strip()[-300:]}")
+        run("resize2fs", root_node)
+        # Two slots of one release would otherwise carry one filesystem UUID.
+        run("tune2fs", "-U", "random", root_node)
+
+        os.makedirs(WORK_DIR, exist_ok=True)
+        new = tempfile.mkdtemp(dir=WORK_DIR, prefix="root.")
+        run("mount", root_node, new)
+        try:
+            boot_dir = os.path.join(new, "boot/firmware")
+            run("mount", boot_node, boot_dir)
+            try:
+                carry_unit("/", new, boot_dir, disk_id(table), target)
+                carry_unit_states(new)
+                with open(os.path.join(new, "etc/milo/slot-id")) as f:
+                    slot_id = f.read().strip()
+                os.sync()
+            finally:
+                run("umount", boot_dir)
+        finally:
+            run("umount", new)
+            os.rmdir(new)
+    except BaseException:
+        wipe_head(root_node)
+        wipe_head(boot_node)
+        raise
+    os.sync()
+    log(f"slot p{target} written and carried over")
+    print(target, slot_id)
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# The trial.
+# --------------------------------------------------------------------------- #
+
+def tryboot(args: list) -> int:
+    if args:
+        raise Refused("usage: tryboot")
+    the_card()
+    os.sync()
+    # `systemctl reboot` refuses the argument; reboot(8) passes it to the firmware.
+    os.execv("/usr/sbin/reboot", ["reboot", "0 tryboot"])
+
+
+def commit(args: list) -> int:
+    if args:
+        raise Refused("usage: commit")
+    disk, running, _ = the_card()
+    wanted = autoboot_text(boot_of(running))
+    os.makedirs(WORK_DIR, exist_ok=True)
+    mnt = tempfile.mkdtemp(dir=WORK_DIR, prefix="autoboot.")
+    run("mount", partition_node(disk, AUTOBOOT_PARTITION), mnt)
+    try:
+        path = os.path.join(mnt, "autoboot.txt")
+        try:
+            with open(path) as f:
+                if f.read() == wanted:
+                    log(f"the firmware already boots p{boot_of(running)}")
+                    return 0
+        except FileNotFoundError:
+            pass
+        temp = os.path.join(mnt, "autoboot.new")
+        with open(temp, "w") as f:
+            f.write(wanted)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp, path)
+        fd = os.open(mnt, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.sync()
+    finally:
+        run("umount", mnt)
+        os.rmdir(mnt)
+    log(f"the firmware boots p{boot_of(running)} from now on")
+    return 0
+
+
+def deadline(args: list) -> int:
+    if args:
+        raise Refused("usage: deadline")
+    try:
+        with open(os.path.join(STATE_DIR, JOURNAL_NAME)) as f:
+            journal = json.load(f)
+    except FileNotFoundError:
+        return 0
+    except (OSError, ValueError) as e:
+        log(f"the update journal is unreadable ({e}): left to the guard")
+        return 0
+    if not isinstance(journal, dict) or journal.get(KEY_KIND) != KIND_SYSTEM or journal.get(KEY_STEP) != TRIAL_STEP:
+        return 0
+    found = root_partition()
+    if found is None or found[1] != journal.get(KEY_TARGET_ROOT):
+        return 0
+    log(f"the trial of {journal.get(KEY_TARGET_TAG)} has not committed in time: rebooting into the previous system")
+    os.sync()
+    os.execv("/usr/bin/systemctl", ["systemctl", "reboot"])
+
+
+COMMANDS = {"install": install, "tryboot": tryboot, "commit": commit, "deadline": deadline}
+
+
+def main(argv: list) -> int:
+    if len(argv) < 2 or argv[1] not in COMMANDS:
+        log(f"usage: milo-system-update {' | '.join(COMMANDS)}")
+        return 2
+    if os.geteuid() != 0:
+        log("must run as root")
+        return 2
+    try:
+        return COMMANDS[argv[1]](argv[2:])
+    except Refused as e:
+        log(str(e))
+        return 1
+    except subprocess.CalledProcessError as e:
+        log(f"{' '.join(e.cmd)} failed: {(e.stderr or e.stdout or '').strip()[-300:]}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

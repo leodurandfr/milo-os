@@ -136,3 +136,32 @@ KEY_DISMISSED = "dismissed"
 # unit can tell apart from a venv still on the previous lock). A phase cut after
 # it and run again leaves the sidecar alone instead of installing it again.
 KEY_QOBUZ_RELOCKED = "qobuz_relocked"
+
+# A system update (a release whose SYSTEM_EPOCH is above the running slot's)
+# runs under the same journal, marked with KEY_KIND = KIND_SYSTEM: the leaving
+# slot writes the release into the other slot (`milo-system-update install`)
+# and reboots into it once, with tryboot; the arriving slot's backend holds
+# HOLD_S and commits, which also makes the firmware boot that slot from then
+# on (`milo-system-update commit`, through the guard). Any other boot of the
+# leaving slot under the trial is the firmware coming back to it: the guard
+# there puts the data snapshot back and records rolled_back. No other restore
+# step applies: the leaving slot's tree was never touched.
+#
+# Which side a guard runs on is read from the slot it boots (the root
+# partition), never from HEAD: a repair installs the commit that runs.
+KEY_KIND = "kind"
+KIND_SYSTEM = "system"
+# The root partition each slot boots (5 for slot A, 6 for slot B), and the
+# slot ids /etc/milo/slot-id holds in each.
+KEY_ORIGIN_ROOT = "origin_root"
+KEY_TARGET_ROOT = "target_root"
+KEY_ORIGIN_SLOT_ID = "origin_slot_id"
+KEY_TARGET_SLOT_ID = "target_slot_id"
+# The boot (/proc/sys/kernel/random/boot_id) in which the leaving slot asked
+# for the tryboot: met again by its guard, the reboot never happened.
+KEY_TRYBOOT_BOOT = "tryboot_boot"
+
+# The root helper that writes the other slot, reboots into it and commits it.
+SYSTEM_HELPER = "/usr/local/bin/milo-system-update"
+# Where the slot pieces are downloaded, on the data partition.
+SYSTEM_DOWNLOAD_DIR = "/var/lib/milo/system-update"

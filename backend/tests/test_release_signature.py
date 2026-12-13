@@ -142,3 +142,37 @@ def test_a_key_a_later_release_adds_is_ignored():
     parsed = parse_manifest(manifest_for("v1.2.0", COMMIT, DIGEST) + b"sbom_sha256=" + b"f" * 64 + b"\n")
 
     assert parsed.commit == COMMIT
+
+
+SYSTEM = (
+    b"system_epoch=2\n"
+    b"boot_slot=milo-system-boot-v1.2.0.img.xz\nboot_slot_sha256=" + b"b" * 64 + b"\nboot_slot_size=536870912\n"
+    b"root_slot=milo-system-root-v1.2.0.img.xz\nroot_slot_sha256=" + b"c" * 64 + b"\nroot_slot_size=5356605440\n"
+)
+
+
+def test_the_system_a_release_carries_is_read_and_one_from_before_none():
+    """What a system update writes into the other slot, and the epoch it judges
+    the update by; a release from before the A/B layout carries no system,
+    and is still a release a unit may be offered back."""
+    parsed = parse_manifest(manifest_for("v1.2.0", COMMIT, DIGEST) + SYSTEM)
+
+    assert parsed.system.epoch == 2
+    assert (parsed.system.boot.name, parsed.system.boot.sha256, parsed.system.boot.size) == (
+        "milo-system-boot-v1.2.0.img.xz", "b" * 64, 536870912)
+    assert (parsed.system.root.name, parsed.system.root.size) == ("milo-system-root-v1.2.0.img.xz", 5356605440)
+    assert parse_manifest(manifest_for("v1.2.0", COMMIT, DIGEST)).system is None
+
+
+@pytest.mark.parametrize("change, reason", [
+    (lambda s: s.replace(b"system_epoch=2\n", b""), "without system_epoch"),
+    (lambda s: s.replace(b"system_epoch=2", b"system_epoch=two"), "epoch is not a number"),
+    (lambda s: s.replace(b"milo-system-root-v1.2.0", b"../../etc/passwd"), "not a slot piece"),
+    (lambda s: s.replace(b"c" * 64, b"cafe"), "root slot digest"),
+    (lambda s: s.replace(b"boot_slot_size=536870912", b"boot_slot_size=0"), "boot slot size"),
+], ids=["partial", "epoch", "path", "digest", "size"])
+def test_a_system_described_in_part_or_out_of_shape_is_refused(change, reason):
+    """CI writes the seven keys together: a manifest with some is not one it
+    wrote, and a piece name is a file the install creates, never a path."""
+    with pytest.raises(UnverifiableRelease, match=reason):
+        parse_manifest(manifest_for("v1.2.0", COMMIT, DIGEST) + change(SYSTEM))

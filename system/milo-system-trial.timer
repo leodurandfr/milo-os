@@ -1,0 +1,11 @@
+[Unit]
+Description=Milō system update: the deadline of a trial
+
+[Timer]
+# A slot's first boot, the backend's start and its HOLD_S (120 s) hold fit well
+# inside this on a Pi 4; a trial still open past it is not going to commit.
+OnBootSec=15min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
