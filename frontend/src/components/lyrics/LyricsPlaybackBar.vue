@@ -9,7 +9,10 @@
          interactive only while `controls` carries seek (Tidal has the
          transport and no seek, so it gets the buttons and a read-only bar);
        - neither for radio (a live stream: no duration, and its stop/next/prev
-         change the station, not the track) — name/artist only.
+         change the station, not the track) — cover and name/artist only.
+       The cover sits left of the two lines, as tall as they are, and is
+       resolved exactly as the playing bar resolves its own (the station's
+       avatar or the bundled placeholder when there is none).
        A receiver that lists no command (Qobuz) gets the bar alone.
      Its source is fixed for its life (the playhead and the controls are read
      for one source), so LyricsView keys it on the source of the state.
@@ -31,7 +34,7 @@
        so the layer's height IS the bar's height, and the hide transform doesn't
        shrink it (transforms don't affect layout). That's what lets the swipe
        hint below track the bar's top edge in pure CSS, with no measurement. -->
-  <div class="lyrics-bar-layer">
+  <div ref="layer" class="lyrics-bar-layer">
     <!-- Persistent swipe affordance — stays outside the bar so it survives the
          bar being hidden. Resting position: just inside the bar's top edge when
          shown, down near the bottom edge when hidden. Points down while the bar
@@ -59,8 +62,29 @@
            bar). -->
       <div ref="hideZone" class="lyrics-bar-hide-zone" aria-hidden="true"></div>
       <div class="lyrics-bar-content">
-        <PlayerInfoText variant="single" class="lyrics-bar-track" :title="identity.title"
-          :secondary="identity.artist || null" />
+        <!-- The cover beside the lines, as tall as the two of them. What fills
+             it is the players' answer, not this bar's: the same metadata and
+             the same useArtworkTransition, so the cover is held until the next
+             one has decoded (an announced one waited for rather than the
+             placeholder flashed first), and with none a station's avatar or
+             the bundled placeholder, exactly as the playing bar draws. -->
+        <div class="lyrics-bar-track">
+          <div class="lyrics-bar-artwork" aria-hidden="true">
+            <Transition name="cover-reveal" :css="fades">
+              <img v-if="shownArtwork" :key="shownArtwork" :src="shownArtwork" alt="" class="lyrics-bar-artwork-image" />
+              <div v-else-if="stationAvatarSvg" :key="stationAvatarSvg" v-html="stationAvatarSvg"
+                class="lyrics-bar-artwork-image" />
+              <img v-else-if="fallbackImage" :key="fallbackImage" :src="fallbackImage" alt=""
+                class="lyrics-bar-artwork-image" />
+            </Transition>
+            <!-- Decodes the incoming cover off-screen; the composable decides
+                 whether it is one. -->
+            <img v-if="preloadArtwork" :src="preloadArtwork" alt="" class="lyrics-bar-artwork-preload"
+              @load="settleFromLoad" @error="settleFromError" />
+          </div>
+          <PlayerInfoText variant="single" class="lyrics-bar-lines" :title="identity.title"
+            :secondary="identity.artist || null" />
+        </div>
 
         <div v-if="hasBar" class="lyrics-bar-progress" :class="{ 'is-seekable': canSeek }">
           <ProgressBar :currentPosition="currentPosition" :duration="duration"
@@ -86,13 +110,14 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue';
 import { useUnifiedAudioStore } from '@/stores/unifiedAudioStore';
 import { getTrackIdentity } from '@/stores/lyricsStore';
 import { useI18n } from '@/services/i18n';
 import { useSourceProgress } from '@/composables/useSourceProgress';
 import { usePlayerState } from '@/composables/usePlayerState';
 import { useSwipeVisibility } from '@/composables/useSwipeVisibility';
+import { useArtworkTransition } from '@/composables/useArtworkTransition';
 
 import PlayerInfoText from '@/components/audio/PlayerInfoText.vue';
 import PlayerTransport from '@/components/audio/PlayerTransport.vue';
@@ -103,12 +128,26 @@ const props = defineProps({
   source: { type: String, required: true }
 });
 
+// `clearance`: how much of the view's foot the bar covers now — its height
+// while shown, 0 once hidden or gone — so LyricsView can end the lyrics' fade
+// at the bar's top edge rather than under the title.
+const emit = defineEmits(['clearance']);
+
 const { t } = useI18n();
 const unifiedStore = useUnifiedAudioStore();
 
 // This bar's one reading of its source, shared with the transport it draws
 // (usePlayerState): the session and the controls of this source only.
-const { session, controls, shownControls } = usePlayerState(props.source).controls;
+const playerState = usePlayerState(props.source);
+const { session, controls, shownControls } = playerState.controls;
+const { artwork, fallback, stationAvatarSvg, artworkAnnounced, trackKey } = playerState.metadata;
+
+// The cover on screen, held until the next one has decoded — the composable
+// both players run, so this square never disagrees with the playing bar's.
+const { shownArtwork, preloadArtwork, fades, settleFromLoad, settleFromError } =
+  useArtworkTransition(artwork, trackKey, artworkAnnounced);
+// What fills the square with no usable artwork, from the shared helper.
+const fallbackImage = computed(() => fallback.value.kind === 'image' ? fallback.value.src : '');
 
 // The transport is the pause pair's: a live stream's stop and a take-over's
 // labeled button are not a track's transport.
@@ -141,6 +180,25 @@ const hint = ref(null);
 const isVisible = ref(false);
 onMounted(() => {
   requestAnimationFrame(() => requestAnimationFrame(() => { isVisible.value = true; }));
+});
+
+// The layer keeps the bar's height whether it is shown or not (the hide is a
+// transform), so its border box is the bar's height in every state; observed
+// rather than restated as tokens, because the rows the bar draws (progress,
+// transport) and the stacked phone layout all move it.
+const layer = ref(null);
+const layerHeight = ref(0);
+let layerObserver = null;
+onMounted(() => {
+  layerObserver = new ResizeObserver(([entry]) => {
+    layerHeight.value = Math.round(entry.borderBoxSize[0].blockSize);
+  });
+  layerObserver.observe(layer.value);
+});
+watch([isVisible, layerHeight], ([visible, height]) => emit('clearance', visible ? height : 0));
+onBeforeUnmount(() => {
+  layerObserver?.disconnect();
+  emit('clearance', 0);
 });
 
 useSwipeVisibility({
@@ -188,11 +246,12 @@ function onHintClick(event) {
   position: relative;
   /* Only the hide zone and the controls below take touches. */
   pointer-events: none;
-  background: linear-gradient(to bottom, transparent 0%, var(--color-image-scrim) 100%);
+  /* No background of its own: the lyrics' fade stops at the bar (LyricsView),
+     leaving only a faint trace under it, so the backdrop the title sits on is
+     the dimmed cover itself, in its own tone. */
   display: flex;
   align-items: center;
   gap: var(--space-06);
-  /* The scrim is the bar's own background, so it still reaches the glass. */
   padding:
     var(--space-09)
     calc(var(--space-07) + var(--screen-inset))
@@ -266,6 +325,69 @@ function onHintClick(event) {
 .lyrics-bar-track {
   flex: 0 0 calc((100% - 2 * var(--space-06)) * 0.28);
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-04);
+}
+
+.lyrics-bar-lines {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* As tall as the two lines beside it: the title's line, PlayerInfoText's gap
+   and the artist's line, from the same tokens the type scale uses, so it
+   follows them at every breakpoint. A fixed square rather than one stretched
+   to the text, so a track with no artist line keeps the same cover. */
+.lyrics-bar-artwork {
+  --lyrics-bar-artwork-size: calc(var(--line-height-h2) + var(--space-01) + var(--line-height-body-medium));
+
+  /* The Lyrics view is dark in both themes, so the placeholder's ground below
+     takes its dark value: in light, --color-fill-faint is a dark tint that
+     vanishes on the dimmed cover. */
+  color-scheme: dark;
+  position: relative;
+  /* The outgoing cover sits under the incoming one inside the square only. */
+  isolation: isolate;
+  flex: none;
+  width: var(--lyrics-bar-artwork-size);
+  height: var(--lyrics-bar-artwork-size);
+  border-radius: var(--radius-02);
+  /* Clips the cover coming in zoomed and blurred (cover-reveal). */
+  overflow: hidden;
+}
+
+.lyrics-bar-artwork-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* The bundled placeholder is transparent by design: without a ground of its
+     own the blurred backdrop would show through it. */
+  background: var(--color-fill-faint);
+}
+
+/* The station avatar is an inline SVG: let it fill the square. */
+.lyrics-bar-artwork-image :deep(svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lyrics-bar-artwork > .cover-reveal-leave-active {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
+/* Decodes the incoming cover out of sight. Not `display: none`, which lets a
+   browser skip the fetch whose load event is the whole mechanism. */
+.lyrics-bar-artwork-preload {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .lyrics-bar-progress {

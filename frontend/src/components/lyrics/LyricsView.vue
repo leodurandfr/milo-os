@@ -7,7 +7,9 @@
      lyricsStore.open()) and refetched when the track changes while open. -->
 
 <template>
-  <div class="lyrics-view">
+  <!-- The bar's clearance is the height the lyrics' fade stops short of. -->
+  <div class="lyrics-view" :class="{ 'has-bar': barClearance > 0 }"
+    :style="{ '--lyrics-bar-clearance': `${barClearance}px` }">
     <!-- Blurred, darkened current-track artwork as the backdrop, scaled to fill
          the slot and dimmed so the lyrics stay legible over it. Keyed on the URL
          so a track change crossfades the two covers, and the layer drifts
@@ -56,7 +58,8 @@
            for, and the state can name another one in a single step (a
            reconnection's initial state, a resync) without the empty view in
            between that would have unmounted it. -->
-      <LyricsPlaybackBar v-if="showPlaybackBar" :key="`bar-${activeSource}`" :source="activeSource" />
+      <LyricsPlaybackBar v-if="showPlaybackBar" :key="`bar-${activeSource}`" :source="activeSource"
+        @clearance="barClearance = $event" />
     </div>
   </div>
 </template>
@@ -102,6 +105,10 @@ const activeSource = computed(() => unifiedStore.systemState.source);
 // lyrics). The loading screen spans both waits — the LRCLIB lookup and this one —
 // so it is the same message throughout, never two in a row.
 const contentReady = ref(false);
+
+// How much of the view's foot the playback bar covers (0 hidden or absent),
+// read by LyricsContent's fade through --lyrics-bar-clearance.
+const barClearance = ref(0);
 const showLoader = computed(() =>
   lyricsStore.loading || (lyricsStore.found && !contentReady.value)
 );
@@ -238,7 +245,24 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown));
 </script>
 
 <style scoped>
+/* Registered so the lyrics' fade glides with the bar's slide when it is
+   swiped away or back, instead of jumping to its new end. */
+@property --lyrics-bar-clearance {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+/* How much of a line still shows under the shown bar: registered so it fades
+   with the bar's slide. */
+@property --lyrics-under-bar {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+
 .lyrics-view {
+  transition: --lyrics-bar-clearance var(--transition-normal), --lyrics-under-bar var(--transition-normal);
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -258,6 +282,11 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown));
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
   /* The slow ambient drift is stepped from script (startDrift). */
+}
+
+/* Under the shown bar the lyrics are a trace, not gone (LyricsContent's fade). */
+.lyrics-view.has-bar {
+  --lyrics-under-bar: 8%;
 }
 
 /* Crossfade the two covers when the track changes (both layers overlap). */

@@ -392,9 +392,16 @@ watch(scrollKey, restoreScroll, { flush: 'post' });
   /* Hide the scrollbar — auto-scroll drives this; a hand scroll only borrows it. */
   scrollbar-width: none;
   /* Soft fade over the bottom portion so lines dissolve as they scroll off,
-     rather than hitting a hard edge (keywords, not hex → stylelint-safe). */
-  -webkit-mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 100%);
-  mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 100%);
+     rather than hitting a hard edge (keywords, not hex → stylelint-safe). It
+     ends a little inside the playback bar's top band (--lyrics-bar-clearance,
+     set by LyricsView: 0 while the bar is hidden), and under the bar the
+     lines stay at --lyrics-under-bar — a trace, faint enough never to compete
+     with the title — rather than vanishing. With the bar hidden both are 0
+     and the fade runs to the bottom edge, to nothing. */
+  --lyrics-fade-end: calc(100% - max(0px, var(--lyrics-bar-clearance, 0px) - var(--space-07)));
+  --lyrics-fade-rest: color-mix(in srgb, black var(--lyrics-under-bar, 0%), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, black 0%, black 60%, var(--lyrics-fade-rest) var(--lyrics-fade-end), var(--lyrics-fade-rest) 100%);
+  mask-image: linear-gradient(to bottom, black 0%, black 60%, var(--lyrics-fade-rest) var(--lyrics-fade-end), var(--lyrics-fade-rest) 100%);
 }
 
 @media (max-aspect-ratio: 4/3) and (max-width: 1023px) {
@@ -413,8 +420,8 @@ watch(scrollKey, restoreScroll, { flush: 'post' });
 }
 
 .lyrics-scroll.is-plain {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 45%, black 55%, transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, black 45%, black 55%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 45%, black 60%, var(--lyrics-fade-rest) var(--lyrics-fade-end), var(--lyrics-fade-rest) 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, black 45%, black 60%, var(--lyrics-fade-rest) var(--lyrics-fade-end), var(--lyrics-fade-rest) 100%);
 }
 
 /* Light-on-dark over the blurred artwork backdrop; state modulates brightness
