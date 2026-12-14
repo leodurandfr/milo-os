@@ -81,6 +81,13 @@ UNIT_STATES = ("ssh.service", "milo-kiosk.service")
 ACCOUNTS = ("milo", "milo-client")
 # Copied whole when the running slot has them.
 IDENTITY_FILES = ("etc/machine-id", "etc/hostname", "etc/hosts", "etc/machine-info", "etc/localtime")
+# Whether the radios are on: NetworkManager's switch (its state file) and the
+# soft block systemd-rfkill puts back at boot, one file per radio. Both live on
+# the root slot, and the image ships Wi-Fi off and blocked until its wizard turns
+# it on: a new slot without the unit's copy came up with Wi-Fi off (measured on
+# Bureau, v0.1.7 -> v0.1.8), which strands a unit whose only link is Wi-Fi.
+RADIO_FILES = ("var/lib/NetworkManager/NetworkManager.state",)
+RADIO_DIRS = ("var/lib/systemd/rfkill",)
 
 
 class Refused(Exception):
@@ -328,6 +335,22 @@ def carry_unit(running: str, new: str, boot_dir: str, disk: str, root: int) -> N
         source = os.path.join(running, name)
         if os.path.lexists(source):
             _copy_entry(source, os.path.join(new, name))
+
+    for name in RADIO_FILES:
+        source = os.path.join(running, name)
+        if os.path.lexists(source):
+            os.makedirs(os.path.dirname(os.path.join(new, name)), exist_ok=True)
+            _copy_entry(source, os.path.join(new, name))
+    for name in RADIO_DIRS:
+        source_dir = os.path.join(running, name)
+        if not os.path.isdir(source_dir):
+            continue
+        dest_dir = os.path.join(new, name)
+        os.makedirs(dest_dir, exist_ok=True)
+        for entry in os.listdir(dest_dir):
+            os.unlink(os.path.join(dest_dir, entry))
+        for entry in sorted(os.listdir(source_dir)):
+            _copy_entry(os.path.join(source_dir, entry), os.path.join(dest_dir, entry))
 
     ssh_dir = os.path.join(new, "etc/ssh")
     for name in os.listdir(ssh_dir):

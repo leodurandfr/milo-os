@@ -199,8 +199,20 @@ def test_carry_unit_makes_the_new_slot_this_unit(tmp_path):
     )
     os.symlink("/usr/share/zoneinfo/Etc/UTC", new / "etc" / "localtime")
 
+    for root, wifi, blocked in ((running, "true", "0"), (new, "false", "1")):
+        (root / "var/lib/NetworkManager").mkdir(parents=True)
+        (root / "var/lib/NetworkManager/NetworkManager.state").write_text(f"[main]\nWirelessEnabled={wifi}\n")
+        (root / "var/lib/systemd/rfkill").mkdir(parents=True)
+        (root / "var/lib/systemd/rfkill/platform-fe300000.mmcnr:wlan").write_text(blocked + "\n")
+    (new / "var/lib/systemd/rfkill/platform-build:bluetooth").write_text("1\n")
+
     msu.carry_unit(str(running), str(new), str(new / "boot" / "firmware"), DISK, 6)
 
+    assert (new / "var/lib/NetworkManager/NetworkManager.state").read_text() == "[main]\nWirelessEnabled=true\n", (
+        "Wi-Fi left off by the image strands a unit whose only link is Wi-Fi"
+    )
+    assert sorted(p.name for p in (new / "var/lib/systemd/rfkill").iterdir()) == ["platform-fe300000.mmcnr:wlan"]
+    assert (new / "var/lib/systemd/rfkill/platform-fe300000.mmcnr:wlan").read_text() == "0\n"
     assert f"root=PARTUUID={DISK}-06 " in (new / "boot" / "firmware" / "cmdline.txt").read_text()
     assert "hifiberry-dacplushd" in (new / "boot" / "firmware" / "config.txt").read_text()
     assert f"PARTUUID={DISK}-03  /boot/firmware" in (new / "etc" / "fstab").read_text()
