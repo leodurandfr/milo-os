@@ -56,6 +56,13 @@ import tempfile
 import threading
 
 ETC = os.environ.get("MILO_SYSTEM_ETC", "/etc/milo")
+# What the helper reads of the machine: the running slot's tree, the block
+# devices, the mount table and sysfs. Module constants so the tests run
+# `install` on a card of plain files, as milo-data-generator's do.
+SYSROOT = "/"
+DEV_DIR = "/dev"
+MOUNTINFO = "/proc/self/mountinfo"
+SYSFS = "/sys"
 SLOT_ID_FILE = os.path.join(ETC, "slot-id")
 # Restated from backend/core/updates/milo_journal.py, held equal by
 # tests/architecture/test_server_update_trial.py: the pieces are read from the
@@ -135,10 +142,10 @@ def run(*args: str, **kwargs) -> subprocess.CompletedProcess:
 # The card.
 # --------------------------------------------------------------------------- #
 
-def root_partition(mountinfo: str = "/proc/self/mountinfo", sysfs: str = "/sys"):
+def root_partition():
     """(disk, partition number) of the mounted root, or None. Restated from
     milo-data, which lays the card out at first boot."""
-    with open(mountinfo) as f:
+    with open(MOUNTINFO) as f:
         for line in f:
             left, _, right = line.partition(" - ")
             if left.split()[4] == "/":
@@ -146,7 +153,7 @@ def root_partition(mountinfo: str = "/proc/self/mountinfo", sysfs: str = "/sys")
                 break
         else:
             return None
-    block = os.path.join(sysfs, "class", "block", os.path.basename(source))
+    block = os.path.join(SYSFS, "class", "block", os.path.basename(source))
     try:
         with open(os.path.join(block, "partition")) as f:
             number = int(f.read())
@@ -156,7 +163,7 @@ def root_partition(mountinfo: str = "/proc/self/mountinfo", sysfs: str = "/sys")
 
 
 def partition_node(disk: str, number: int) -> str:
-    return f"/dev/{disk}{'p' if disk[-1].isdigit() else ''}{number}"
+    return os.path.join(DEV_DIR, f"{disk}{'p' if disk[-1].isdigit() else ''}{number}")
 
 
 def other_root(root: int) -> int:
@@ -184,7 +191,7 @@ def the_card():
     if found is None or found[1] not in ROOT_PARTITIONS:
         raise Refused(f"the root is not a slot partition ({found})")
     disk, root = found
-    table = json.loads(run("sfdisk", "--json", f"/dev/{disk}").stdout)["partitiontable"]
+    table = json.loads(run("sfdisk", "--json", os.path.join(DEV_DIR, disk)).stdout)["partitiontable"]
     numbers = {int(re.search(r"(\d+)$", p["node"]).group(1)) for p in table["partitions"]}
     missing = sorted({1, 2, 3, 5, 6, 7} - numbers)
     if missing:
@@ -241,9 +248,9 @@ def mark_committed() -> None:
         f.write("committed\n")
 
 
-def mounted(node: str, mountinfo: str = "/proc/self/mountinfo") -> bool:
+def mounted(node: str) -> bool:
     real = os.path.realpath(node)
-    with open(mountinfo) as f:
+    with open(MOUNTINFO) as f:
         return any(os.path.realpath(line.partition(" - ")[2].split()[1]) == real for line in f if " - " in line)
 
 
@@ -583,7 +590,7 @@ def install(args: list) -> int:
             boot_dir = os.path.join(new, "boot/firmware")
             run("mount", boot_node, boot_dir)
             try:
-                carry_unit("/", new, boot_dir, disk_id(table), target)
+                carry_unit(SYSROOT, new, boot_dir, disk_id(table), target)
                 carry_unit_states(new)
                 with open(os.path.join(new, "etc/milo/slot-id")) as f:
                     slot_id = f.read().strip()

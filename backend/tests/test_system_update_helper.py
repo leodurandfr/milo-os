@@ -13,9 +13,11 @@ The partitions themselves cannot be written here: what touches a device is
 which runs on two directory trees standing for the two slots.
 """
 import hashlib
+import json
 import lzma
 import os
 import shutil
+import subprocess
 import types
 from pathlib import Path
 
@@ -477,3 +479,250 @@ def test_a_piece_is_written_whole_through_short_writes_and_flushes(tmp_path, mon
     msu.write_piece(str(piece), digest, len(body), str(node))
 
     assert node.read_bytes()[:len(body)] == body
+
+
+# --------------------------------------------------------------------------- #
+# install, end to end on a card of plain files.
+#
+# The partitions are regular files, each filled with its own byte so a write
+# shows; sfdisk, mount, umount, e2fsck, resize2fs, tune2fs and systemctl are
+# doubles on PATH that log their argv. `mount` lays the new release's tree
+# (or boot partition) out in the mount point, and `umount` moves what is there
+# to written/<root|boot>, which is what the slot holds once installed.
+# --------------------------------------------------------------------------- #
+
+MIB = 1024 * 1024
+# Partition sizes, in MiB: small, but each piece must fit its own.
+LAYOUT = {1: 1, 2: 4, 3: 4, 5: 8, 6: 8, 7: 1}
+NEW_SLOT_ID = "slot-b-of-v0.2.0"
+
+STUB = r'''#!/usr/bin/python3 -I
+import json, os, shutil, sys
+CARD = {card!r}
+name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
+with open(os.path.join(CARD, "calls"), "a") as f:
+    f.write(json.dumps([name] + args) + "\n")
+fail = os.path.join(CARD, "fail-" + name)
+if os.path.exists(fail):
+    sys.stderr.write(name + ": failed\n")
+    sys.exit(int(open(fail).read() or 1))
+if name == "sfdisk":
+    print(open(os.path.join(CARD, "table.json")).read())
+elif name == "mount":
+    node, where = args
+    kind = "root" if node[-1] in "56" else "boot"
+    shutil.copytree(os.path.join(CARD, "release", kind), where, symlinks=True, dirs_exist_ok=True)
+    with open(os.path.join(CARD, "mounts"), "a") as f:
+        f.write(where + " " + kind + "\n")
+elif name == "umount":
+    (where,) = args
+    mounts = [line.split() for line in open(os.path.join(CARD, "mounts")).read().splitlines()]
+    kind = dict(mounts)[where]
+    with open(os.path.join(CARD, "mounts"), "w") as f:
+        f.writelines(w + " " + k + "\n" for w, k in mounts if w != where)
+    shutil.copytree(where, os.path.join(CARD, "written", kind), symlinks=True, dirs_exist_ok=True)
+    for entry in os.listdir(where):
+        path = os.path.join(where, entry)
+        shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
+elif name == "systemctl" and args[0] == "is-enabled":
+    print("enabled" if args[1] == "ssh.service" else "disabled")
+'''
+
+
+class Card:
+    """A card of slot A (p5) running, or slot B (p6), laid out for two systems."""
+
+    def __init__(self, tmp_path, monkeypatch, running: int):
+        self.tmp, self.running = tmp_path, running
+        self.card = tmp_path / "card"
+        self.dev = self.card / "dev"
+        self.dev.mkdir(parents=True)
+        for number, mib in LAYOUT.items():
+            (self.dev / f"mmcblk0p{number}").write_bytes(bytes([0x10 * number]) * (mib * MIB))
+        self.layout(LAYOUT)
+
+        sysfs = tmp_path / "sys"
+        for number in LAYOUT:
+            device = sysfs / "devices" / "mmc" / "mmcblk0" / f"mmcblk0p{number}"
+            device.mkdir(parents=True)
+            (device / "partition").write_text(f"{number}\n")
+            (sysfs / "class" / "block").mkdir(parents=True, exist_ok=True)
+            (sysfs / "class" / "block" / f"mmcblk0p{number}").symlink_to(device)
+        self.mountinfo = tmp_path / "mountinfo"
+        self.mountinfo.write_text(
+            f"36 25 179:{running} / / rw,noatime shared:1 - ext4 /dev/mmcblk0p{running} rw\n")
+
+        # The slot that runs, and the release the pieces carry.
+        self.sysroot = _slot(
+            tmp_path / "running", cmdline=RUNNING_CMDLINE, config=RUNNING_CONFIG, fstab="",
+            shadow="milo:$y$owners:1::::::\n", host_keys={"ssh_host_ed25519_key": "UNIT KEY"},
+            identity={"machine-id": "unit-machine-id\n", "hostname": "salon\n"},
+        )
+        release_root = _slot(
+            self.card / "release" / "root", cmdline="", config="", fstab=NEW_FSTAB,
+            shadow="milo:$y$factory:2::::::\n", host_keys={"ssh_host_ed25519_key": "BUILD KEY"},
+            identity={"machine-id": "build-machine-id\n", "hostname": "milo\n"},
+        )
+        for name in ("cmdline.txt", "config.txt"):
+            (release_root / "boot" / "firmware" / name).unlink()
+        (release_root / "etc" / "milo").mkdir()
+        (release_root / "etc" / "milo" / "slot-id").write_text(f"{NEW_SLOT_ID}\n")
+        release_boot = self.card / "release" / "boot"
+        release_boot.mkdir()
+        (release_boot / "cmdline.txt").write_text(NEW_CMDLINE)
+        (release_boot / "config.txt").write_text(NEW_CONFIG)
+
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        for name in ("sfdisk", "mount", "umount", "e2fsck", "resize2fs", "tune2fs", "systemctl"):
+            stub = bin_dir / name
+            stub.write_text(STUB.format(card=str(self.card)))
+            stub.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+
+        self.downloads = tmp_path / "system-update"
+        self.downloads.mkdir()
+        (tmp_path / "slot-id").write_text("slot-a\n")
+        (tmp_path / "tryboot").write_bytes((0).to_bytes(4, "big"))
+        self.work = tmp_path / "run" / "work"
+        for name, value in {
+            "SYSROOT": str(self.sysroot), "DEV_DIR": str(self.dev), "MOUNTINFO": str(self.mountinfo),
+            "SYSFS": str(sysfs), "SYSTEM_DOWNLOAD_DIR": str(self.downloads),
+            "SLOT_ID_FILE": str(tmp_path / "slot-id"), "TRYBOOT_FLAG": str(tmp_path / "tryboot"),
+            "COMMIT_MARKER": str(tmp_path / "run" / "committed"), "LOCK_FILE": str(tmp_path / "run" / "lock"),
+            "WORK_DIR": str(self.work),
+        }.items():
+            monkeypatch.setattr(msu, name, value)
+        monkeypatch.setattr(msu.os, "nice", lambda increment: 0)
+        monkeypatch.setattr(msu.os, "sync", lambda: None)
+
+    def layout(self, layout: dict) -> None:
+        """The partition table sfdisk answers, sizes in MiB."""
+        (self.card / "table.json").write_text(json.dumps({"partitiontable": {
+            "label": "dos", "id": "0x55607139", "device": "/dev/mmcblk0", "sectorsize": 512,
+            "partitions": [{"node": f"/dev/mmcblk0p{n}", "size": mib * 2048} for n, mib in layout.items()],
+        }}))
+
+    def pieces(self, boot: bytes, root: bytes) -> list[str]:
+        """The two pieces downloaded, as `install` is handed them."""
+        args = []
+        for name, body in (("milo-system-boot-v0.2.0.img.xz", boot), ("milo-system-root-v0.2.0.img.xz", root)):
+            path = self.downloads / name
+            path.write_bytes(lzma.compress(body, format=lzma.FORMAT_XZ))
+            args += [str(path), hashlib.sha256(path.read_bytes()).hexdigest(), str(len(body))]
+        return args
+
+    def partition(self, number: int) -> bytes:
+        return (self.dev / f"mmcblk0p{number}").read_bytes()
+
+    def untouched(self, number: int) -> bool:
+        return self.partition(number) == bytes([0x10 * number]) * (LAYOUT[number] * MIB)
+
+    def calls(self) -> list[list[str]]:
+        path = self.card / "calls"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def ran(self, name: str) -> list[list[str]]:
+        return [call[1:] for call in self.calls() if call[0] == name]
+
+    def fail(self, name: str, code: int = 1) -> None:
+        (self.card / f"fail-{name}").write_text(str(code))
+
+    def written(self, kind: str) -> Path:
+        return self.card / "written" / kind
+
+    def mounted_now(self) -> list[str]:
+        path = self.card / "mounts"
+        return path.read_text().split() if path.exists() else []
+
+
+BOOT_BODY = os.urandom(1 * MIB) + bytes(MIB)
+ROOT_BODY = os.urandom(2 * MIB) + bytes(2 * MIB)
+
+
+@needs_xz
+@pytest.mark.parametrize("running, boot, root, kept_boot", [(5, 3, 6, 2), (6, 2, 5, 3)],
+                         ids=["from-slot-a", "from-slot-b"])
+def test_install_writes_the_other_slot_and_never_the_running_one(
+    tmp_path, monkeypatch, capsys, running, boot, root, kept_boot,
+):
+    """The one property nothing may break: the slot that runs, and its boot
+    partition, the autoboot partition and data, are never written. The other
+    slot gets both pieces, is checked, grown and given its own UUID, then
+    carried into, and the backend is told which root it wrote."""
+    card = Card(tmp_path, monkeypatch, running)
+
+    assert msu.install(card.pieces(BOOT_BODY, ROOT_BODY)) == 0
+
+    for number in (1, running, kept_boot, 7):
+        assert card.untouched(number), f"p{number} was written"
+    assert card.partition(boot)[:len(BOOT_BODY)] == BOOT_BODY
+    assert card.partition(root)[:len(ROOT_BODY)] == ROOT_BODY
+    node = str(card.dev / f"mmcblk0p{root}")
+    assert card.ran("e2fsck") == [["-fy", node]]
+    assert card.ran("resize2fs") == [[node]]
+    assert card.ran("tune2fs") == [["-U", "random", node]]
+    assert capsys.readouterr().out == f"{root} {NEW_SLOT_ID}\n", "what the backend checks the target against"
+
+    # Carried: this card's own root and boot partitions, the unit's identity.
+    assert f"root=PARTUUID={DISK}-{root:02d} " in (card.written("boot") / "cmdline.txt").read_text()
+    assert "hifiberry-dacplushd" in (card.written("boot") / "config.txt").read_text()
+    fstab = (card.written("root") / "etc" / "fstab").read_text()
+    assert f"PARTUUID={DISK}-{root:02d}  /" in fstab and f"PARTUUID={DISK}-{boot:02d}  /boot" in fstab
+    assert (card.written("root") / "etc" / "shadow").read_text() == "milo:$y$owners:1::::::\n"
+    assert ["--root=" + card.ran("mount")[0][1], "--quiet", "enable", "ssh.service"] in card.ran("systemctl")
+
+    # Nothing left behind: no mount, no mount point, no lock held.
+    assert card.mounted_now() == []
+    assert [call[0] for call in card.ran("umount")] == [card.ran("mount")[1][1], card.ran("mount")[0][1]]
+    assert list(card.work.iterdir()) == []
+
+
+@needs_xz
+@pytest.mark.parametrize("arrange, says", [
+    (lambda card: card.mountinfo.write_text(
+        card.mountinfo.read_text() + f"40 25 179:6 / /mnt rw - ext4 {card.dev / 'mmcblk0p6'} rw\n"),
+     "is mounted"),
+    (lambda card: card.layout({**LAYOUT, 6: 3}), "root piece is larger"),
+    (lambda card: card.layout({n: s for n, s in LAYOUT.items() if n != 7}), r"no partition \[7\]"),
+    (lambda card: card.mountinfo.write_text("36 25 179:2 / / rw - ext4 /dev/mmcblk0p2 rw\n"),
+     "not a slot partition"),
+    (lambda card: (card.tmp / "slot-id").unlink(), "not a slot"),
+], ids=["target-mounted", "piece-too-large", "no-data-partition", "old-layout", "no-slot-id"])
+def test_install_refuses_before_it_writes_anything(tmp_path, monkeypatch, arrange, says):
+    card = Card(tmp_path, monkeypatch, 5)
+    pieces = card.pieces(BOOT_BODY, ROOT_BODY)
+    arrange(card)
+
+    with pytest.raises(msu.Refused, match=says):
+        msu.install(pieces)
+
+    assert all(card.untouched(number) for number in LAYOUT)
+    assert card.ran("mount") == [] and card.ran("e2fsck") == []
+
+
+@needs_xz
+@pytest.mark.parametrize("arrange, says", [
+    (lambda card, pieces: pieces.__setitem__(4, "0" * 64), "sha256"),
+    (lambda card, pieces: card.fail("e2fsck", 4), "does not check clean"),
+    (lambda card, pieces: card.fail("tune2fs"), "tune2fs"),
+    (lambda card, pieces: (card.card / "release" / "root" / "etc" / "fstab").write_text("proc /proc proc 0 0\n"),
+     "does not mount"),
+], ids=["root-digest", "fsck", "tune2fs", "carry-over"])
+def test_a_failure_once_writing_wipes_the_slot_and_leaves_nothing_mounted(tmp_path, monkeypatch, arrange, says):
+    """Half written, the slot must read as no system at all, and the next try
+    must find nothing mounted (it refuses a mounted target). The running slot
+    is still untouched: a failure never reaches it."""
+    card = Card(tmp_path, monkeypatch, 5)
+    pieces = card.pieces(BOOT_BODY, ROOT_BODY)
+    arrange(card, pieces)
+
+    with pytest.raises((msu.Refused, subprocess.CalledProcessError), match=says):
+        msu.install(pieces)
+
+    for number in (3, 6):
+        assert card.partition(number)[:MIB] == bytes(MIB), f"p{number} still starts with what was written"
+    for number in (1, 2, 5, 7):
+        assert card.untouched(number)
+    assert card.mounted_now() == []
+    assert not card.work.exists() or list(card.work.iterdir()) == []
