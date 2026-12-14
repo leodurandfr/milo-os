@@ -285,3 +285,65 @@ def test_the_helper_refuses_to_run_unprivileged():
     if os.geteuid() == 0:
         pytest.skip("runs as root here")
     assert msu.main(["milo-system-update", "commit"]) == 2
+
+
+# --------------------------------------------------------------------------- #
+# The deadline: judged by the firmware, never by the journal on data.
+# --------------------------------------------------------------------------- #
+
+class Rebooted(Exception):
+    pass
+
+
+@pytest.fixture
+def boot(tmp_path, monkeypatch):
+    """This boot as the deadline reads it: a slot, the firmware's tryboot flag,
+    no commit yet, and no journal (the data partition did not mount)."""
+    (tmp_path / "slot-id").write_text("slot-b\n")
+    monkeypatch.setattr(msu, "SLOT_ID_FILE", str(tmp_path / "slot-id"))
+    monkeypatch.setattr(msu, "TRYBOOT_FLAG", str(tmp_path / "tryboot"))
+    monkeypatch.setattr(msu, "COMMIT_MARKER", str(tmp_path / "run" / "committed"))
+    monkeypatch.setattr(msu, "STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(msu.os, "sync", lambda: None)
+
+    def execv(path, argv):
+        raise Rebooted(argv)
+
+    monkeypatch.setattr(msu.os, "execv", execv)
+
+    def set_flag(value: int | None):
+        if value is not None:
+            (tmp_path / "tryboot").write_bytes(value.to_bytes(4, "big"))
+
+    return types.SimpleNamespace(tmp=tmp_path, tryboot=set_flag)
+
+
+def test_a_tryboot_that_never_committed_is_let_go_of_without_a_journal(boot):
+    """The trial slot that could not mount data has no journal, no guard at
+    work and no WiFi networks: it would run as a blank unit for good."""
+    boot.tryboot(1)
+
+    with pytest.raises(Rebooted) as rebooted:
+        msu.deadline([])
+
+    assert rebooted.value.args[0] == ["systemctl", "reboot"]
+
+
+def test_a_tryboot_that_committed_is_kept(boot):
+    boot.tryboot(1)
+    msu.mark_committed()
+
+    assert msu.deadline([]) == 0
+
+
+@pytest.mark.parametrize("flag", [0, None], ids=["normal-boot", "firmware-silent"])
+def test_a_boot_that_is_not_a_tryboot_is_never_rebooted(boot, flag):
+    """A normal boot of a slot whose journal still says "rebooting" is the
+    commit's journal write cut short: autoboot.txt names this slot, and a
+    reboot would come back to it — for good, every 15 minutes."""
+    boot.tryboot(flag)
+    (boot.tmp / "state").mkdir()
+    (boot.tmp / "state" / msu.JOURNAL_NAME).write_text(
+        '{"kind": "system", "step": "rebooting", "target_root": 6, "target_tag": "v0.2.0"}')
+
+    assert msu.deadline([]) == 0

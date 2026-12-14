@@ -27,12 +27,16 @@ half; the backend runs it through sudo, and the update guard runs `commit`.
   commit    Makes the firmware boot the running slot from now on: autoboot.txt is
             rewritten (a temporary file, renamed, synced), the only write to p1,
             and the protocol's one non-atomic instant — a cut before the rename
-            keeps the old slot, one after keeps the new one, both whole.
-  deadline  Run by milo-system-trial.timer, some minutes into every boot: a slot
-            on trial that has not committed by then is let go of with a reboot,
-            which brings the firmware back to the slot it boots. The guard
-            counts the backend's starts; this catches the trial that never gets
-            that far.
+            keeps the old slot, one after keeps the new one, both whole. Then
+            leaves COMMIT_MARKER, which says so for the rest of this boot.
+  deadline  Run by milo-system-trial.timer, some minutes into every boot: a boot
+            the firmware made as a tryboot that has not committed by then is let
+            go of with a reboot, which brings the firmware back to the slot it
+            boots. Judged by the firmware (TRYBOOT_FLAG) and COMMIT_MARKER, never
+            by the update journal: that is on the data partition, which a slot
+            on trial may fail to mount, and then a journal-less trial would run
+            for good, as a unit with no settings and no WiFi. The guard counts
+            the backend's starts; this catches the trial that never gets that far.
 
 Standalone: the standard library alone, and sfdisk, xz, e2fsprogs, mount, systemctl.
 """
@@ -50,17 +54,20 @@ ETC = os.environ.get("MILO_SYSTEM_ETC", "/etc/milo")
 SLOT_ID_FILE = os.path.join(ETC, "slot-id")
 # Restated from backend/core/updates/milo_journal.py, held equal by
 # tests/architecture/test_server_update_trial.py: the pieces are read from the
-# directory the backend downloads them to, and `deadline` reads the journal.
+# directory the backend downloads them to, and `deadline` names the release on
+# trial from the journal when it can read it (it decides without it).
 SYSTEM_DOWNLOAD_DIR = "/var/lib/milo/system-update"
 STATE_DIR = "/var/lib/milo/app-update"
 JOURNAL_NAME = "journal.json"
-KEY_KIND = "kind"
-KIND_SYSTEM = "system"
-KEY_STEP = "step"
-TRIAL_STEP = "rebooting"
-KEY_TARGET_ROOT = "target_root"
 KEY_TARGET_TAG = "target_tag"
 WORK_DIR = "/run/milo-system-update"
+# Whether the firmware made this boot as a tryboot: a big-endian u32, 1 or 0
+# (measured on a Pi 4 and the Pi 5). Restated in milo-update-guard, held equal
+# by the same test.
+TRYBOOT_FLAG = "/proc/device-tree/chosen/bootloader/tryboot"
+# Left by `commit` for the rest of the boot (/run): autoboot.txt names the slot
+# that runs, so a reboot no longer leaves it. Read by `deadline` and the guard.
+COMMIT_MARKER = "/run/milo-system-update/committed"
 
 ROOT_PARTITIONS = (5, 6)
 AUTOBOOT_PARTITION = 1
@@ -173,6 +180,23 @@ def partition_bytes(table: dict, number: int) -> int:
         if int(re.search(r"(\d+)$", p["node"]).group(1)) == number:
             return p["size"] * table.get("sectorsize", SECTOR)
     raise Refused(f"no partition {number}")
+
+
+def tryboot_flag(path: str | None = None) -> bool | None:
+    """True when the firmware made this boot as a tryboot, False when not,
+    None when it does not say (not a Raspberry Pi, a firmware without it)."""
+    try:
+        with open(path or TRYBOOT_FLAG, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return None
+    return int.from_bytes(raw, "big") != 0 if len(raw) == 4 else None
+
+
+def mark_committed() -> None:
+    os.makedirs(os.path.dirname(COMMIT_MARKER), exist_ok=True)
+    with open(COMMIT_MARKER, "w") as f:
+        f.write("committed\n")
 
 
 def mounted(node: str, mountinfo: str = "/proc/self/mountinfo") -> bool:
@@ -530,6 +554,7 @@ def commit(args: list) -> int:
             with open(path) as f:
                 if f.read() == wanted:
                     log(f"the firmware already boots p{boot_of(running)}")
+                    mark_committed()
                     return 0
         except FileNotFoundError:
             pass
@@ -548,6 +573,7 @@ def commit(args: list) -> int:
     finally:
         run("umount", mnt)
         os.rmdir(mnt)
+    mark_committed()
     log(f"the firmware boots p{boot_of(running)} from now on")
     return 0
 
@@ -555,22 +581,30 @@ def commit(args: list) -> int:
 def deadline(args: list) -> int:
     if args:
         raise Refused("usage: deadline")
+    if not os.path.exists(SLOT_ID_FILE):
+        return 0
+    flag = tryboot_flag()
+    if flag is None:
+        log(f"the firmware does not say whether this boot is a tryboot ({TRYBOOT_FLAG}): nothing done")
+        return 0
+    if not flag or os.path.exists(COMMIT_MARKER):
+        return 0
+    log(f"the trial of {trial_name()} has not committed in time: rebooting into the previous system")
+    os.sync()
+    os.execv("/usr/bin/systemctl", ["systemctl", "reboot"])
+
+
+def trial_name() -> str:
+    """The release on trial, from the journal when it can be read: only for the
+    message, since the data partition it lives on may be what failed."""
     try:
         with open(os.path.join(STATE_DIR, JOURNAL_NAME)) as f:
             journal = json.load(f)
-    except FileNotFoundError:
-        return 0
-    except (OSError, ValueError) as e:
-        log(f"the update journal is unreadable ({e}): left to the guard")
-        return 0
-    if not isinstance(journal, dict) or journal.get(KEY_KIND) != KIND_SYSTEM or journal.get(KEY_STEP) != TRIAL_STEP:
-        return 0
-    found = root_partition()
-    if found is None or found[1] != journal.get(KEY_TARGET_ROOT):
-        return 0
-    log(f"the trial of {journal.get(KEY_TARGET_TAG)} has not committed in time: rebooting into the previous system")
-    os.sync()
-    os.execv("/usr/bin/systemctl", ["systemctl", "reboot"])
+        if isinstance(journal, dict) and isinstance(journal.get(KEY_TARGET_TAG), str):
+            return journal[KEY_TARGET_TAG]
+    except (OSError, ValueError):
+        pass
+    return "this system"
 
 
 COMMANDS = {"install": install, "tryboot": tryboot, "commit": commit, "deadline": deadline}

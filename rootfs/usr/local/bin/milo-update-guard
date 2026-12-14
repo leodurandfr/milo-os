@@ -107,6 +107,13 @@ _JOURNALCTL = os.environ.get("MILO_UPDATE_JOURNALCTL", "journalctl")
 _CMDLINE = Path(os.environ.get("MILO_UPDATE_CMDLINE", "/proc/cmdline"))
 _BOOT_ID = Path(os.environ.get("MILO_UPDATE_BOOT_ID", "/proc/sys/kernel/random/boot_id"))
 _DOWNLOADS = Path(os.environ.get("MILO_UPDATE_SYSTEM_DOWNLOAD_DIR", SYSTEM_DOWNLOAD_DIR))
+# Whether the firmware made this boot as a tryboot, and whether the slot was
+# made the one it boots during this boot: restated from milo-system-update,
+# held equal by tests/architecture/test_server_update_trial.py.
+TRYBOOT_FLAG = "/proc/device-tree/chosen/bootloader/tryboot"
+COMMIT_MARKER = "/run/milo-system-update/committed"
+_TRYBOOT_FLAG = Path(os.environ.get("MILO_UPDATE_TRYBOOT_FLAG", TRYBOOT_FLAG))
+_COMMIT_MARKER = Path(os.environ.get("MILO_UPDATE_COMMIT_MARKER", COMMIT_MARKER))
 SYSTEM_RESTORE_STEPS = ("data",)
 ROOT_PARTUUID_RE = re.compile(r"(?:^|\s)root=PARTUUID=[0-9a-fA-F]+-0*([0-9]+)(?:\s|$)")
 
@@ -584,6 +591,22 @@ def _side(journal: dict) -> str | None:
     return None
 
 
+def _booted_for_good() -> bool:
+    """Whether the firmware boots this slot whatever happens next: this boot
+    was not a tryboot (so autoboot.txt names this slot: the only write that
+    can make it do so is the commit), or the commit landed during this boot.
+    A reboot then comes back here, so the trial cannot be given up by one —
+    and a guard that tried would reboot for good. False when the firmware
+    does not say."""
+    if _COMMIT_MARKER.exists():
+        return True
+    try:
+        raw = _TRYBOOT_FLAG.read_bytes()
+    except OSError:
+        return False
+    return len(raw) == 4 and int.from_bytes(raw, "big") == 0
+
+
 def _boot_id() -> str | None:
     try:
         return _BOOT_ID.read_text(encoding="utf-8").strip() or None
@@ -650,6 +673,11 @@ def _system_start(journal: dict) -> int:
             return _system_restore(journal, None)
         return _system_restore(journal, _came_back(journal))
     if side == "target":
+        if _booted_for_good():
+            # The commit made autoboot.txt name this slot, and the journal
+            # write after it was cut or refused: finish it.
+            _say(f"the firmware boots the system {target} already: its trial is committed")
+            return _mark_committed(journal)
         if journal.get(KEY_FAILURE) or STEPS.index(step) < STEPS.index(TRIAL_STEP):
             return _fall_back(f"the system update to {target} is not on trial here (step {step})")
         attempts = _attempts() + 1
@@ -743,6 +771,10 @@ def restore(detail: str | None) -> int:
         return 0
     if _is_system(journal):
         if _side(journal) == "target":
+            if _booted_for_good():
+                _error(f"the firmware boots the system {journal.get(KEY_TARGET_TAG)} already: "
+                       "a reboot would come back to it, nothing done")
+                return 1
             return _fall_back(detail or f"the trial of {journal.get(KEY_TARGET_TAG)} was given up")
         return _system_restore(journal, detail or _came_back(journal))
     return _restore(journal, detail)
@@ -772,6 +804,11 @@ def commit() -> int:
         if head != journal[KEY_TARGET_COMMIT]:
             _say(f"HEAD is not {target}: not committed")
             return 0
+    return _mark_committed(journal)
+
+
+def _mark_committed(journal: dict) -> int:
+    target = journal.get(KEY_TARGET_TAG)
     # Committed first, so no start can roll back over a half-dropped set of
     # copies; dropped after, so a cut here only leaves disk to free.
     try:

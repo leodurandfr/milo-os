@@ -80,6 +80,8 @@ class Server:
             "MILO_UPDATE_CMDLINE": str(root / "cmdline"),
             "MILO_UPDATE_BOOT_ID": str(root / "boot_id"),
             "MILO_UPDATE_SYSTEM_DOWNLOAD_DIR": str(root / "system-update"),
+            "MILO_UPDATE_TRYBOOT_FLAG": str(root / "tryboot"),
+            "MILO_UPDATE_COMMIT_MARKER": str(root / "run" / "committed"),
         }
         self.downloads = root / "system-update"
         self.boots("p5", "boot-1")
@@ -113,11 +115,19 @@ class Server:
         """The next read of HEAD fails, as on a card that stalls past its timeout."""
         (self.calls / "head.fail").write_text("")
 
-    def boots(self, slot: str, boot_id: str) -> None:
-        """The slot this boot runs (its root partition, "p5" or "p6") and the boot's id."""
+    def boots(self, slot: str, boot_id: str, tryboot: bool = False) -> None:
+        """The slot this boot runs (its root partition, "p5" or "p6"), the
+        boot's id, and whether the firmware made it as a tryboot."""
         (self.root / "cmdline").write_text(
             f"console=tty1 root=PARTUUID=55607139-0{slot[1:]} rootfstype=ext4 panic=10\n")
         (self.root / "boot_id").write_text(f"{boot_id}\n")
+        (self.root / "tryboot").write_bytes(int(tryboot).to_bytes(4, "big"))
+        (self.root / "run" / "committed").unlink(missing_ok=True)
+
+    def commit_landed_in_this_boot(self) -> None:
+        """`milo-system-update commit` made autoboot.txt name this slot."""
+        (self.root / "run").mkdir(exist_ok=True)
+        (self.root / "run" / "committed").write_text("committed\n")
 
     def calls_to(self, name: str) -> list[str]:
         path = self.calls / name
@@ -698,7 +708,7 @@ def system_trial(server: Server, step: str = mj.TRIAL_STEP, failure=None) -> Ser
 
 def on_the_new_slot(server: Server) -> Server:
     """The tryboot landed: slot B runs, its own checkout on v0.2.0, and writes its data."""
-    server.boots("p6", "boot-2")
+    server.boots("p6", "boot-2", tryboot=True)
     server.check_out_target()
     server.run_new_release()
     return server
@@ -834,4 +844,49 @@ def test_a_system_journal_is_judged_by_the_slot_not_by_head(server):
     result = server.guard("start")
 
     assert "start 1 of 2" in result.stderr
+    assert server.journal()[mj.KEY_STEP] == mj.TRIAL_STEP
+
+
+def test_a_commit_cut_before_its_journal_is_finished_at_the_next_boot(server):
+    """autoboot.txt was rewritten, then the power went before the journal said
+    committed. The firmware now boots the new slot for good: a reboot would
+    come back to it, so falling back after the trial's starts would reboot
+    for good."""
+    system_trial(server)
+    on_the_new_slot(server)
+    server.guard("start")
+    server.guard("start")
+    server.boots("p6", "boot-3", tryboot=False)
+
+    for _ in range(mj.MAX_ATTEMPTS + 1):
+        result = server.guard("start")
+        assert result.returncode == 0, result.stderr
+
+    assert server.calls_to("sudo") == [], "no reboot: it would boot this slot again"
+    assert server.journal()[mj.KEY_STEP] == mj.COMMITTED_STEP
+    assert list(server.downloads.iterdir()) == []
+    assert server.last_update() is None, "the backend records the outcome once its post-commit phase ends"
+
+
+@pytest.mark.parametrize("committed_in_this_boot", [False, True], ids=["next-boot", "same-boot"])
+def test_a_committed_slot_whose_journal_cannot_be_written_never_reboots(server, committed_in_this_boot):
+    """A data partition remounted read-only after the commit: no start can be
+    counted and no journal written, and every reboot lands on this slot again.
+    The unit runs what it has rather than reboot without end."""
+    system_trial(server)
+    on_the_new_slot(server)
+    if committed_in_this_boot:
+        server.commit_landed_in_this_boot()
+    else:
+        server.boots("p6", "boot-3", tryboot=False)
+    server.state.chmod(0o555)
+    try:
+        for _ in range(mj.MAX_ATTEMPTS + 1):
+            server.guard("start")
+        restore = server.guard("restore")
+    finally:
+        server.state.chmod(0o755)
+
+    assert server.calls_to("sudo") == []
+    assert restore.returncode == 1 and "a reboot would come back to it" in restore.stderr
     assert server.journal()[mj.KEY_STEP] == mj.TRIAL_STEP

@@ -202,7 +202,7 @@ Unlike the per-source units above (`BindsTo=milo-backend.service`, started/stopp
 - **Notes**: Both are idempotent: prepare stops at a card that already has partition 7, seed at a path already on data. A data partition that cannot be mounted leaves the slot running on its own copies, never in emergency mode. The partition table is written once, after p7 was formatted through a loop device over its future extent: a partition already in the table is never formatted.
 
 #### milo-system-trial.timer / milo-system-trial.service
-- **Role**: The deadline of a system update's trial: 15 minutes into every boot, `milo-system-update deadline` reboots a slot that is on trial (the update journal's `kind` `system`, step `rebooting`, this slot its target) and has not committed, so the firmware brings back the slot the update left
+- **Role**: The deadline of a system update's trial: 15 minutes into every boot, `milo-system-update deadline` reboots a boot the firmware made as a tryboot (`/proc/device-tree/chosen/bootloader/tryboot`) in which no commit landed (the marker `milo-system-update commit` leaves in `/run`), so the firmware brings back the slot the update left. It never reads the journal to decide: that is on data, which a slot on trial may fail to mount, and a normal boot of a slot whose journal still says "rebooting" is a commit whose journal write was cut, which a reboot would only repeat
 - **Type**: oneshot from a timer, run as root, no sudoers entry
 - **Dependencies**: the timer is in `SYSTEM_UNITS_ENABLED` (`timers.target`)
 - **Startup**: Every boot; does nothing unless this boot is an uncommitted trial

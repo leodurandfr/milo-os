@@ -1184,11 +1184,17 @@ backend commits after `HOLD_S` through `milo-update-guard commit`, which first h
 `milo-system-update commit` rewrite `autoboot.txt` (a rename, the protocol's one non-atomic
 instant) so the firmware boots that slot from then on; the post-commit phase (dependencies,
 satellites) is the app update's. Any other way out comes back to the slot that left: a third
-failed start or `milo-system-trial.timer` (15 min into the boot, the trial not committed)
+failed start or `milo-system-trial.timer` (15 min into a boot the firmware made as a tryboot,
+no commit in it — read from `/proc/device-tree/chosen/bootloader/tryboot` and the marker the
+commit leaves in `/run`, never from the journal, since a slot on trial may fail to mount data)
 reboots, a crash or a hang resets (`panic=10`, the hardware watchdog), and the firmware boots
 the slot it boots. Its guard reads the journal at the trial, puts the data snapshot back and
 records `rolled_back` with the line the other slot's journal ended on (`journalctl -b -1`: the
 journal is on data). A system journal is judged by the root partition that runs, never by HEAD.
+A slot the firmware boots for good (a boot that is not a tryboot, or one whose commit landed)
+is never rebooted to give its trial up, since a reboot would come back to it: its guard
+finishes the commit the journal missed (a power cut after `autoboot.txt`, a data partition
+gone read-only) instead of falling back without end.
 What the slot that left installed for itself outside data (go-librespot, a dependency at a
 forced version) is not in the new slot: the post-commit reconciliation and `core/installs/`
 install it again.

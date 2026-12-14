@@ -148,7 +148,10 @@ KEY_QOBUZ_RELOCKED = "qobuz_relocked"
 # step applies: the leaving slot's tree was never touched.
 #
 # Which side a guard runs on is read from the slot it boots (the root
-# partition), never from HEAD: a repair installs the commit that runs.
+# partition), never from HEAD: a repair installs the commit that runs. On the
+# arriving slot, a boot that is not a tryboot (or one whose commit already
+# landed) is committed for good, whatever the journal says: the guard finishes
+# the commit there and never reboots, since the firmware would come back.
 KEY_KIND = "kind"
 KIND_SYSTEM = "system"
 # The root partition each slot boots (5 for slot A, 6 for slot B), and the

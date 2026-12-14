@@ -54,8 +54,10 @@ NOT_THE_GUARDS = {
 
 SYSTEM_HELPER = REPO_ROOT / "rootfs" / "usr" / "local" / "bin" / "milo-system-update"
 # What the system helper's `deadline` reads of the journal, restated there.
-HELPERS_NAMES = ("STATE_DIR", "JOURNAL_NAME", "KEY_KIND", "KIND_SYSTEM", "KEY_STEP",
-                 "TRIAL_STEP", "KEY_TARGET_ROOT", "KEY_TARGET_TAG", "SYSTEM_DOWNLOAD_DIR")
+HELPERS_NAMES = ("STATE_DIR", "JOURNAL_NAME", "KEY_TARGET_TAG", "SYSTEM_DOWNLOAD_DIR")
+# What the guard and the helper both read of this boot: the firmware's tryboot
+# flag and the marker the helper's commit leaves.
+BOOT_NAMES = ("TRYBOOT_FLAG", "COMMIT_MARKER")
 
 
 def _constants(path: Path) -> dict:
@@ -118,6 +120,15 @@ def test_the_system_helper_reads_the_names_the_updater_writes():
     helper = _constants(SYSTEM_HELPER)
     assert {name: helper.get(name) for name in HELPERS_NAMES} == {name: contract[name] for name in HELPERS_NAMES}
     assert contract["SYSTEM_HELPER"] == "/usr/local/bin/" + SYSTEM_HELPER.name
+
+
+def test_the_guard_and_the_system_helper_read_one_boot():
+    """The helper's commit leaves the marker the guard reads; both read the
+    same firmware flag. One renamed alone and a committed slot is judged on
+    trial again, and the guard falls back into a reboot that comes back to it."""
+    guard, helper = _constants(GUARD), _constants(SYSTEM_HELPER)
+    assert all(isinstance(helper.get(name), str) and helper[name] for name in BOOT_NAMES)
+    assert {name: guard.get(name) for name in BOOT_NAMES} == {name: helper[name] for name in BOOT_NAMES}
 
 
 def test_the_guard_runs_every_restore_step():
