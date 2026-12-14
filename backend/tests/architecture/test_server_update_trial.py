@@ -268,3 +268,33 @@ def test_the_update_inhibitor_is_bound_to_the_backend_and_started_by_nothing_els
     assert argv[0] == "/usr/bin/systemd-inhibit" and "--mode=block" in argv, argv
     what = next(arg for arg in argv if arg.startswith("--what=")).removeprefix("--what=").split(":")
     assert {"shutdown", "handle-power-key"} <= set(what), what
+
+
+def _compiled(path: Path, name: str) -> "re.Pattern":
+    """The pattern `path` assigns to `name` with re.compile, read from source."""
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == name:
+            call = node.value
+            assert isinstance(call, ast.Call) and getattr(call.func, "attr", None) == "compile", name
+            return re.compile(ast.literal_eval(call.args[0]))
+    raise AssertionError(f"{name} not read from {path}")
+
+
+@pytest.mark.parametrize("root", [5, 6])
+def test_the_guard_and_the_updater_read_the_root_the_system_helper_writes(root):
+    """Three readers of which slot runs: the helper (from the mount table, as
+    root), the guard and the updater (from the kernel's root=, which the
+    helper wrote into the new slot's cmdline.txt). The guard tells the trial's
+    two sides apart by it: read differently, a new slot is taken for the old
+    and its data put back over it."""
+    import types
+
+    helper = types.ModuleType("milo_system_update")
+    exec(compile(SYSTEM_HELPER.read_text(), str(SYSTEM_HELPER), "exec"), helper.__dict__)  # noqa: S102
+    cmdline = helper.rewrite_cmdline("console=tty1 root=PARTUUID=4b31361f-05 rootwait\n", "", "55607139", root)
+    update = REPO_ROOT / "backend" / "core" / "updates" / "update.py"
+
+    for reader, name in ((GUARD, "ROOT_PARTUUID_RE"), (update, "_ROOT_PARTUUID_RE")):
+        matched = _compiled(reader, name).search(cmdline)
+        assert matched and int(matched.group(1)) == root, (reader.name, cmdline)
+    assert _constants(update)["ROOT_PARTITIONS"] == tuple(helper.ROOT_PARTITIONS)

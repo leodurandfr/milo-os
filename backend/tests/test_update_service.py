@@ -31,6 +31,7 @@ import tempfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
+import aiofiles
 import pytest
 from typing import Optional
 from unittest.mock import AsyncMock, Mock, patch
@@ -6054,6 +6055,8 @@ class TestATrialThatCannotBeCommitted:
     @pytest.mark.asyncio
     async def test_letting_go_releases_the_unit_and_says_so_once(self, update_service, tmp_path, caplog):
         state, completed = self._on_trial(update_service, tmp_path)
+        heard = []
+        update_service.add_program_update_listener(lambda key, running: heard.append((key, running)))
         assert update_service.milo_update_active
         journal = (state / "journal.json").read_bytes()
 
@@ -6066,6 +6069,7 @@ class TestATrialThatCannotBeCommitted:
         errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
         assert len(errors) == 1
         assert update_service.milo_update_holds_installs, "an install may start over the open trial"
+        assert heard == [], "the installs were asked for while the open trial still refuses them"
         assert (state / "journal.json").read_bytes() == journal, "the trial's journal is the next start's"
 
     @pytest.mark.asyncio
@@ -6764,6 +6768,46 @@ class TestTheSystemInstall:
             result = await update_service._update_milo_app(release.status)
 
         assert result["success"] is False and "checksum mismatch" in result["error"]
+        assert unit.journal() is None
+        assert release.helper_calls() == []
+        assert list(release.downloads.iterdir()) == []
+
+    @pytest.mark.asyncio
+    async def test_a_piece_longer_than_announced_is_cut_before_it_fills_the_partition(
+        self, update_service, tmp_path,
+    ):
+        """The room was measured against the sizes GitHub announced: a stream
+        past them is stopped there, never written to the end and refused by
+        its digest once the data partition is full."""
+        unit = MiloUnit(update_service, tmp_path)
+        release = SystemRelease(unit, tmp_path)
+        unit.assets.files[release.root_url] = release.ROOT + b"\0" * (3 * 1024 * 1024)
+        with release.running():
+            result = await update_service._update_milo_app(release.status)
+
+        assert result["success"] is False
+        assert f"runs past its {len(release.ROOT)} bytes" in result["error"]
+        assert unit.journal() is None
+        assert release.helper_calls() == []
+        assert list(release.downloads.iterdir()) == []
+
+    @pytest.mark.asyncio
+    async def test_a_data_partition_that_fills_during_the_download_is_a_refusal(self, update_service, tmp_path):
+        """ENOSPC mid-download (the room was measured, something else wrote
+        meanwhile): nothing moved, so a refusal, and what was downloaded goes."""
+        unit = MiloUnit(update_service, tmp_path)
+        release = SystemRelease(unit, tmp_path)
+        real_open = aiofiles.open
+
+        def full_disk_open(path, mode="r", *args, **kwargs):
+            if "w" in mode and Path(path).name == release.root_name:
+                raise OSError(28, "No space left on device", str(path))
+            return real_open(path, mode, *args, **kwargs)
+
+        with release.running(), patch("backend.core.updates.update.aiofiles.open", full_disk_open):
+            result = await update_service._update_milo_app(release.status)
+
+        assert result["success"] is False and "No space left" in result["error"]
         assert unit.journal() is None
         assert release.helper_calls() == []
         assert list(release.downloads.iterdir()) == []

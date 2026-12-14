@@ -404,6 +404,27 @@ def test_a_cut_checkout_leaves_nothing_behind(server):
 # The trial.
 # --------------------------------------------------------------------------- #
 
+def test_a_release_that_exits_with_a_message_is_named_by_it(server):
+    """A SystemExit("…") prints its message alone, no traceback: the row says
+    it, not systemd's "Failed with result 'exit-code'" (measured on Bureau)."""
+    (server.root / "journalctl.txt").write_text("\n".join([
+        "milo-update-guard: trial of v0.2.0: start 2 of 2",
+        "INFO:__main__:Starting Milo backend",
+        "the release refuses to start: no audio card",
+        "milo-backend.service: Main process exited, code=exited, status=1/FAILURE",
+        "milo-backend.service: Failed with result 'exit-code'.",
+        "Failed to start milo-backend.service - Milo backend.",
+    ]) + "\n")
+    server.on_trial()
+    for _ in range(3):
+        result = server.guard("start")
+        assert result.returncode == 0, result.stderr
+
+    record = assert_rolled_back(server, mj.TRIAL_STEP)
+
+    assert record[mj.KEY_DETAIL] == "the release refuses to start: no audio card"
+
+
 def test_a_new_release_gets_two_starts_and_the_third_runs_the_previous_one(server):
     """MAX_ATTEMPTS = 3: the boot into the update and the restart after its
     crash run the new code; the start after that runs the previous release."""

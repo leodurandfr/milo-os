@@ -1176,19 +1176,24 @@ partitions (`milo_journal.py`). The root helper `milo-system-update install` the
 pieces into the other slot (hashing what it writes; a mismatch wipes the slot), grows its
 root, gives it a filesystem UUID of its own, and carries what is the unit's rather than the
 release's: this card's PARTUUIDs in `cmdline.txt` and `fstab`, the unit's MILO blocks of
-`config.txt` (all but `SYSTEM`, the release's) and its WiFi country token, the machine id, the
-SSH host keys, the `milo`/`milo-client` passwords, the names, the time zone, the radios'
-state (NetworkManager's switch, systemd-rfkill's saved blocks), the IR remote's keymap, and
-whether SSH and the kiosk start. It writes through the page cache in 64 MiB steps, flushed and
-dropped, at a lower priority, and refuses to run while the running slot is itself on trial
-(the other slot is then the only one the firmware boots), or beside another run of itself.
+`config.txt` (all but `SYSTEM`, the release's; a block the running slot's
+`milo-apply-hardware` manages and the unit removed stays removed) and its WiFi country token,
+the machine id, the SSH host keys, the `milo`/`milo-client` passwords, the names, the time
+zone, the radios' state (NetworkManager's switch, systemd-rfkill's saved blocks), the IR
+remote's keymap, the clock timesyncd starts from offline (its file's mtime), and whether SSH
+and the kiosk start (a mask included). It decompresses with the standard library's `lzma`,
+writes through the page cache in 64 MiB steps, flushed and dropped, at a lower CPU priority,
+and refuses to run while the running slot is itself on trial (the other slot is then the
+only one the firmware boots), or beside another run of itself; a target a killed run left
+mounted under `/run/milo-system-update` is detached, one mounted anywhere else refused.
 `milo-system-update tryboot` reboots into it once; `autoboot.txt` is not touched, and a
 reboot logind refuses leaves no tryboot argument in `/run/systemd/reboot-param` for the next
 ordinary one. A release whose epoch is *below* the running slot's is refused
-(`refused: "system"`): a system is fixed forward. On the new slot the guard counts the backend's starts as for an app trial, and the
-backend commits after `HOLD_S` through `milo-update-guard commit`, which first has
-`milo-system-update commit` rewrite `autoboot.txt` (a rename, the protocol's one non-atomic
-instant) so the firmware boots that slot from then on; the post-commit phase (dependencies,
+(`refused: "system"`): a system is fixed forward. On the new slot the guard counts the
+backend's starts as for an app trial, and the backend commits after `HOLD_S` through
+`milo-update-guard commit`, which first has `milo-system-update commit` rewrite
+`autoboot.txt` (a rename, the protocol's one non-atomic instant, which Linux's vfat makes a
+single rewrite of one directory entry) so the firmware boots that slot from then on; the post-commit phase (dependencies,
 satellites) is the app update's. Any other way out comes back to the slot that left: a third
 failed start or `milo-system-trial.timer` (15 min into a boot the firmware made as a tryboot,
 no commit in it — read from `/proc/device-tree/chosen/bootloader/tryboot` and the marker the

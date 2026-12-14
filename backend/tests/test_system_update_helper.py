@@ -130,9 +130,35 @@ def test_the_units_blocks_of_config_txt_are_carried_and_the_releases_kept():
     assert config.index("# BEGIN MILO AUDIO") < config.index("# BEGIN MILO SCREEN")
 
 
-def test_a_block_the_running_slot_lacks_stays_the_new_slots():
-    new = NEW_CONFIG + "# BEGIN MILO IR\ndtoverlay=gpio-ir,gpio_pin=17\n# END MILO IR\n"
-    assert msu.config_blocks(msu.carry_config(new, RUNNING_CONFIG))["IR"][1:-1] == ["dtoverlay=gpio-ir,gpio_pin=17"]
+IMAGE_IR_BLOCK = "# BEGIN MILO IR\ndtoverlay=gpio-ir,gpio_pin=17\n# END MILO IR\n"
+
+
+def test_a_block_the_unit_removed_is_not_brought_back_by_the_image():
+    """The running slot's writer manages IR and the running slot has none: the
+    unit's receiver is off, and the image's default would claim GPIO 17."""
+    config = msu.carry_config(NEW_CONFIG + IMAGE_IR_BLOCK, RUNNING_CONFIG, frozenset({"AUDIO", "SCREEN", "IR"}))
+    assert "IR" not in msu.config_blocks(config)
+    assert "gpio-ir" not in config
+    assert msu.config_blocks(config)["AUDIO"][1:-1] == ["dtoverlay=hifiberry-dacplushd"]
+
+
+def test_a_block_the_running_release_never_wrote_stays_the_new_slots():
+    """A block a newer release introduced: the running slot cannot have
+    chosen it away, so the release's default holds."""
+    config = msu.carry_config(NEW_CONFIG + IMAGE_IR_BLOCK, RUNNING_CONFIG, frozenset({"AUDIO", "SCREEN"}))
+    assert msu.config_blocks(config)["IR"][1:-1] == ["dtoverlay=gpio-ir,gpio_pin=17"]
+
+
+def test_the_managed_blocks_are_read_from_the_writer_of_the_running_slot():
+    """The extractor reads the repository's milo-apply-hardware: each name it
+    finds is a block that script writes, and it finds several."""
+    writer = (REPO / "rootfs" / msu.HARDWARE_WRITER).read_text()
+    managed = msu.managed_blocks(str(REPO / "rootfs"))
+    assert len(managed) >= 3, managed
+    for name in managed:
+        assert f"# BEGIN MILO {name}\n" in writer, name
+    assert not managed & set(msu.RELEASE_BLOCKS)
+    assert msu.managed_blocks(str(REPO / "no-such-tree")) == frozenset()
 
 
 def test_the_two_accounts_keep_their_passwords():
@@ -207,6 +233,12 @@ def test_carry_unit_makes_the_new_slot_this_unit(tmp_path):
         (root / "var/lib/systemd/rfkill").mkdir(parents=True)
         (root / "var/lib/systemd/rfkill/platform-fe300000.mmcnr:wlan").write_text(blocked + "\n")
     (new / "var/lib/systemd/rfkill/platform-build:bluetooth").write_text("1\n")
+    (new / "var/lib/systemd/rfkill/a-directory").mkdir()
+    (new / "var/lib/systemd/rfkill/a-directory/entry").write_text("1\n")
+    for root, mtime in ((running, 1_800_000_000), (new, 1_700_000_000)):
+        (root / "var/lib/systemd/timesync").mkdir(parents=True)
+        (root / msu.CLOCK_FILE).write_text("")
+        os.utime(root / msu.CLOCK_FILE, (mtime, mtime))
 
     msu.carry_unit(str(running), str(new), str(new / "boot" / "firmware"), DISK, 6)
 
@@ -215,6 +247,7 @@ def test_carry_unit_makes_the_new_slot_this_unit(tmp_path):
     )
     assert sorted(p.name for p in (new / "var/lib/systemd/rfkill").iterdir()) == ["platform-fe300000.mmcnr:wlan"]
     assert (new / "var/lib/systemd/rfkill/platform-fe300000.mmcnr:wlan").read_text() == "0\n"
+    assert (new / msu.CLOCK_FILE).stat().st_mtime == 1_800_000_000, "an offline boot would run at the build date"
     assert f"root=PARTUUID={DISK}-06 " in (new / "boot" / "firmware" / "cmdline.txt").read_text()
     assert "hifiberry-dacplushd" in (new / "boot" / "firmware" / "config.txt").read_text()
     assert f"PARTUUID={DISK}-03  /boot/firmware" in (new / "etc" / "fstab").read_text()
@@ -503,19 +536,23 @@ name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
 with open(os.path.join(CARD, "calls"), "a") as f:
     f.write(json.dumps([name] + args) + "\n")
 fail = os.path.join(CARD, "fail-" + name)
-if os.path.exists(fail):
+if os.path.exists(fail) and "--lazy" not in args:
     sys.stderr.write(name + ": failed\n")
     sys.exit(int(open(fail).read() or 1))
 if name == "sfdisk":
     print(open(os.path.join(CARD, "table.json")).read())
 elif name == "mount":
     node, where = args
-    kind = "root" if node[-1] in "56" else "boot"
+    kind = {{"1": "autoboot", "5": "root", "6": "root"}}.get(node[-1], "boot")
     shutil.copytree(os.path.join(CARD, "release", kind), where, symlinks=True, dirs_exist_ok=True)
     with open(os.path.join(CARD, "mounts"), "a") as f:
         f.write(where + " " + kind + "\n")
 elif name == "umount":
-    (where,) = args
+    where = args[-1]
+    known = os.path.join(CARD, "mounts")
+    if args[0] == "--lazy" and (not os.path.exists(known) or where not in dict(
+            line.split() for line in open(known))):
+        sys.exit(0)
     mounts = [line.split() for line in open(os.path.join(CARD, "mounts")).read().splitlines()]
     kind = dict(mounts)[where]
     with open(os.path.join(CARD, "mounts"), "w") as f:
@@ -567,6 +604,8 @@ class Card:
             (release_root / "boot" / "firmware" / name).unlink()
         (release_root / "etc" / "milo").mkdir()
         (release_root / "etc" / "milo" / "slot-id").write_text(f"{NEW_SLOT_ID}\n")
+        (self.card / "release" / "autoboot").mkdir()
+        (self.card / "release" / "autoboot" / "autoboot.txt").write_text(msu.autoboot_text(2))
         release_boot = self.card / "release" / "boot"
         release_boot.mkdir()
         (release_boot / "cmdline.txt").write_text(NEW_CMDLINE)
@@ -726,3 +765,186 @@ def test_a_failure_once_writing_wipes_the_slot_and_leaves_nothing_mounted(tmp_pa
         assert card.untouched(number)
     assert card.mounted_now() == []
     assert not card.work.exists() or list(card.work.iterdir()) == []
+
+
+def test_a_leftover_mount_of_an_earlier_run_is_detached_and_the_slot_written(tmp_path, monkeypatch):
+    """A run killed between its mount and its unmount (the backend's sudo
+    killed, the helper with it) left the target mounted under WORK_DIR: the
+    next run detaches it rather than refusing forever with "is mounted"."""
+    card = Card(tmp_path, monkeypatch, 5)
+    leftover = str(card.work / "root.killed")
+    card.mountinfo.write_text(
+        card.mountinfo.read_text() + f"40 25 179:6 / {leftover} rw - ext4 {card.dev / 'mmcblk0p6'} rw\n")
+
+    assert msu.install(card.pieces(BOOT_BODY, ROOT_BODY)) == 0
+
+    assert ["--lazy", leftover] in card.ran("umount")
+    assert card.partition(6)[:len(ROOT_BODY)] == ROOT_BODY
+
+
+@needs_xz
+def test_an_unmount_that_fails_after_a_failure_does_not_hide_it(tmp_path, monkeypatch):
+    """The carry-over failed and then the unmount did too: the error said is
+    the carry-over's, the mount is detached, and the slot is wiped."""
+    card = Card(tmp_path, monkeypatch, 5)
+    pieces = card.pieces(BOOT_BODY, ROOT_BODY)
+    (card.card / "release" / "root" / "etc" / "fstab").write_text("proc /proc proc 0 0\n")
+    card.fail("umount")
+
+    with pytest.raises(msu.Refused, match="does not mount"):
+        msu.install(pieces)
+
+    assert card.mounted_now() == []
+    assert [args[0] for args in card.ran("umount")].count("--lazy") == 2
+    assert card.partition(6)[:MIB] == bytes(MIB)
+
+
+# --------------------------------------------------------------------------- #
+# The minor paths: a piece that does not decompress, a failing card, the
+# unit's service states, its clock, the commit.
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("damage, says", [
+    (lambda xz: xz[: len(xz) // 2], "ends before its xz stream"),
+    (lambda xz: xz[:64] + bytes(len(xz) - 64), "could not be decompressed"),
+], ids=["truncated", "corrupted"])
+def test_a_piece_that_does_not_decompress_is_refused(tmp_path, damage, says):
+    """Signed as it is (the digest matches the damaged file): the refusal
+    says what is wrong with it rather than blaming the manifest."""
+    body = os.urandom(2 * MIB)
+    piece = tmp_path / "piece.img.xz"
+    piece.write_bytes(damage(lzma.compress(body, format=lzma.FORMAT_XZ)))
+    node = tmp_path / "partition"
+    node.write_bytes(bytes(4 * MIB))
+
+    with pytest.raises(msu.Refused, match=says):
+        msu.write_piece(str(piece), hashlib.sha256(piece.read_bytes()).hexdigest(), len(body), str(node))
+
+
+def test_a_damaged_piece_that_is_not_the_signed_one_is_named_by_its_digest(tmp_path):
+    body = os.urandom(MIB)
+    piece = tmp_path / "piece.img.xz"
+    piece.write_bytes(lzma.compress(body, format=lzma.FORMAT_XZ)[: MIB // 2])
+    node = tmp_path / "partition"
+    node.write_bytes(bytes(2 * MIB))
+
+    with pytest.raises(msu.Refused, match="sha256"):
+        msu.write_piece(str(piece), "0" * 64, len(body), str(node))
+
+
+def test_a_card_that_fails_a_read_is_one_line_never_a_traceback(monkeypatch, capsys):
+    """The backend shows the helper's last line: an OSError's traceback ends
+    on the exception's repr, after a screen of frames."""
+    monkeypatch.setattr(msu.os, "geteuid", lambda: 0)
+
+    def failing(args):
+        raise OSError(5, "Input/output error", "/dev/mmcblk0p6")
+
+    monkeypatch.setitem(msu.COMMANDS, "commit", failing)
+
+    assert msu.main(["milo-system-update", "commit"]) == 1
+    err = capsys.readouterr().err
+    assert err == "milo-system-update: Input/output error: /dev/mmcblk0p6\n"
+
+
+@pytest.fixture
+def systemctl(tmp_path, monkeypatch):
+    """systemctl on PATH: `is-enabled` answers what the test sets, every call
+    is logged."""
+    states, log = tmp_path / "states.json", tmp_path / "systemctl.log"
+    stub = tmp_path / "bin" / "systemctl"
+    stub.parent.mkdir()
+    stub.write_text(f"""#!/usr/bin/python3 -I
+import json, sys
+with open({str(log)!r}, "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+if sys.argv[1] == "is-enabled":
+    print(json.load(open({str(states)!r})).get(sys.argv[2], ""))
+""")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub.parent}:{os.environ['PATH']}")
+
+    def answer(**by_unit):
+        states.write_text(json.dumps({unit.replace("_", "-") + ".service": state for unit, state in by_unit.items()}))
+        msu.carry_unit_states("/new")
+        return [json.loads(line)[2:] for line in log.read_text().splitlines() if json.loads(line)[0] != "is-enabled"]
+
+    return answer
+
+
+@pytest.mark.parametrize("state, expected", [
+    ("enabled", [["unmask", "ssh.service"], ["enable", "ssh.service"]]),
+    ("disabled", [["unmask", "ssh.service"], ["disable", "ssh.service"]]),
+    ("masked", [["mask", "ssh.service"]]),
+    ("enabled-runtime", [["unmask", "ssh.service"], ["disable", "ssh.service"]]),
+    ("not-found", []),
+])
+def test_ssh_starts_on_the_new_slot_as_it_does_on_this_one(systemctl, state, expected):
+    """A mask is the owner's, and is carried; an enabling in /run is gone at
+    the next boot; a unit the running slot does not know leaves the image's."""
+    calls = systemctl(ssh=state, milo_kiosk="disabled")
+    assert [call for call in calls if call[-1] == "ssh.service"] == expected
+
+
+def test_the_clock_moves_forward_and_keeps_the_new_images_owner(tmp_path):
+    running, new = tmp_path / "a", tmp_path / "b"
+    for root, mtime in ((running, 1_800_000_000), (new, 1_700_000_000)):
+        (root / "var/lib/systemd/timesync").mkdir(parents=True)
+        (root / msu.CLOCK_FILE).write_text("")
+        os.utime(root / msu.CLOCK_FILE, (mtime, mtime))
+    owner = (new / msu.CLOCK_FILE).stat().st_uid
+
+    msu.carry_clock(str(running), str(new))
+
+    assert (new / msu.CLOCK_FILE).stat().st_mtime == 1_800_000_000
+    assert (new / msu.CLOCK_FILE).stat().st_uid == owner
+
+
+def test_a_clock_newer_on_the_new_slot_is_kept(tmp_path):
+    running, new = tmp_path / "a", tmp_path / "b"
+    for root, mtime in ((running, 1_700_000_000), (new, 1_800_000_000)):
+        (root / "var/lib/systemd/timesync").mkdir(parents=True)
+        (root / msu.CLOCK_FILE).write_text("")
+        os.utime(root / msu.CLOCK_FILE, (mtime, mtime))
+
+    msu.carry_clock(str(running), str(new))
+
+    assert (new / msu.CLOCK_FILE).stat().st_mtime == 1_800_000_000
+
+
+def test_a_clock_the_new_image_lacks_is_created(tmp_path):
+    running, new = tmp_path / "a", tmp_path / "b"
+    (running / "var/lib/systemd/timesync").mkdir(parents=True)
+    (running / msu.CLOCK_FILE).write_text("")
+    os.utime(running / msu.CLOCK_FILE, (1_800_000_000, 1_800_000_000))
+    new.mkdir()
+
+    msu.carry_clock(str(running), str(new))
+
+    assert (new / msu.CLOCK_FILE).stat().st_mtime == 1_800_000_000
+
+
+@pytest.mark.parametrize("running, boot", [(5, 2), (6, 3)])
+def test_commit_makes_the_firmware_boot_the_slot_that_runs(tmp_path, monkeypatch, running, boot):
+    card = Card(tmp_path, monkeypatch, running)
+    (card.card / "release" / "autoboot" / "autoboot.txt").write_text(msu.autoboot_text(5 - boot))
+
+    assert msu.commit([]) == 0
+
+    autoboot = card.written("autoboot")
+    assert (autoboot / "autoboot.txt").read_text() == msu.autoboot_text(boot)
+    assert sorted(p.name for p in autoboot.iterdir()) == ["autoboot.txt"], "the temporary file was left on p1"
+    assert card.ran("mount")[0][0] == str(card.dev / "mmcblk0p1")
+    assert os.path.exists(msu.COMMIT_MARKER)
+    assert card.mounted_now() == [] and list(card.work.iterdir()) == []
+
+
+def test_a_commit_already_made_writes_nothing(tmp_path, monkeypatch):
+    card = Card(tmp_path, monkeypatch, 5)
+
+    assert msu.commit([]) == 0
+
+    assert not card.written("autoboot").exists() or (
+        card.written("autoboot") / "autoboot.txt").read_text() == msu.autoboot_text(2)
+    assert os.path.exists(msu.COMMIT_MARKER), "the deadline would reboot a committed slot"
+    assert card.mounted_now() == []

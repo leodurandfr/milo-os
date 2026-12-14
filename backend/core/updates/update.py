@@ -212,6 +212,9 @@ SLOT_ID_PATH = "/etc/milo/slot-id"
 CMDLINE_PATH = "/proc/cmdline"
 ROOT_PARTITIONS = (5, 6)
 _ROOT_PARTUUID_RE = re.compile(r"(?:^|\s)root=PARTUUID=[0-9a-fA-F]+-0*([0-9]+)(?:\s|$)")
+# One read of a download: a slot piece is 1.2 GB, and each read is a hop to a
+# thread for its write.
+DOWNLOAD_CHUNK = 1024 * 1024
 # Room left on the data partition once the slot pieces are downloaded.
 SYSTEM_UPDATE_MARGIN_BYTES = 512 * 1024 * 1024
 # A slot piece is 1.2 GB: no bound on the whole download, one on each read.
@@ -1021,10 +1024,13 @@ class UpdateService(VersionService):
             self.update_logger.warning(f"Where the Milo update's post-commit phase stands was not recorded: {e}")
 
     async def _notify_milo_complete(self, success: bool) -> None:
-        # The installs held while it ran are free again, whatever it gave
-        # (`milo_update_holds_installs`): a component refused under it is asked
-        # for again now, not at the next boot.
-        self._tell_program_update("milo", False)
+        # The installs held while it ran are free again, whatever it gave: a
+        # component refused under it is asked for again now, not at the next
+        # boot. Not while its journal still holds them (a trial let go of, a
+        # journal left to the guard): asked for then, each would be refused
+        # again and its Dock card read as a failed install.
+        if not self.milo_update_holds_installs:
+            self._tell_program_update("milo", False)
         if self._on_milo_complete is not None:
             try:
                 await self._on_milo_complete(success)
@@ -1094,9 +1100,13 @@ class UpdateService(VersionService):
     @_step("update.download")
     async def _download_release_asset(
         self, url: str, dest: Path, sha256: Optional[str], *, read_timeout: Optional[float] = None,
+        max_bytes: Optional[int] = None,
     ) -> None:
         """Stream one release asset to disk and check it against `sha256`.
-        Raises on anything but a 200, and on a file that is not the one declared.
+        Raises on anything but a 200, on a file that is not the one declared,
+        and as soon as it passes `max_bytes`: the digest only says so once the
+        whole stream is on disk, by which time a stream that never ends has
+        filled the partition.
 
         Every download an update makes goes through here, so the check is in one
         place: four copies of this loop lived in this class, and a fifth flow
@@ -1115,8 +1125,12 @@ class UpdateService(VersionService):
             async with session.get(url) as response:
                 if response.status != 200:
                     raise Exception(f"Download failed: HTTP {response.status} for {url}")
+                received = 0
                 async with aiofiles.open(dest, "wb") as f:
-                    async for chunk in response.content.iter_chunked(8192):
+                    async for chunk in response.content.iter_chunked(DOWNLOAD_CHUNK):
+                        received += len(chunk)
+                        if max_bytes is not None and received > max_bytes:
+                            raise Exception(f"{name}: the download runs past its {max_bytes} bytes")
                         digest.update(chunk)
                         await f.write(chunk)
         actual = digest.hexdigest()
@@ -1386,7 +1400,8 @@ class UpdateService(VersionService):
                 # A release that carries a newer system is installed as a
                 # system, never as an app: what it changes only a slot carries.
                 if self._takes_a_new_system(manifest):
-                    handed_over, result = await self._update_milo_system(status, tag, origin_tag, manifest)
+                    result = await self._update_milo_system(status, tag, origin_tag, manifest)
+                    handed_over = True
                     return result
                 staging = await self._stage_release_frontend(tag, manifest.frontend_sha256)
 
@@ -1549,9 +1564,10 @@ class UpdateService(VersionService):
 
     async def _update_milo_system(
         self, status: Dict[str, Any], tag: str, origin_tag: str, manifest: ReleaseManifest,
-    ) -> tuple[bool, Dict[str, Any]]:
+    ) -> Dict[str, Any]:
         """Install release `tag` as a system: written into the slot that does not
-        run, then tried once. Returns (handed over, the answer).
+        run, then tried once. Returns the answer once the journal is open, the
+        guard's from then on; raises before, when nothing moved.
 
         The slot that runs is never touched, so its rollback is the firmware's:
         the trial boots the other slot once (tryboot), and any boot after it
@@ -1588,10 +1604,12 @@ class UpdateService(VersionService):
         pieces = []
         try:
             await asyncio.to_thread(self._clear_system_downloads)
-            for piece in (system.boot, system.root):
+            # Bounded by the sizes the room was measured against.
+            for piece, announced in zip((system.boot, system.root), compressed):
                 dest = downloads / piece.name
                 await self._download_release_asset(
                     f"{base}/{piece.name}", dest, piece.sha256, read_timeout=SYSTEM_DOWNLOAD_READ_TIMEOUT_S,
+                    max_bytes=announced,
                 )
                 pieces += [str(dest), piece.sha256, str(piece.size)]
             origin_commit = await self._git_output("rev-parse", "HEAD")
@@ -1646,7 +1664,7 @@ class UpdateService(VersionService):
             await self._milo_progress("restart")
             await self._write_journal(**{KEY_STEP: TRIAL_STEP, KEY_TRYBOOT_BOOT: _boot_id()})
         except Exception as e:
-            return True, await self._hand_over_to_the_guard(tag, origin_tag, str(e))
+            return await self._hand_over_to_the_guard(tag, origin_tag, str(e))
 
         self.update_logger.info(f"Milo {tag} written into p{target}: rebooting into it once")
         # logind refuses a reboot while it holds, root's included (systemd 257).
@@ -1657,7 +1675,7 @@ class UpdateService(VersionService):
             # that asked for it: the reboot never happened, the data goes back.
             self.update_logger.error(f"The reboot into the new system was refused ({output}); restarting the backend")
             await self._systemd.restart_self(self.programs["milo"]["service_name"])
-        return True, {"success": True, "pending": True}
+        return {"success": True, "pending": True}
 
     def _remove_stale_git_locks(self) -> None:
         """Remove the lock files a git command cut by a power loss left behind.

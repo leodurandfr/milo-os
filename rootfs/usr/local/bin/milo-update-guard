@@ -129,6 +129,12 @@ DETAIL_MAX = 500
 # What a Python failure ends on ("ModuleNotFoundError: No module named 'x'"),
 # preferred over any other line that merely mentions an error.
 EXCEPTION_RE = re.compile(r"^[A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt)\b(?::.*)?$")
+# systemd's word that the process ended on a failure status. The line before
+# it, when the process wrote it, is what it ended on: a SystemExit("…") prints
+# its message alone, with no traceback for EXCEPTION_RE to find.
+EXITED_RE = re.compile(r"Main process exited, code=exited, status=[1-9]")
+# A line systemd writes for the unit rather than the process.
+SYSTEMD_LINE_RE = re.compile(r"^[\w@.-]+\.service: |^(?:Started|Starting|Stopped|Stopping|Failed to start) ")
 # What systemd says of a start that left no exception behind (a timeout before
 # READY=1, a signal): its result names the cause, where "Failed to start …",
 # printed after it, names only the unit.
@@ -488,7 +494,13 @@ def _journal_detail(since: float, boot: str = "0") -> str | None:
         line.strip() for line in result.stdout.splitlines()
         if line.strip() and PROG not in line
     ]
-    for pattern in (EXCEPTION_RE, SYSTEMD_RESULT_RE, ERRORISH_RE):
+    for line in reversed(lines):
+        if EXCEPTION_RE.search(line):
+            return line[:DETAIL_MAX]
+    for before, line in zip(reversed(lines[:-1]), reversed(lines[1:])):
+        if EXITED_RE.search(line) and not SYSTEMD_LINE_RE.search(before):
+            return before[:DETAIL_MAX]
+    for pattern in (SYSTEMD_RESULT_RE, ERRORISH_RE):
         for line in reversed(lines):
             if pattern.search(line):
                 return line[:DETAIL_MAX]
