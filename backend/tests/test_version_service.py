@@ -1898,6 +1898,43 @@ class TestTheMiloReleaseOffer:
         assert row["refused"] == "signature"
         assert github.requested.count(url) == 1, github.requested
 
+    # ── a release older than the system that runs ────────────────────────────
+
+    def _system_files(self, service, tag, epoch):
+        """A signed release `tag` whose manifest carries system `epoch`
+        (None: a release from before the A/B layout, with no system keys)."""
+        url = service.programs["milo"]["release_manifest_url"].format(tag=tag)
+        manifest = manifest_for(tag, "c" * 40, "d" * 64)
+        if epoch is not None:
+            manifest += (
+                f"system_epoch={epoch}\n"
+                f"boot_slot=milo-system-boot-{tag}.img.xz\nboot_slot_sha256={'a' * 64}\nboot_slot_size=1\n"
+                f"root_slot=milo-system-root-{tag}.img.xz\nroot_slot_sha256={'b' * 64}\nroot_slot_size=1\n"
+            ).encode()
+        return {url: manifest, f"{url}.sig": self.key.sign(manifest)}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("release_epoch, refused", [
+        (None, "system"), (1, "system"), (2, None), (3, None),
+    ], ids=["before-ab", "older", "same", "newer"])
+    async def test_a_release_older_than_the_running_system_is_refused(
+        self, version_service, tmp_path, release_epoch, refused,
+    ):
+        """A withdrawal's return to a release built for an older system would
+        put its app on a slot that moved past it (a kernel, a package removed,
+        the layout), which no app update undoes: the row says so instead of a
+        button. A system is fixed forward, like a data format."""
+        from backend.core.updates import version as version_module
+
+        epoch_file = tmp_path / "system-epoch"
+        epoch_file.write_text("2\n")
+        with patch.object(version_module, "SYSTEM_EPOCH_PATH", str(epoch_file)):
+            row = await self._row(version_service, exact="v0.2.0", published="v0.3.0",
+                                  files=self._system_files(version_service, "v0.3.0", release_epoch))
+
+        assert row["refused"] == refused
+        assert row["update_available"] is (refused is None)
+
     # ── a return across a data format ────────────────────────────────────────
 
     @pytest.mark.asyncio

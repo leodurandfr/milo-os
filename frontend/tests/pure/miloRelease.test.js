@@ -93,6 +93,13 @@ describe('miloRowAction', () => {
     expect(miloRowAction(milo)).toBe('refusedSchema');
   });
 
+  it('says a release built for an older system was refused rather than offering it', () => {
+    // An app update does not put an older system back: the backend refuses
+    // the return, and the row names why instead of drawing a button.
+    expect(miloRowAction({ development_build: false, update_available: false, refused: 'system' }))
+      .toBe('refusedSystem');
+  });
+
   it('offers what the backend offers when it refused nothing', () => {
     expect(miloRowAction({ development_build: false, update_available: true, refused: null })).toBe('update');
   });

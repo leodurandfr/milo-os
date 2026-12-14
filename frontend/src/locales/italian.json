@@ -561,6 +561,8 @@
     "refusedSignatureCause": "Impossibile verificare la firma della versione {version}",
     "refusedSchema": "Rifiutata: formato dei dati",
     "refusedSchemaCause": "La versione {version} salva i dati in un altro formato: tornarvi farebbe perdere le impostazioni e i dati attuali",
+    "refusedSystem": "Rifiutata: sistema",
+    "refusedSystemCause": "La versione {version} è stata creata per un sistema più vecchio di questo: Milō non vi torna",
     "dependenciesHint": "Installa l'app e le versioni dei programmi validate con essa.",
     "clientsHint": "Anche i Milō Clients la ricevono.",
     "revertTo": "Torna a {version}",

@@ -15,7 +15,11 @@ import os
 import re
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, Optional
-from backend.core.updates.version import VersionService
+from backend.core.updates.version import (
+    VersionService,
+    release_system_epoch,
+    running_system_epoch,
+)
 from backend.core.updates.data_snapshot import take_snapshot
 from backend.core.updates import dpkg_lock
 from backend.core.updates.helpers import (
@@ -202,8 +206,8 @@ _CLEARED_BACKUPS = (
 BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
 
 # What a system update reads of the slot that runs (pi-gen/make-ab-image.sh
-# writes the first two into every slot; the kernel's root= names the third).
-SYSTEM_EPOCH_PATH = "/etc/milo/system-epoch"
+# writes it and the epoch, version.py's SYSTEM_EPOCH_PATH, into every slot; the
+# kernel's root= names the partition).
 SLOT_ID_PATH = "/etc/milo/slot-id"
 CMDLINE_PATH = "/proc/cmdline"
 ROOT_PARTITIONS = (5, 6)
@@ -1371,6 +1375,14 @@ class UpdateService(VersionService):
                 # The signature before anything else is downloaded: what it
                 # vouches for is what every later check compares against.
                 manifest = await self.verify_release(tag)
+                # A release older than this slot's system is fixed forward, never
+                # installed back over it (the offer says `refused: "system"`).
+                running_epoch = await asyncio.to_thread(running_system_epoch)
+                if release_system_epoch(manifest) < running_epoch:
+                    raise Exception(
+                        f"{tag} was built for system epoch {release_system_epoch(manifest)}, older than "
+                        f"this one's ({running_epoch}): it is not installed over it"
+                    )
                 # A release that carries a newer system is installed as a
                 # system, never as an app: what it changes only a slot carries.
                 if self._takes_a_new_system(manifest):
@@ -1504,14 +1516,6 @@ class UpdateService(VersionService):
     # === The system update ===
 
     @staticmethod
-    def _read_int(path: str) -> Optional[int]:
-        try:
-            text = Path(path).read_text().strip()
-        except OSError:
-            return None
-        return int(text) if text.isdigit() else None
-
-    @staticmethod
     def _running_root() -> Optional[int]:
         """The root partition this slot runs from (5 or 6), from the kernel's root=."""
         try:
@@ -1525,9 +1529,7 @@ class UpdateService(VersionService):
         runs. A release from before the A/B layout carries none; a card that is
         not a slot runs epoch 0, so it is told to flash rather than handed an app
         whose system it does not have."""
-        if manifest.system is None:
-            return False
-        return manifest.system.epoch > (self._read_int(SYSTEM_EPOCH_PATH) or 0)
+        return release_system_epoch(manifest) > running_system_epoch()
 
     def _clear_system_downloads(self) -> None:
         """Remove what a system update downloaded. Blocking."""
@@ -1620,14 +1622,17 @@ class UpdateService(VersionService):
             KEY_ORIGIN_SLOT_ID: Path(SLOT_ID_PATH).read_text().strip(),
             KEY_TARGET_SLOT_ID: None,
         })
-        self._last_update = None
-        await asyncio.to_thread(self._forget_last_update)
-        if not await self._systemd.start(self.programs["milo"]["inhibit_service_name"]):
-            self.update_logger.error(
-                "The shutdown inhibitor did not start; a power key or a "
-                "shutdown from outside Milo can now cut the install"
-            )
+        # From here every failure is the guard's: the journal is open, and a
+        # refusal returned instead would leave it open over a unit that
+        # installs nothing until its next start.
         try:
+            self._last_update = None
+            await asyncio.to_thread(self._forget_last_update)
+            if not await self._systemd.start(self.programs["milo"]["inhibit_service_name"]):
+                self.update_logger.error(
+                    "The shutdown inhibitor did not start; a power key or a "
+                    "shutdown from outside Milo can now cut the install"
+                )
             written, output = await self._run_root_helper(
                 SYSTEM_HELPER, "install", *pieces, warn_after=SYSTEM_WRITE_WARN_S,
             )

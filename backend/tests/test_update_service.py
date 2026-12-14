@@ -6658,10 +6658,12 @@ class SystemRelease:
 
     @contextmanager
     def running(self):
+        from backend.core.updates import version as version_module
+
         module = self.update_module
         with ExitStack() as stack:
             stack.enter_context(self.unit.running())
-            stack.enter_context(patch.object(module, "SYSTEM_EPOCH_PATH", str(self.etc / "system-epoch")))
+            stack.enter_context(patch.object(version_module, "SYSTEM_EPOCH_PATH", str(self.etc / "system-epoch")))
             stack.enter_context(patch.object(module, "SLOT_ID_PATH", str(self.etc / "slot-id")))
             stack.enter_context(patch.object(module, "CMDLINE_PATH", str(self.cmdline)))
             stack.enter_context(patch.object(module, "SYSTEM_DOWNLOAD_DIR", str(self.downloads)))
@@ -6784,3 +6786,39 @@ class TestTheSystemInstall:
         assert unit.journal()[mj.KEY_STEP] == "started"
         assert unit.ran(_RESTART_SELF)
         assert [call[0] for call in release.helper_calls()] == ["install"]
+
+    async def test_a_release_older_than_the_running_system_is_refused_before_anything_moves(
+        self, update_service, tmp_path,
+    ):
+        """Pressed from a stale screen, the offer's `refused: "system"` is
+        checked again on the signed manifest: nothing downloaded, no journal."""
+        unit = MiloUnit(update_service, tmp_path)
+        release = SystemRelease(unit, tmp_path, epoch=1, running_epoch="2")
+        with release.running():
+            result = await update_service._update_milo_app(release.status)
+
+        assert result["success"] is False
+        assert "older than this one's (2)" in result["error"]
+        assert unit.journal() is None
+        assert release.boot_url not in unit.assets.requested
+        assert release.helper_calls() == []
+        assert not unit.ran(lambda argv: argv[0] == "git" and argv[3] in ("fetch", "checkout"))
+
+    async def test_a_failure_once_the_journal_is_open_is_handed_to_the_guard(self, update_service, tmp_path):
+        """Answered as a plain refusal instead, the journal stayed open over a
+        unit that refused every install until its next start, and nothing put
+        the data snapshot back."""
+        from backend.core.updates import milo_journal as mj
+
+        unit = MiloUnit(update_service, tmp_path)
+        release = SystemRelease(unit, tmp_path)
+        with release.running(), patch.object(
+            update_service._systemd, "start", AsyncMock(side_effect=OSError("D-Bus is gone")),
+        ):
+            result = await update_service._update_milo_app(release.status)
+
+        assert result["pending"] is True and result["success"] is False
+        assert "D-Bus is gone" in unit.journal()[mj.KEY_FAILURE]
+        assert unit.journal()[mj.KEY_KIND] == mj.KIND_SYSTEM
+        assert unit.ran(_RESTART_SELF)
+        assert release.helper_calls() == []

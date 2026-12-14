@@ -38,6 +38,24 @@ RELEASES_RETRY_S = 300
 SIGNATURE_CACHE_PREFIX = "signature_"
 # The offer's verdict on whether a return to one commit crosses a data format.
 SCHEMA_CACHE_PREFIX = "schema_"
+# The system epoch of the slot that runs, written into every slot by
+# pi-gen/make-ab-image.sh; absent on a card of the old layout, which runs 0.
+SYSTEM_EPOCH_PATH = "/etc/milo/system-epoch"
+
+
+def running_system_epoch() -> int:
+    """The epoch of the slot that runs: 0 on a card that holds one system."""
+    try:
+        text = Path(SYSTEM_EPOCH_PATH).read_text().strip()
+    except OSError:
+        return 0
+    return int(text) if text.isdigit() else 0
+
+
+def release_system_epoch(manifest) -> int:
+    """The epoch a release's signed manifest carries: 0 for one from before the
+    A/B layout, which carries no system."""
+    return manifest.system.epoch if manifest.system is not None else 0
 # How long the offer waits for the fetch of a release this checkout lacks.
 RELEASE_FETCH_TIMEOUT_S = 60
 
@@ -834,7 +852,8 @@ class VersionService:
             signed = await self.verify_release(tag, listed=True)
             # The commit it names is what the install checks out, so it is
             # what the return check judges, never the tag's local name.
-            verdict = {"status": "success", "commit": signed.commit}
+            verdict = {"status": "success", "commit": signed.commit,
+                       "system_epoch": release_system_epoch(signed)}
         except UnverifiableRelease as e:
             # Logged once per read, not per status read: this is cached. A
             # warning: the row says it, and an error would raise the banner on
@@ -888,6 +907,12 @@ class VersionService:
             it, and a release without one has no signed manifest either. A
             signature that could not be *read* (no network) is a check that
             failed, like the release read itself.
+          * **a release whose system is older than the slot that runs is
+            refused, and says so.** Its app was built for an older system (a
+            kernel, a package set, a layout this slot has moved past), and an
+            app update does not put that system back: `refused: "system"`. A
+            system is fixed forward, like a data format. Judged on the signed
+            manifest's epoch, and again by the install.
           * **a return that would cross a data format is refused, and says
             so.** A withdrawal's return is an ordinary install, and the copy
             of the data from before the withdrawn release was dropped when it
@@ -927,6 +952,9 @@ class VersionService:
             return
         if verdict["status"] != "success":
             result["refused"] = "signature"
+            return
+        if verdict["system_epoch"] < await asyncio.to_thread(running_system_epoch):
+            result["refused"] = "system"
             return
 
         # Installed newer than published: the release moved backwards, which is

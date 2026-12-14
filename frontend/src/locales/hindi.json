@@ -561,6 +561,8 @@
     "refusedSignatureCause": "संस्करण {version} का हस्ताक्षर सत्यापित नहीं हो सका",
     "refusedSchema": "अस्वीकृत: डेटा प्रारूप",
     "refusedSchemaCause": "संस्करण {version} अपना डेटा दूसरे प्रारूप में सहेजता है: उस पर वापस जाने से वर्तमान सेटिंग्स और डेटा खो जाएंगे",
+    "refusedSystem": "अस्वीकृत: सिस्टम",
+    "refusedSystemCause": "संस्करण {version} इससे पुराने सिस्टम के लिए बनाया गया था: Milō उस पर वापस नहीं जाता",
     "dependenciesHint": "ऐप और उसके साथ मान्य किए गए प्रोग्राम संस्करण इंस्टॉल करता है।",
     "clientsHint": "Milō Clients को भी यह मिलता है।",
     "revertTo": "{version} पर लौटें",

@@ -546,6 +546,7 @@ const MILO_STATUS_LABELS = {
   developmentBuild: 'updates.developmentBuild',
   refusedSignature: 'updates.refusedSignature',
   refusedSchema: 'updates.refusedSchema',
+  refusedSystem: 'updates.refusedSystem',
 };
 const miloStatusLabel = computed(() => t(MILO_STATUS_LABELS[miloAction.value] || 'updates.upToDate'));
 
@@ -553,6 +554,7 @@ const miloStatusLabel = computed(() => t(MILO_STATUS_LABELS[miloAction.value] ||
 const MILO_REFUSAL_CAUSES = {
   refusedSignature: 'updates.refusedSignatureCause',
   refusedSchema: 'updates.refusedSchemaCause',
+  refusedSystem: 'updates.refusedSystemCause',
 };
 const miloRefusalCause = computed(() => MILO_REFUSAL_CAUSES[miloAction.value] || null);
 

@@ -561,6 +561,8 @@
     "refusedSignatureCause": "The signature of version {version} could not be verified",
     "refusedSchema": "Refused: data format",
     "refusedSchemaCause": "Version {version} stores its data in another format: going back to it would lose the current settings and data",
+    "refusedSystem": "Refused: system",
+    "refusedSystemCause": "Version {version} was built for an older system than this one: Milō does not go back to it",
     "dependenciesHint": "Installs the app and the program versions validated with it.",
     "clientsHint": "The Milō Clients receive it too.",
     "revertTo": "Back to {version}",

@@ -1177,9 +1177,15 @@ pieces into the other slot (hashing what it writes; a mismatch wipes the slot), 
 root, gives it a filesystem UUID of its own, and carries what is the unit's rather than the
 release's: this card's PARTUUIDs in `cmdline.txt` and `fstab`, the unit's MILO blocks of
 `config.txt` (all but `SYSTEM`, the release's) and its WiFi country token, the machine id, the
-SSH host keys, the `milo`/`milo-client` passwords, the names, the time zone, and whether SSH
-and the kiosk start. `milo-system-update tryboot` reboots into it once; `autoboot.txt` is not
-touched. On the new slot the guard counts the backend's starts as for an app trial, and the
+SSH host keys, the `milo`/`milo-client` passwords, the names, the time zone, the radios'
+state (NetworkManager's switch, systemd-rfkill's saved blocks), the IR remote's keymap, and
+whether SSH and the kiosk start. It writes through the page cache in 64 MiB steps, flushed and
+dropped, at a lower priority, and refuses to run while the running slot is itself on trial
+(the other slot is then the only one the firmware boots), or beside another run of itself.
+`milo-system-update tryboot` reboots into it once; `autoboot.txt` is not touched, and a
+reboot logind refuses leaves no tryboot argument in `/run/systemd/reboot-param` for the next
+ordinary one. A release whose epoch is *below* the running slot's is refused
+(`refused: "system"`): a system is fixed forward. On the new slot the guard counts the backend's starts as for an app trial, and the
 backend commits after `HOLD_S` through `milo-update-guard commit`, which first has
 `milo-system-update commit` rewrite `autoboot.txt` (a rename, the protocol's one non-atomic
 instant) so the firmware boots that slot from then on; the post-commit phase (dependencies,

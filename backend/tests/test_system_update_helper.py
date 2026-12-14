@@ -347,3 +347,133 @@ def test_a_boot_that_is_not_a_tryboot_is_never_rebooted(boot, flag):
         '{"kind": "system", "step": "rebooting", "target_root": 6, "target_tag": "v0.2.0"}')
 
     assert msu.deadline([]) == 0
+
+
+# --------------------------------------------------------------------------- #
+# What the helper refuses, and how it writes.
+# --------------------------------------------------------------------------- #
+
+class CardRead(Exception):
+    """The helper went on to read the card: every refusal before it held."""
+
+
+@pytest.fixture
+def card(tmp_path, monkeypatch):
+    """The helper's view of this boot, with the pieces downloaded and a card
+    that stops the run the moment it is read."""
+    downloads = tmp_path / "system-update"
+    downloads.mkdir()
+    for name in ("boot.img.xz", "root.img.xz"):
+        (downloads / name).write_bytes(b"x")
+    monkeypatch.setattr(msu, "SYSTEM_DOWNLOAD_DIR", str(downloads))
+    monkeypatch.setattr(msu, "TRYBOOT_FLAG", str(tmp_path / "tryboot"))
+    monkeypatch.setattr(msu, "COMMIT_MARKER", str(tmp_path / "run" / "committed"))
+    monkeypatch.setattr(msu, "LOCK_FILE", str(tmp_path / "run" / "lock"))
+    monkeypatch.setattr(msu, "REBOOT_PARAM", str(tmp_path / "reboot-param"))
+
+    def the_card():
+        raise CardRead
+
+    monkeypatch.setattr(msu, "the_card", the_card)
+    args = [str(downloads / "boot.img.xz"), "a" * 64, "1", str(downloads / "root.img.xz"), "b" * 64, "1"]
+
+    def tryboot(value: int):
+        (tmp_path / "tryboot").write_bytes(value.to_bytes(4, "big"))
+
+    return types.SimpleNamespace(tmp=tmp_path, args=args, tryboot=tryboot)
+
+
+@pytest.mark.parametrize("flag", [1, None], ids=["on-trial", "firmware-silent"])
+def test_the_slot_the_firmware_boots_is_never_written_from_a_trial(card, flag):
+    """On a slot on trial, the other slot is the one autoboot.txt names: written
+    over, a cut would leave the card booting a wiped system. A firmware that
+    does not say is refused too: nothing can tell the two cases apart."""
+    if flag is not None:
+        card.tryboot(flag)
+
+    with pytest.raises(msu.Refused, match="on trial"):
+        msu.install(card.args)
+
+
+@pytest.mark.parametrize("committed_in_this_boot", [False, True], ids=["normal-boot", "committed-tryboot"])
+def test_a_slot_the_firmware_boots_for_good_goes_on_to_the_card(card, committed_in_this_boot):
+    card.tryboot(1 if committed_in_this_boot else 0)
+    if committed_in_this_boot:
+        msu.mark_committed()
+
+    with pytest.raises(CardRead):
+        msu.install(card.args)
+
+
+def test_a_second_run_on_the_card_is_refused(card):
+    import fcntl
+
+    card.tryboot(0)
+    (card.tmp / "run").mkdir(exist_ok=True)
+    with open(card.tmp / "run" / "lock", "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with pytest.raises(msu.Refused, match="another milo-system-update"):
+            msu.install(card.args)
+
+
+def test_a_refused_tryboot_leaves_no_argument_for_the_next_reboot(card, monkeypatch):
+    """systemd keeps "0 tryboot" for the reboot(2) call before logind refuses:
+    the next ordinary reboot would then try the other slot, with no trial open."""
+    monkeypatch.setattr(msu, "the_card", lambda: None)
+    monkeypatch.setattr(msu.os, "sync", lambda: None)
+    (card.tmp / "reboot-param").write_text("0 tryboot")
+    monkeypatch.setattr(msu.subprocess, "run", lambda *a, **k: types.SimpleNamespace(
+        returncode=1, stdout="", stderr="Operation inhibited by \"milo-update\""))
+
+    with pytest.raises(msu.Refused, match="Operation inhibited"):
+        msu.tryboot([])
+
+    assert not (card.tmp / "reboot-param").exists()
+
+
+@pytest.mark.parametrize("paired", [True, False])
+def test_the_ir_keymap_is_the_units(tmp_path, paired):
+    """milo-ir-keytable-setup loads it at boot and the backend writes it only
+    when a remote is paired: a slot without it keeps the remote dead."""
+    keymap = "etc/rc_keymaps/milo-apple-remote.toml"
+    trees = {}
+    for name, cmdline, fstab in (("a", RUNNING_CMDLINE, ""), ("b", NEW_CMDLINE, NEW_FSTAB)):
+        trees[name] = _slot(tmp_path / name, cmdline=cmdline, config=NEW_CONFIG, fstab=fstab,
+                            shadow="milo:x:1::::::\n", host_keys={}, identity={})
+    if paired:
+        (trees["a"] / keymap).parent.mkdir(parents=True)
+        (trees["a"] / keymap).write_text("[[protocols]]\nname = 'milo'\n")
+    else:
+        (trees["b"] / keymap).parent.mkdir(parents=True)
+        (trees["b"] / keymap).write_text("a keymap the unit cleared\n")
+
+    msu.carry_unit(str(trees["a"]), str(trees["b"]), str(trees["b"] / "boot" / "firmware"), DISK, 6)
+
+    if paired:
+        assert (trees["b"] / keymap).read_text() == "[[protocols]]\nname = 'milo'\n"
+    else:
+        assert not (trees["b"] / keymap).exists()
+
+
+def test_the_keymap_carried_is_the_one_the_ir_helpers_write_and_load():
+    for helper, variable in (("milo-apply-ir-keymap", "INSTALL_PATH"), ("milo-ir-keytable-setup", "KEYMAP_PATH")):
+        text = (REPO / "rootfs" / "usr" / "local" / "bin" / helper).read_text()
+        path = text.split(f'{variable}="', 1)[1].split('"', 1)[0]
+        assert "/" + msu.UNIT_FILES[0] == path, helper
+
+
+@needs_xz
+def test_a_piece_is_written_whole_through_short_writes_and_flushes(tmp_path, monkeypatch):
+    """os.write may write less than it was given; counted as written, the
+    missing bytes would leave a slot whose digest held over a torn image."""
+    body = os.urandom(3 * 1024 * 1024) + bytes(2 * 1024 * 1024)
+    piece, digest = _piece(tmp_path, body)
+    node = tmp_path / "partition"
+    node.write_bytes(bytes(8 * 1024 * 1024))
+    real_write = os.write
+    monkeypatch.setattr(msu.os, "write", lambda fd, data: real_write(fd, bytes(data[:100_000])))
+    monkeypatch.setattr(msu, "FLUSH_EVERY", 1024 * 1024)
+
+    msu.write_piece(str(piece), digest, len(body), str(node))
+
+    assert node.read_bytes()[:len(body)] == body

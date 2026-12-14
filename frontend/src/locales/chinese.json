@@ -561,6 +561,8 @@
     "refusedSignatureCause": "无法验证版本 {version} 的签名",
     "refusedSchema": "已拒绝：数据格式",
     "refusedSchemaCause": "版本 {version} 以另一种格式保存数据：回退到该版本将丢失当前的设置和数据",
+    "refusedSystem": "已拒绝：系统",
+    "refusedSystemCause": "版本 {version} 是为比当前更旧的系统构建的：Milō 不会回退到该版本",
     "dependenciesHint": "安装应用及与之一同验证的程序版本。",
     "clientsHint": "Milō Clients 也会一并更新。",
     "revertTo": "回到 {version}",
