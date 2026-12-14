@@ -1002,8 +1002,6 @@
       "chooseTitle": "哪台设备改为音箱？",
       "thisDevice": "此设备",
       "otherDevice": "其他 Milō",
-      "older": "较早",
-      "newer": "较新",
       "noAnswer": "它没有响应，无法在此更改。",
       "inServiceSince": "自 {date} 起投入使用",
       "inServiceToday": "今天起投入使用",

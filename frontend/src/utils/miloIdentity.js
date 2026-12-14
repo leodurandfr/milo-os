@@ -13,7 +13,7 @@ function sameLocalDay(a, b) {
 }
 
 /** The in-service instant, or null when the unit has none that parses. */
-export function inServiceDate(identity) {
+function inServiceDate(identity) {
   const since = identity?.in_service_since ? new Date(identity.in_service_since) : null;
   return since && !Number.isNaN(since.getTime()) ? since : null;
 }
@@ -50,17 +50,4 @@ export function identityFacts(identity, { t, locale, now = new Date() }) {
   if (!identity.set_up) facts.push({ id: 'setup', icon: 'settings', text: t('system.hostnameConflict.notSetUp') });
   if (identity.audio_card) facts.push({ id: 'card', icon: 'hardware', text: identity.audio_card });
   return facts;
-}
-
-/**
- * Which of the two went into service first, once both say when: `'self'`,
- * `'other'`, or null when a date is missing or both are the same instant.
- * A fact, not a verdict — the screen labels the cards with it and leaves the
- * choice to the owner.
- */
-export function olderOfTwo(own, other) {
-  const a = inServiceDate(own);
-  const b = inServiceDate(other);
-  if (!a || !b || a.getTime() === b.getTime()) return null;
-  return a < b ? 'self' : 'other';
 }

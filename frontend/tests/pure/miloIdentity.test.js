@@ -9,7 +9,7 @@
  * answer is described with facts nobody sent.
  */
 import { describe, it, expect } from 'vitest';
-import { identityFacts, olderOfTwo } from '@/utils/miloIdentity';
+import { identityFacts } from '@/utils/miloIdentity';
 
 // Names the key and its parameters, so the test reads which wording was chosen.
 const t = (key, params) => (params ? `${key} ${JSON.stringify(params)}` : key);
@@ -55,19 +55,5 @@ describe('identityFacts', () => {
     expect(texts(identityFacts(unit({ speakers: 0 }), { t, locale: 'en' }))).toContain(`${K}noSpeakers`);
     expect(texts(identityFacts(unit({ speakers: 2 }), { t, locale: 'en' })))
       .toContain(`${K}speakers ${JSON.stringify({ count: 2 })}`);
-  });
-});
-
-describe('olderOfTwo', () => {
-  const at = (iso) => unit({ in_service_since: iso });
-
-  it('names the unit that went into service first, from either side', () => {
-    expect(olderOfTwo(at('2026-11-22T17:08:54+00:00'), at('2026-12-12T08:00:00+00:00'))).toBe('self');
-    expect(olderOfTwo(at('2026-12-12T08:00:00+00:00'), at('2026-11-22T17:08:54+00:00'))).toBe('other');
-  });
-
-  it('labels neither when a date is missing, or the other did not answer', () => {
-    expect(olderOfTwo(at(null), at('2026-11-22T17:08:54+00:00'))).toBeNull();
-    expect(olderOfTwo(at('2026-11-22T17:08:54+00:00'), null)).toBeNull();
   });
 });

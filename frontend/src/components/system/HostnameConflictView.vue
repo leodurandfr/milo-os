@@ -35,18 +35,15 @@
       <div class="conflict-card__body">
         <div class="units" :class="{ 'units--single': units.length === 1 }">
           <article v-for="unit in units" :key="unit.role" class="unit" :class="`unit--${unit.role}`">
-            <!-- The name first, the age beside it; which device and its
-                 address on one line under it. -->
+            <!-- The name first, which device it is beside it, its address under
+                 it. The role is what a press costs: on this device, the screen
+                 in hand restarts. Which came first is the in-service line's to
+                 say, not a color's. -->
             <header class="unit-header">
               <p class="heading-4 unit-name">{{ unit.name }}</p>
-              <!-- Green on the older one: the server in use until the other arrived,
-                   most often the one to keep. A hint, never a choice made. -->
-              <Badge v-if="unit.age" :tone="unit.older ? 'success' : 'brand'">{{ unit.age }}</Badge>
+              <Badge :tone="unit.role === 'self' ? 'brand' : 'neutral'">{{ unit.label }}</Badge>
             </header>
-            <p class="text-mono-small unit-meta">
-              <span>{{ unit.label }}</span>
-              <span v-if="unit.ip">{{ unit.ip }}</span>
-            </p>
+            <p v-if="unit.ip" class="text-mono-small unit-meta">{{ unit.ip }}</p>
 
             <ul v-if="unit.facts.length" class="unit-facts">
               <li v-for="fact in unit.facts" :key="fact.id" class="text-body-small unit-fact">
@@ -117,7 +114,7 @@ import { useSetupReset } from '@/composables/useSetupReset';
 import { useOtherMiloConversion } from '@/composables/useOtherMiloConversion';
 import { preloadNetworkStatus, useNetwork } from '@/composables/useNetwork';
 import { bcp47For } from '@/constants/countries';
-import { identityFacts, olderOfTwo } from '@/utils/miloIdentity';
+import { identityFacts } from '@/utils/miloIdentity';
 
 const { t, currentLanguage } = useI18n();
 const systemStore = useSystemStore();
@@ -168,18 +165,11 @@ function speakerLabel(unit) {
 const units = computed(() => {
   const locale = bcp47For(currentLanguage.value);
   const other = otherMilo.value;
-  const older = other ? olderOfTwo(ownIdentity.value, other.identity) : null;
-  const ageOf = (role) => {
-    if (!older) return null;
-    return t(older === role ? 'system.hostnameConflict.older' : 'system.hostnameConflict.newer');
-  };
   const list = [{
     role: 'self',
     label: t('system.hostnameConflict.thisDevice'),
     name: systemStore.advertisedName || '?',
     ip: systemStore.localIp,
-    age: ageOf('self'),
-    older: older === 'self',
     facts: identityFacts(ownIdentity.value, { t, locale }),
     wired: networkStatus.value.ethernet.connected,
     silent: false,
@@ -191,8 +181,6 @@ const units = computed(() => {
       label: t('system.hostnameConflict.otherDevice'),
       name: other.name,
       ip: other.ip,
-      age: ageOf('other'),
-      older: older === 'other',
       facts: identityFacts(other.identity, { t, locale }),
       // While its restart is followed, the other answers nothing for a while:
       // the card keeps its running button rather than turning silent.
@@ -360,9 +348,6 @@ function shutdownLabel(role) {
 }
 
 .unit-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-03);
   margin-top: var(--space-01);
   color: var(--color-text-secondary);
 }

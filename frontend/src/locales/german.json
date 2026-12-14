@@ -1002,8 +1002,6 @@
       "chooseTitle": "Welches Gerät wird ein Lautsprecher?",
       "thisDevice": "Dieses Gerät",
       "otherDevice": "Weiteres Milō",
-      "older": "Älter",
-      "newer": "Neuer",
       "noAnswer": "Es hat nicht geantwortet und kann von hier aus nicht geändert werden.",
       "inServiceSince": "In Betrieb seit {date}",
       "inServiceToday": "Seit heute in Betrieb",

@@ -1002,8 +1002,6 @@
       "chooseTitle": "कौन सा डिवाइस स्पीकर बनेगा?",
       "thisDevice": "यह डिवाइस",
       "otherDevice": "अन्य Milō",
-      "older": "पुराना",
-      "newer": "नया",
       "noAnswer": "इसने जवाब नहीं दिया, इसलिए इसे यहाँ से नहीं बदला जा सकता।",
       "inServiceSince": "{date} से सेवा में",
       "inServiceToday": "आज से सेवा में",

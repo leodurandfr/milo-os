@@ -1002,8 +1002,6 @@
       "chooseTitle": "Which device becomes a speaker?",
       "thisDevice": "This device",
       "otherDevice": "Other Milō",
-      "older": "Older",
-      "newer": "Newer",
       "noAnswer": "It didn't answer, so it can't be changed from here.",
       "inServiceSince": "In service since {date}",
       "inServiceToday": "In service since today",

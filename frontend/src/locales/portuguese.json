@@ -1002,8 +1002,6 @@
       "chooseTitle": "Que dispositivo se torna uma coluna?",
       "thisDevice": "Este dispositivo",
       "otherDevice": "Outro Milō",
-      "older": "Mais antigo",
-      "newer": "Mais recente",
       "noAnswer": "Não respondeu: não pode ser alterado a partir daqui.",
       "inServiceSince": "Em serviço desde {date}",
       "inServiceToday": "Em serviço desde hoje",
