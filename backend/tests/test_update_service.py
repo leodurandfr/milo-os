@@ -254,6 +254,20 @@ class TestProgramUpdateListener:
         assert heard == []
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("success", [True, False])
+    async def test_the_end_of_a_milo_update_is_told_under_the_name_the_installs_read(
+            self, update_service, success):
+        """A Milō update holds every install (`milo_update_holds_installs`);
+        its end, whatever it gave, is what asks for the ones refused under it
+        again — or a system update's new slot stays without go-librespot until
+        the next boot."""
+        from backend.core.installs.service import MILO_PROGRAM
+        heard = []
+        update_service.add_program_update_listener(lambda key, running: heard.append((key, running)))
+        await update_service._notify_milo_complete(success)
+        assert heard == [(MILO_PROGRAM, False)]
+
+    @pytest.mark.asyncio
     async def test_a_listener_that_raises_does_not_stop_the_update(self, update_service):
         def broken(key, running):
             raise RuntimeError("boom")

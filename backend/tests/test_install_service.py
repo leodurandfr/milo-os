@@ -23,7 +23,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from backend.core.installs.registry import COMPONENTS, Component, Installer
-from backend.core.installs.service import InstallService
+from backend.core.installs.service import MILO_PROGRAM, InstallService
 from backend.core.models.audio_state import AudioSource, ConnectivityLevel
 
 
@@ -232,6 +232,30 @@ async def test_a_failed_install_says_so_and_waits_for_the_next_trigger(
 
     getattr(installs, how).clear()
     link.comes_back()
+    await until(lambda: service.reason(AudioSource.SPOTIFY) is None)
+    await idle(service)
+    assert installs.calls == ["daemon-spotify", "daemon-spotify"]
+
+
+async def test_an_install_a_milo_update_refused_runs_once_the_update_ends(
+        tmp_path, mock_settings_service):
+    """A Milō update holds every install while it runs, and the first start of
+    a system update's new slot — which carries no go-librespot — meets its
+    trial. Measured on Bureau (v0.1.7 -> v0.1.8): Spotify read "download
+    failed" until the next boot, since no other trigger came. The update's end
+    is that trigger."""
+    service, installs, _, _ = make(tmp_path, mock_settings_service)
+    installs.failing.add("daemon-spotify")
+
+    await service.initialize()
+    await until(lambda: service.reason(AudioSource.SPOTIFY) == "download_failed")
+
+    installs.failing.clear()
+    installs.updates.tell(MILO_PROGRAM, True)
+    await asyncio.sleep(0.02)
+    assert installs.calls == ["daemon-spotify"], "the start of a Milō update is no trigger"
+
+    installs.updates.tell(MILO_PROGRAM, False)
     await until(lambda: service.reason(AudioSource.SPOTIFY) is None)
     await idle(service)
     assert installs.calls == ["daemon-spotify", "daemon-spotify"]

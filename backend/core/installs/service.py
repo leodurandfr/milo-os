@@ -3,7 +3,10 @@
 
 A component is installed when a source the Dock enables needs it and it is
 not there: at the backend's start, again whenever the link comes back to full
-connectivity, and first of all when its source is selected — that selection
+connectivity, again once a Milō update has ended (it holds every install while
+it runs, so one refused under it is asked for again: a system update's new
+slot carries none of them, and its first start meets the trial), and first of
+all when its source is selected — that selection
 moves it to the head of the queue and fails, as a start that cannot run, and
 the source is selected again by itself once the component lands, if it is
 still the one selected and its start still failed (the transition decides
@@ -47,6 +50,9 @@ logger = logging.getLogger(__name__)
 # How long an unknown level holds the queue before it fails open: NetworkManager
 # answers within seconds of the backend's start when it answers at all.
 UNKNOWN_GRACE_S = 90.0
+
+# The program key under which UpdateService tells the end of a Milō update.
+MILO_PROGRAM = "milo"
 
 
 def failure_cause(output: str) -> str:
@@ -228,9 +234,12 @@ class InstallService:
             self._bg.spawn(self._queue_wanted(), label="link-back")
 
     def _on_program_update(self, key: str, running: bool) -> None:
-        """An in-app update of `key` started or ended (UpdateService)."""
+        """An in-app update of `key` started or ended (UpdateService). The end
+        of Milō's own (`MILO_PROGRAM`) frees the installs it held."""
         component = self._components.get(key)
         if component is None:
+            if key == MILO_PROGRAM and not running:
+                self._bg.spawn(self._queue_wanted(), label="milo-update-ended")
             return
         if running:
             self._state[key] = InstallState.UPDATING

@@ -313,9 +313,11 @@ class UpdateService(VersionService):
 
     def add_program_update_listener(self, listener: ProgramUpdateListener) -> None:
         """Who hears a dependency's install flow start and end — the route's
-        or a Milō update's reconciliation alike (`_dispatch_update`). The
-        installs a unit makes for itself (`core/installs/`) read it: a source
-        whose daemon is being replaced says so, and is not started under it."""
+        or a Milō update's reconciliation alike (`_dispatch_update`) — and the
+        end of a Milō update itself, as `("milo", False)`. The installs a unit
+        makes for itself (`core/installs/`) read it: a source whose daemon is
+        being replaced says so, and is not started under it, and what a Milō
+        update held is installed once it ends."""
         self._program_update_listeners.append(listener)
 
     def _tell_program_update(self, program_key: str, running: bool) -> None:
@@ -1015,6 +1017,10 @@ class UpdateService(VersionService):
             self.update_logger.warning(f"Where the Milo update's post-commit phase stands was not recorded: {e}")
 
     async def _notify_milo_complete(self, success: bool) -> None:
+        # The installs held while it ran are free again, whatever it gave
+        # (`milo_update_holds_installs`): a component refused under it is asked
+        # for again now, not at the next boot.
+        self._tell_program_update("milo", False)
         if self._on_milo_complete is not None:
             try:
                 await self._on_milo_complete(success)
