@@ -182,12 +182,6 @@ fi
 
 backup_config
 
-# Ensure usb_max_current_enable is present, ahead of the managed blocks so the
-# next apply finds them after it, where this one leaves them.
-if ! grep -q "usb_max_current_enable=1" "$CONFIG_FILE"; then
-    echo "usb_max_current_enable=1" >> "$CONFIG_FILE"
-fi
-
 # =============================================================================
 # Audio configuration
 # =============================================================================

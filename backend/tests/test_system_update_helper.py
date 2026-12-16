@@ -161,6 +161,43 @@ def test_the_managed_blocks_are_read_from_the_writer_of_the_running_slot():
     assert msu.managed_blocks(str(REPO / "no-such-tree")) == frozenset()
 
 
+def _config_appends(writer: str) -> list[str]:
+    """What each append to config.txt in the hardware writer opens with: the
+    first non-blank line of a heredoc, or the appending line itself."""
+    lines = writer.splitlines()
+    opened = []
+    for i, line in enumerate(lines):
+        if '>> "$CONFIG_FILE"' not in line:
+            continue
+        if "<< EOF" not in line:
+            opened.append(line.strip())
+            continue
+        body = (b.strip() for b in lines[i + 1:])
+        opened.append(next(b for b in body if b))
+    return opened
+
+
+def test_the_hardware_writer_puts_nothing_in_config_txt_outside_a_block_it_manages():
+    """A slot install carries config.txt's MILO blocks from the running slot
+    and nothing else, so a line milo-apply-hardware appends outside one is lost
+    at the first system update. Measured: `usb_max_current_enable=1` went that
+    way and an Apple SuperDrive, back at 600 mA, was cut off at every spin-up.
+    A setting every unit holds belongs in the manifest's SYSTEM_CONFIG_TXT."""
+    writer = (REPO / "rootfs" / msu.HARDWARE_WRITER).read_text()
+    managed = msu.managed_blocks(str(REPO / "rootfs"))
+    opened = _config_appends(writer)
+    assert len(opened) >= 4, opened
+    for first in opened:
+        name = first.removeprefix("# BEGIN MILO ")
+        assert first != name and name in managed, f"config.txt append outside a managed block: {first}"
+
+
+def test_the_append_extractor_sees_a_line_outside_a_block():
+    """Red on the drift it guards: the append that lost the USB current limit."""
+    writer = 'backup_config\necho "usb_max_current_enable=1" >> "$CONFIG_FILE"\n'
+    assert _config_appends(writer) == ['echo "usb_max_current_enable=1" >> "$CONFIG_FILE"']
+
+
 def test_the_two_accounts_keep_their_passwords():
     """The factory password back is SSH refused (opening it is refused while
     the factory password is in place) and the owner's password forgotten."""
