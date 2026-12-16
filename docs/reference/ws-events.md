@@ -5,7 +5,7 @@
 
 Every frame on `/ws` is an envelope `{category, type, origin, data, timestamp}`. `data` is the event's payload, described below; `origin` is its `source` field when it has one, else the category; `timestamp` is UTC seconds since the epoch. Besides these events the server sends `{"category": "system", "type": "ping", "timestamp": …}` every 30 seconds, with no `data`.
 
-77 `(category, type)` pairs. **Contracted** marks what Milo-Mac or Milo-iOS relies on: a change to it is listed under *API and integration changes* in the release notes. Everything else is **internal** and may change in any release. See [Integration](../integration.md#stability).
+79 `(category, type)` pairs. **Contracted** marks what Milo-Mac or Milo-iOS relies on: a change to it is listed under *API and integration changes* in the release notes. Everything else is **internal** and may change in any release. See [Integration](../integration.md#stability).
 
 | Event | Stability |
 |---|---|
@@ -79,10 +79,12 @@ Every frame on `/ws` is an envelope `{category, type, origin, data, timestamp}`.
 | [`programs/program_update_progress`](#programsprogram_update_progress) | internal |
 | [`programs/satellite_update_progress`](#programssatellite_update_progress) | internal |
 | [`programs/satellite_app_update_progress`](#programssatellite_app_update_progress) | internal |
+| [`programs/satellite_system_update_progress`](#programssatellite_system_update_progress) | internal |
 | [`programs/satellite_camilladsp_update_progress`](#programssatellite_camilladsp_update_progress) | internal |
 | [`programs/program_update_complete`](#programsprogram_update_complete) | internal |
 | [`programs/satellite_update_complete`](#programssatellite_update_complete) | internal |
 | [`programs/satellite_app_update_complete`](#programssatellite_app_update_complete) | internal |
+| [`programs/satellite_system_update_complete`](#programssatellite_system_update_complete) | internal |
 | [`programs/satellite_camilladsp_update_complete`](#programssatellite_camilladsp_update_complete) | internal |
 | [`programs/milo_update_notice_dismissed`](#programsmilo_update_notice_dismissed) | internal |
 | [`programs/availability_changed`](#programsavailability_changed) | internal |
@@ -822,6 +824,16 @@ An update of a satellite's Milō app is running.
 | `source` | "satellite_update" |
 | `mac_id` | string |
 
+### programs/satellite_system_update_progress
+
+A system order runs on a satellite: this server's release written into its other system slot (an update, a repair or a factory reset).
+
+| Field | Type |
+|---|---|
+| `status` | "updating" |
+| `source` | "satellite_update" |
+| `mac_id` | string |
+
 ### programs/satellite_camilladsp_update_progress
 
 An update of a satellite's CamillaDSP is running.
@@ -858,6 +870,18 @@ An update of a satellite's multiroom player (snapclient) finished; `success` say
 ### programs/satellite_app_update_complete
 
 An update of a satellite's Milō app finished; `success` says whether it worked, `verdict` how it ended (`committed`, `rolled_back` — the satellite went back to its previous version —, `did_not_return` or `rejected`) and `detail` the satellite's own error line, if any.
+
+| Field | Type |
+|---|---|
+| `success` | boolean |
+| `source` | "satellite_update" |
+| `mac_id` | string |
+| `verdict` | "committed" \| "rolled_back" \| "did_not_return" \| "rejected" \| null |
+| `detail` | string \| null |
+
+### programs/satellite_system_update_complete
+
+A system order on a satellite ended; `success` says whether the new system holds, `verdict` how it ended (`committed`, `rolled_back` — the satellite came back to the system it ran —, `did_not_return` or `rejected`, nothing moved) and `detail` the satellite's own line.
 
 | Field | Type |
 |---|---|

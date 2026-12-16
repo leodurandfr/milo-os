@@ -64,3 +64,11 @@ milo-client ALL=(root) NOPASSWD: /usr/local/bin/milo-client-join-wifi ""
 # All three stdin helpers refuse an argument themselves as well, and
 # test_privileged_exec_contract.py holds the two sides equal.
 milo-client ALL=(root) NOPASSWD: /usr/local/bin/milo-client-set-timezone ""
+# A system order from the server (app/services/system_update.py): the server's
+# release written into the other slot (`install`), booted once (`tryboot`),
+# then kept (`commit`). Bare, like milo-client-deploy-update: the install's
+# arguments are paths, digests and sizes no grant can spell, and the helper
+# checks them itself (pieces read from its download directory only, each
+# hashed as it is written). It writes a whole system, so it is root for
+# whoever holds this unit's server secret, as the app update already is.
+milo-client ALL=(root) NOPASSWD: /usr/local/bin/milo-system-update

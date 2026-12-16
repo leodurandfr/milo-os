@@ -191,6 +191,7 @@ describe('WS payload semantics', () => {
     'programs.satellite_app_update_complete',
     'programs.satellite_update_complete',
     'programs.satellite_camilladsp_update_complete',
+    'programs.satellite_system_update_complete',
   ])('%s knows exactly the verdicts the backend sends', (key) => {
     // A verdict the schema lacks rejects the whole completion: the spinner is
     // never cleared and the satellite's failure never reaches its row. One it

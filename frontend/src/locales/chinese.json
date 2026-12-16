@@ -216,7 +216,17 @@
     "deleteSystemDetailsZone": "它的均衡器和延迟将一并删除，区域「{zone}」及其名称和分频频率也将一并删除：另一台音箱将重新单独播放。此操作无法撤销。",
     "offline": "离线",
     "defaultSpeakerName": "音箱",
-    "externalVolume": "音量未由 Milō 管理"
+    "externalVolume": "音量未由 Milō 管理",
+    "system": {
+      "title": "系统",
+      "description": "由音箱将此服务器的 Milō 版本写入其存储卡上的备用系统；随后音箱重新启动，所在房间的声音将中断约十分钟。恢复出厂设置会清除其设置：通过网线连接时，它会自动重新加入此服务器。",
+      "update": "更新系统",
+      "repair": "修复系统",
+      "factoryReset": "恢复出厂设置",
+      "confirm": "确认？",
+      "running": "进行中…",
+      "failed": "上一次系统操作未完成"
+    }
   },
   "equalizer": {
     "title": "均衡器",

@@ -155,6 +155,27 @@
         </SectionCard>
       </template>
 
+      <!-- Its system (remote A/B clients only): this server's release written
+           into the speaker's spare system slot, downloaded and verified by the
+           speaker itself. The offer beside the factory reset is the server's:
+           an update while the speaker's system is older, else a repair. -->
+      <SectionCard v-if="!client?.is_local && satelliteSystem" :title="t('multiroom.system.title')"
+        :description="t('multiroom.system.description')">
+        <div class="system-actions">
+          <Button v-if="satelliteSystem.offer" variant="tinted" size="small"
+            :loading="systemOrdering" :disabled="systemOrdering"
+            @click="pressSystem(satelliteSystem.offer)">
+            {{ systemLabel(satelliteSystem.offer) }}
+          </Button>
+          <Button variant="important" size="small" :loading="systemOrdering" :disabled="systemOrdering"
+            @click="pressSystem('factory_reset')">
+            {{ systemLabel('factory_reset') }}
+          </Button>
+        </div>
+        <NoticeBox v-if="systemFailure" :detail="systemFailure.detail">{{ t('multiroom.system.failed') }}</NoticeBox>
+        <SettingsRefusal :detail="startRefusal">{{ t('settings.actionFailed') }}</SettingsRefusal>
+      </SectionCard>
+
       <!-- Client Info -->
       <SectionCard :title="t('multiroom.systemInfo')">
         <div class="info-grid">
@@ -213,6 +234,7 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
+import { storeToRefs } from 'pinia';
 import { useTimer } from '@/composables/useTimer';
 import { useI18n } from '@/services/i18n';
 import { useSnapcastStore } from '@/stores/snapcastStore';
@@ -238,6 +260,7 @@ import SettingItem from '@/components/settings/SettingItem.vue';
 import NoticeBox from '@/components/ui/NoticeBox.vue';
 import SettingsRefusal from '@/components/settings/SettingsRefusal.vue';
 import SshSection from '@/components/settings/categories/SshSection.vue';
+import { useUpdatesStore } from '@/stores/updatesStore';
 import { useHeldWhileClosed } from '@/composables/useHeldWhileClosed';
 
 const props = defineProps({
@@ -310,6 +333,38 @@ function sayRecordedOn(status) {
 // null until the satellite answered, and for good on one whose app predates the
 // route (the rows stay hidden).
 const networkState = ref(null);
+
+const updatesStore = useUpdatesStore();
+const { startRefusal } = storeToRefs(updatesStore);
+
+// The speaker's system, as GET /api/programs/satellites reads it: shown only
+// for a speaker on a card of two system slots.
+const satelliteSystem = computed(() => {
+  const row = updatesStore.satelliteByMacId[props.macId];
+  if (!row?.system || ![5, 6].includes(row.system.root)) return null;
+  return { offer: row.system_offer ?? null };
+});
+const systemOrdering = computed(() => updatesStore.isSatelliteSystemUpdating(props.macId));
+const systemFailure = computed(() => updatesStore.satelliteSystemFailure(props.macId));
+// Two presses, like every action that restarts a room: the first arms it.
+const armedSystemAction = ref(null);
+const SYSTEM_LABELS = {
+  update: 'multiroom.system.update',
+  repair: 'multiroom.system.repair',
+  factory_reset: 'multiroom.system.factoryReset',
+};
+function systemLabel(action) {
+  if (systemOrdering.value) return t('multiroom.system.running');
+  return armedSystemAction.value === action ? t('multiroom.system.confirm') : t(SYSTEM_LABELS[action]);
+}
+async function pressSystem(action) {
+  if (armedSystemAction.value !== action) {
+    armedSystemAction.value = action;
+    return;
+  }
+  armedSystemAction.value = null;
+  await updatesStore.startSatelliteSystemOrder(props.macId, action);
+}
 
 const client = computed(() =>
   snapcastStore.clients.find(c => c.mac_id === props.macId)
@@ -761,6 +816,9 @@ watch(
 );
 
 onMounted(() => {
+  // The System section reads the satellites' rows, loaded by the update
+  // screen; a panel opened first loads them itself.
+  if (!client.value?.is_local && updatesStore.satellites === null) updatesStore.loadSatellites();
   if (client.value) {
     clientName.value = client.value.name || client.value.host;
     originalClientName.value = clientName.value;
@@ -778,6 +836,12 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.system-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-02);
+}
+
 .skeleton-dropdown {
   flex: 1;
   display: flex;

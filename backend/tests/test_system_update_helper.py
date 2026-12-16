@@ -541,6 +541,9 @@ if os.path.exists(fail) and "--lazy" not in args:
     sys.exit(int(open(fail).read() or 1))
 if name == "sfdisk":
     print(open(os.path.join(CARD, "table.json")).read())
+elif name == "mount" and args[0] == "--bind":
+    with open(os.path.join(CARD, "mounts"), "a") as f:
+        f.write(args[2] + " bind\n")
 elif name == "mount":
     options = args[args.index("-o") + 1] if "-o" in args else ""
     with open(os.path.join(CARD, "mount-options"), "a") as f:
@@ -560,12 +563,19 @@ elif name == "umount":
     kind = dict(mounts)[where]
     with open(os.path.join(CARD, "mounts"), "w") as f:
         f.writelines(w + " " + k + "\n" for w, k in mounts if w != where)
+    if kind == "bind":
+        sys.exit(0)
     shutil.copytree(where, os.path.join(CARD, "written", kind), symlinks=True, dirs_exist_ok=True)
     for entry in os.listdir(where):
         path = os.path.join(where, entry)
         shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
 elif name == "systemctl" and args[0] == "is-enabled":
-    print("enabled" if args[1] == "ssh.service" else "disabled")
+    enabled = os.path.join(CARD, "enabled-units")
+    units = open(enabled).read().split() if os.path.exists(enabled) else ["ssh.service"]
+    print("enabled" if args[1] in units else "disabled")
+elif name == "chroot":
+    with open(os.path.join(CARD, "chroot-mounts"), "w") as f:
+        f.write(open(os.path.join(CARD, "mounts")).read())
 '''
 
 
@@ -616,7 +626,7 @@ class Card:
 
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
-        for name in ("sfdisk", "mount", "umount", "e2fsck", "resize2fs", "tune2fs", "systemctl"):
+        for name in ("sfdisk", "mount", "umount", "e2fsck", "resize2fs", "tune2fs", "systemctl", "chroot"):
             stub = bin_dir / name
             stub.write_text(STUB.format(card=str(self.card)))
             stub.chmod(0o755)
@@ -1035,3 +1045,49 @@ def test_fall_back_is_refused_on_a_trial(tmp_path, monkeypatch):
     with pytest.raises(msu.Refused, match="on trial"):
         msu.fall_back([])
     assert card.ran("mount") == []
+
+
+@needs_xz
+@pytest.mark.parametrize("satellite", [True, False], ids=["satellite", "server"])
+def test_a_satellites_new_slot_is_made_a_satellite_by_its_own_conversion(tmp_path, monkeypatch, satellite):
+    """The pieces are the image's, a server: left so, the satellite's first boot
+    of its new system is a server's, a trial that cannot reboot to convert. Its
+    own conversion runs in its chroot, with what the chroot needs mounted, and
+    nothing is left mounted after."""
+    card = Card(tmp_path, monkeypatch, 5)
+    if satellite:
+        (card.card / "enabled-units").write_text("ssh.service milo-client.service\n")
+
+    assert msu.install(card.pieces(BOOT_BODY, ROOT_BODY)) == 0
+
+    chroots = card.ran("chroot")
+    if not satellite:
+        assert chroots == []
+        return
+    new = card.ran("mount")[0][1]
+    assert chroots == [[new, *msu.CLIENT_ROLE]]
+    during = (card.card / "chroot-mounts").read_text()
+    assert all(f"{new}/{name} bind" in during for name in msu.CHROOT_BINDS)
+    assert f"{new}/boot/firmware boot" in during, "config.txt is the new slot's own"
+    assert card.mounted_now() == []
+
+
+@needs_xz
+def test_a_conversion_that_fails_wipes_the_slot(tmp_path, monkeypatch):
+    card = Card(tmp_path, monkeypatch, 5)
+    (card.card / "enabled-units").write_text("milo-client.service\n")
+    card.fail("chroot")
+
+    with pytest.raises(msu.Refused, match="could not be made a satellite"):
+        msu.install(card.pieces(BOOT_BODY, ROOT_BODY))
+
+    assert card.partition(6)[:1024 * 1024] == bytes(1024 * 1024)
+    assert card.mounted_now() == []
+
+
+def test_the_conversion_the_helper_runs_is_one_milo_first_boot_answers():
+    """`apply-client-role` is a word two programs spell: renamed in one, the
+    chroot runs the whole first boot (role detection, a reboot) in a slot."""
+    first_boot = (REPO / "rootfs" / "usr" / "local" / "bin" / "milo-first-boot").read_text()
+    assert msu.CLIENT_ROLE[0] == "/usr/local/bin/milo-first-boot"
+    assert f'"${{1:-}}" == "{msu.CLIENT_ROLE[1]}"' in first_boot

@@ -41,7 +41,8 @@ def create_health_router(
     equalizer_service: EqualizerService,
     snapclient_service: SnapclientService,
     app_update_service: AppUpdateService,
-    camilladsp_update_service: CamillaDSPUpdateService
+    camilladsp_update_service: CamillaDSPUpdateService,
+    system_update_service=None,
 ) -> APIRouter:
     """Creates health router with injected dependencies."""
     router = APIRouter(tags=["health"])
@@ -94,6 +95,10 @@ def create_health_router(
                 "update_in_progress": camilladsp_update_service.update_in_progress
             },
             "update_in_progress": snapclient_service.update_in_progress,
+            # Its system (services/system_update.py): the epoch the server
+            # compares to its own, and the last system order's outcome.
+            "system": (await asyncio.to_thread(system_update_service.state)
+                       if system_update_service is not None else None),
             "timestamp": int(time.time())
         }
 

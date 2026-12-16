@@ -13,6 +13,7 @@ import re
 import tarfile
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
@@ -142,6 +143,17 @@ def _settled_on(payload: Optional[str], satellite: Dict[str, Any]) -> bool:
     )
 
 
+# A system order (`order_system`): the satellite downloads 1.3 GB, writes a
+# slot (minutes on an SD card), reboots and holds 120 s; a trial that fails
+# comes back only at its 15-minute deadline, then reboots again. Silence is the
+# reboot, so it is allowed past that deadline.
+SYSTEM_ORDER_POST_TIMEOUT_S = 30
+SYSTEM_ORDER_POLL_S = 10
+SYSTEM_ORDER_CEILING_S = 60 * 60
+SYSTEM_ORDER_SILENCE_S = 25 * 60
+SYSTEM_ACTIONS = ("update", "repair", "factory_reset")
+
+
 def _program_result(
     verdict: SatelliteUpdateVerdict,
     detail: Optional[str] = None,
@@ -254,6 +266,7 @@ class SatelliteUpdateService:
                 "app_last_update": result.get("app_last_update"),
                 "app_started_at": result.get("app_started_at"),
                 "camilladsp_version": result.get("camilladsp_version"),
+                "system": result.get("system"),
                 "online": True,
                 "uptime": result.get("uptime"),
                 "snapclient_running": result.get("running", False)
@@ -283,7 +296,11 @@ class SatelliteUpdateService:
                         "app_trial": bool(data.get("app", {}).get("trial")),
                         "app_last_update": data.get("app", {}).get("last_update"),
                         "app_started_at": data.get("app", {}).get("started_at"),
-                        "camilladsp_version": data.get("camilladsp", {}).get("version")
+                        "camilladsp_version": data.get("camilladsp", {}).get("version"),
+                        # Its system: epoch, slot, the order under way and the
+                        # last one's outcome (services/system_update.py). None
+                        # from an app that predates system orders.
+                        "system": data.get("system") if isinstance(data.get("system"), dict) else None,
                     }
 
         return {"online": False}
@@ -392,6 +409,107 @@ class SatelliteUpdateService:
                 message=f"Satellite {mac_id} already runs {label} {target_version}",
             )
         return _program_result("rejected", data.get("message") or "Update failed")
+
+    async def order_system(
+        self, mac_id: str, action: str, release_of: Callable[[], Awaitable[Dict[str, Any]]],
+    ) -> Dict[str, Any]:
+        """Have a satellite write `release` (this server's) into its other
+        system slot: `update`, `repair` or `factory_reset`
+        (milo-client/app/services/system_update.py). The satellite downloads
+        and verifies the pieces itself; this sends the order, signed, and
+        follows it to its end.
+
+        `release_of()` answers the release (`UpdateService.satellite_release`),
+        or raises when this server has none to send: `tag`, `manifest_url` (the
+        signed manifest; the pieces sit
+        beside it), `sizes` (each piece's, as the release lists it), and the
+        app identity it runs once the new system holds (`version`, `payload`).
+        The result carries `verdict` and `detail`, as an app push's does.
+        """
+        if action not in SYSTEM_ACTIONS:
+            return _program_result("rejected", f"not a system order: {action}")
+        try:
+            release = await release_of()
+        except Exception as e:
+            detail = _describe_error(e)
+            return _program_result("rejected", detail, error=f"No system to send to {mac_id}: {detail}")
+        try:
+            satellites = await self.discover_satellites(include_offline=True)
+            satellite = next((s for s in satellites if s["mac_id"] == mac_id), None)
+            if not satellite:
+                return _program_result("rejected", error=f"Satellite {mac_id} not found or offline")
+            if self._satellite_secret is None:
+                raise SatelliteSecretUnavailable("no satellite key is wired into this server")
+            before = satellite.get("system") or {}
+            ip = satellite["ip"]
+            order_id = uuid.uuid4().hex
+            url = f"http://{ip}:{self.satellite_api_port}/api/system/slots/install"
+            headers = await self._satellite_secret.headers(mac_id)
+            body = {
+                "order_id": order_id, "action": action, "tag": release["tag"],
+                "manifest_url": release["manifest_url"], "sizes": release["sizes"],
+                "version": release["version"], "payload": release["payload"],
+            }
+            timeout = aiohttp.ClientTimeout(total=SYSTEM_ORDER_POST_TIMEOUT_S)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(url, json=body, headers=headers) as response:
+                    if response.status != 200:
+                        detail = f"HTTP {response.status} - {_refusal_text(await response.text())}"
+                        return _program_result(
+                            "rejected", detail, error=f"Satellite refused the system {action}: {detail}",
+                        )
+        except Exception as e:
+            detail = _describe_error(e)
+            return _program_result(
+                "rejected", detail, error=f"The system {action} of satellite {mac_id} was not sent: {detail}",
+            )
+        try:
+            return await self._wait_for_system_order(mac_id, ip, order_id, action, before.get("root"))
+        except Exception as e:
+            detail = _describe_error(e)
+            return _program_result(
+                "did_not_return", detail, error=f"Following satellite {mac_id}'s system {action} failed: {detail}",
+            )
+
+    async def _wait_for_system_order(
+        self, mac_id: str, ip: str, order_id: str, action: str, origin_root: Optional[int],
+    ) -> Dict[str, Any]:
+        """Until the satellite says how the order ended (`last.order_id`), or,
+        for a factory reset, whose trial formats the record away, until it
+        answers from the other slot with no record at all."""
+        elapsed = silent = 0
+        last_seen = "no answer yet"
+        while elapsed < SYSTEM_ORDER_CEILING_S:
+            await asyncio.sleep(SYSTEM_ORDER_POLL_S)
+            elapsed += SYSTEM_ORDER_POLL_S
+            ip = self._registry_ip(mac_id) or ip
+            try:
+                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as session:
+                    answer = await self._json_of(
+                        session.get(f"http://{ip}:{self.satellite_api_port}/api/system/slots"))
+            except Exception as e:
+                silent += SYSTEM_ORDER_POLL_S
+                last_seen = _describe_error(e)
+                if silent >= SYSTEM_ORDER_SILENCE_S:
+                    break
+                continue
+            silent = 0
+            state = answer.get("data") if isinstance(answer.get("data"), dict) else {}
+            last = state.get("last") if isinstance(state.get("last"), dict) else None
+            if last and last.get("order_id") == order_id:
+                outcome, detail = last.get("outcome"), last.get("detail")
+                if outcome == "committed":
+                    return _program_result("committed", message=f"Satellite {mac_id}: system {action} done")
+                verdict = "rolled_back" if outcome == "rolled_back" else "rejected"
+                return _program_result(verdict, detail, error=f"Satellite {mac_id}: system {action}: {detail}")
+            if (action == "factory_reset" and state.get("order_id") is None and last is None
+                    and state.get("root") not in (None, origin_root)):
+                return _program_result("committed", message=f"Satellite {mac_id}: factory reset done")
+            last_seen = f"phase {state.get('phase') or 'reboot'}"
+        return _program_result(
+            "did_not_return", last_seen,
+            error=f"System {action} of {mac_id}: no final state after {elapsed} s ({last_seen})",
+        )
 
     @staticmethod
     async def _json_of(request) -> Dict[str, Any]:
@@ -1234,6 +1352,7 @@ class SatelliteUpdateService:
                 "app_last_update": None,
                 "app_started_at": None,
                 "camilladsp_version": None,
+                "system": None,
                 "online": False,
                 "uptime": None,
                 "snapclient_running": False,

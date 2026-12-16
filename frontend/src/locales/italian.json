@@ -216,7 +216,17 @@
     "deleteSystemDetailsZone": "Il suo equalizzatore e il suo ritardo vengono cancellati con esso, insieme alla zona «{zone}», al suo nome e alla sua frequenza di taglio: l'altro altoparlante torna a funzionare da solo. L'operazione non può essere annullata.",
     "offline": "Offline",
     "defaultSpeakerName": "Altoparlante",
-    "externalVolume": "Volume non gestito da Milō"
+    "externalVolume": "Volume non gestito da Milō",
+    "system": {
+      "title": "Sistema",
+      "description": "La versione di Milō di questo server, scritta dall'altoparlante sul sistema di riserva della sua scheda; poi l'altoparlante si riavvia e l'audio della sua stanza si interrompe per circa dieci minuti. Un ripristino di fabbrica cancella le sue impostazioni: collegato via cavo, si riunisce da solo a questo server.",
+      "update": "Aggiorna il sistema",
+      "repair": "Ripara il sistema",
+      "factoryReset": "Ripristino di fabbrica",
+      "confirm": "Confermi?",
+      "running": "In corso…",
+      "failed": "L'ultima operazione sul sistema non è terminata"
+    }
   },
   "equalizer": {
     "title": "Equalizzatore",

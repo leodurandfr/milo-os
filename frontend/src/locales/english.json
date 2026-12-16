@@ -216,7 +216,17 @@
     "deleteSystemDetailsZone": "Its equalizer and its delay are erased with it, and so is the zone “{zone}”, with its name and its crossover frequency: the other speaker plays on its own again. This cannot be undone.",
     "offline": "Offline",
     "defaultSpeakerName": "Speaker",
-    "externalVolume": "Volume not managed by Milō"
+    "externalVolume": "Volume not managed by Milō",
+    "system": {
+      "title": "System",
+      "description": "This server's version of Milō, written by the speaker on the spare system of its card; the speaker then restarts, and the sound in its room cuts out for about ten minutes. A factory reset erases its settings: plugged in by cable, it joins this server again by itself.",
+      "update": "Update the system",
+      "repair": "Repair the system",
+      "factoryReset": "Factory reset",
+      "confirm": "Confirm?",
+      "running": "In progress…",
+      "failed": "The last system operation did not finish"
+    }
   },
   "equalizer": {
     "title": "Equalizer",

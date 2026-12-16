@@ -1763,6 +1763,21 @@ class UpdateService(VersionService):
                 self._milo_phase = None
                 self._milo_action = ACTION_UPDATE
 
+    async def satellite_release(self) -> Dict[str, Any]:
+        """The release a satellite's system order names: the one this server
+        runs (`SatelliteUpdateService.order_system`). Raises when there is none
+        to name: a development build, or a release no longer published."""
+        tag = await self._exact_release_tag()
+        if not tag:
+            raise Exception("This server is not on a release tag: there is no system to send")
+        return {
+            "tag": tag,
+            "manifest_url": self.programs["milo"]["release_manifest_url"].format(tag=tag),
+            "sizes": await self._release_asset_sizes(tag),
+            "version": await self._satellites.get_server_version() or tag,
+            "payload": await self._satellites.get_client_payload_version() or "",
+        }
+
     async def _release_asset_sizes(self, tag: str) -> Dict[str, int]:
         """{asset name: bytes} of release `tag` as GitHub lists it: what a
         reinstall measures its room against. Raises when it is not published."""

@@ -74,6 +74,11 @@ export const useUpdatesStore = defineStore('updates', () => {
   const satelliteAppCompletedUpdates = ref(new Set());
   const satelliteCamillaUpdateStates = ref({});
   const satelliteCamillaCompletedUpdates = ref(new Set());
+  // A system order (update, repair or factory reset of a satellite's system),
+  // by MAC: in flight, done, and the last one that did not hold.
+  const satelliteSystemUpdateStates = ref({});
+  const satelliteSystemCompletedUpdates = ref(new Set());
+  const satelliteSystemFailures = ref({});
   // Satellites whose own API we are waiting to answer again after they
   // restarted themselves. Kept apart from the update states above because
   // reconcileActiveUpdates clears those from the server's in-flight set, which
@@ -178,6 +183,7 @@ export const useUpdatesStore = defineStore('updates', () => {
   const satClock = makeDeltaClock();
   const satAppClock = makeDeltaClock();
   const satCamillaClock = makeDeltaClock();
+  const satSystemClock = makeDeltaClock();
 
   function applyMiloUpdate(value) {
     miloUpdate.value = value;
@@ -322,6 +328,10 @@ export const useUpdatesStore = defineStore('updates', () => {
       if (!sat.online) continue;
       if (!sat.update_available) delete satelliteUpdateFailures.value[sat.mac_id];
       if (!sat.camilladsp_update_available) delete satelliteCamillaFailures.value[sat.mac_id];
+      // A system order that held since (from another screen) settles its failure.
+      if (!sat.system_updating && sat.system?.last?.outcome === 'committed') {
+        delete satelliteSystemFailures.value[sat.mac_id];
+      }
     }
   }
 
@@ -330,7 +340,7 @@ export const useUpdatesStore = defineStore('updates', () => {
     // re-entering it on a refresh flashed every satellite section back to
     // skeletons for the length of a fleet-wide probe.
     const seq = ++satLoadSeq;
-    const seen = [satClock.now(), satAppClock.now(), satCamillaClock.now()];
+    const seen = [satClock.now(), satAppClock.now(), satCamillaClock.now(), satSystemClock.now()];
     satellitesError.value = false;
     const result = await apiCall.get('/api/programs/satellites', {
       category: 'updates',
@@ -343,7 +353,7 @@ export const useUpdatesStore = defineStore('updates', () => {
       satellites.value = list;
       const answered = new Set(list.map(s => s.mac_id));
       const newer = [satClock.movedSince(seen[0]), satAppClock.movedSince(seen[1]),
-        satCamillaClock.movedSince(seen[2])];
+        satCamillaClock.movedSince(seen[2]), satSystemClock.movedSince(seen[3])];
       reconcileActiveUpdates(satelliteUpdateStates, list.filter(s => s.updating).map(s => s.mac_id), newer[0]);
       reconcileActiveUpdates(satelliteAppUpdateStates, list.filter(s => s.app_updating).map(s => s.mac_id), newer[1]);
       reconcileActiveUpdates(satelliteCamillaUpdateStates, list.filter(s => s.camilladsp_updating).map(s => s.mac_id),
@@ -351,6 +361,9 @@ export const useUpdatesStore = defineStore('updates', () => {
       forgetAnsweredCompletions(satelliteCompletedUpdates, answered, newer[0]);
       forgetAnsweredCompletions(satelliteAppCompletedUpdates, answered, newer[1]);
       forgetAnsweredCompletions(satelliteCamillaCompletedUpdates, answered, newer[2]);
+      reconcileActiveUpdates(satelliteSystemUpdateStates, list.filter(s => s.system_updating).map(s => s.mac_id),
+        newer[3]);
+      forgetAnsweredCompletions(satelliteSystemCompletedUpdates, answered, newer[3]);
       reconcileAppFailures(list);
       forgetSettledProgramFailures(list);
     } else {
@@ -430,6 +443,13 @@ export const useUpdatesStore = defineStore('updates', () => {
       `Error starting CamillaDSP update for satellite ${macId}`, null, satCamillaClock.touch);
   }
 
+  // `action`: update, repair or factory_reset (POST /api/programs/satellites/{mac}/system).
+  async function startSatelliteSystemOrder(macId, action) {
+    await startUpdate(satelliteSystemUpdateStates, macId,
+      `/api/programs/satellites/${macId}/system`,
+      `Error starting the system ${action} of satellite ${macId}`, { action }, satSystemClock.touch);
+  }
+
   // === READ HELPERS ===
 
   function isLocalUpdating(programKey) {
@@ -470,6 +490,12 @@ export const useUpdatesStore = defineStore('updates', () => {
   }
   function satelliteUpdateFailure(macId) {
     return satelliteUpdateFailures.value[macId] || null;
+  }
+  function isSatelliteSystemUpdating(macId) {
+    return satelliteSystemUpdateStates.value[macId]?.updating || false;
+  }
+  function satelliteSystemFailure(macId) {
+    return satelliteSystemFailures.value[macId] || null;
   }
   function satelliteCamillaFailure(macId) {
     return satelliteCamillaFailures.value[macId] || null;
@@ -537,14 +563,15 @@ export const useUpdatesStore = defineStore('updates', () => {
   }
 
   function isAnySatelliteUpdating() {
-    return [satelliteUpdateStates, satelliteAppUpdateStates, satelliteCamillaUpdateStates]
+    return [satelliteUpdateStates, satelliteAppUpdateStates, satelliteCamillaUpdateStates, satelliteSystemUpdateStates]
       .some(states => Object.values(states.value).some(state => state.updating));
   }
 
   function isSatelliteBusy(macId) {
     return isSatelliteUpdating(macId)
       || isSatelliteAppUpdating(macId)
-      || isSatelliteCamillaUpdating(macId);
+      || isSatelliteCamillaUpdating(macId)
+      || isSatelliteSystemUpdating(macId);
   }
 
   function isSatelliteAppBlocked(macId) {
@@ -686,6 +713,15 @@ export const useUpdatesStore = defineStore('updates', () => {
   const handleSatelliteCamillaUpdateProgress = makeProgressHandler(satelliteCamillaUpdateStates, 'mac_id', satCamillaClock.touch);
   const handleSatelliteCamillaUpdateComplete = keepingFailure(satelliteCamillaFailures,
     makeCompleteHandler(satelliteCamillaUpdateStates, satelliteCamillaCompletedUpdates, 'mac_id', awaitSatelliteReturn, satCamillaClock.touch));
+  const handleSatelliteSystemUpdateProgress = makeProgressHandler(satelliteSystemUpdateStates, 'mac_id', satSystemClock.touch);
+  // A system order ends after its reboot and trial: the satellite is read
+  // again whatever it gave, since it restarted either way.
+  const completeSatelliteSystemUpdate = keepingFailure(satelliteSystemFailures,
+    makeCompleteHandler(satelliteSystemUpdateStates, satelliteSystemCompletedUpdates, 'mac_id', awaitSatelliteReturn, satSystemClock.touch));
+  function handleSatelliteSystemUpdateComplete(payload) {
+    completeSatelliteSystemUpdate(payload);
+    if (!payload.success && payload.mac_id) awaitSatelliteReturn(payload.mac_id);
+  }
 
   // Reconciles in-flight update flags so "updating" survives a reconnect/foreground.
   // Where a Milō update stands is read on every resync, the boot's included:
@@ -739,6 +775,7 @@ export const useUpdatesStore = defineStore('updates', () => {
     startSatelliteUpdate,
     startSatelliteAppUpdate,
     startSatelliteCamillaUpdate,
+    startSatelliteSystemOrder,
     dismissRollbackNotice,
     dismissSystemFallback,
     markLastUpdateDismissed,
@@ -758,6 +795,8 @@ export const useUpdatesStore = defineStore('updates', () => {
     satelliteAppFailure,
     satelliteUpdateFailure,
     satelliteCamillaFailure,
+    isSatelliteSystemUpdating,
+    satelliteSystemFailure,
     localUpdateFailure,
     localUpdateTarget,
     localUpdateVersion,
@@ -775,6 +814,8 @@ export const useUpdatesStore = defineStore('updates', () => {
     handleSatelliteAppUpdateProgress,
     handleSatelliteAppUpdateComplete,
     handleSatelliteCamillaUpdateProgress,
-    handleSatelliteCamillaUpdateComplete
+    handleSatelliteCamillaUpdateComplete,
+    handleSatelliteSystemUpdateProgress,
+    handleSatelliteSystemUpdateComplete
   };
 });

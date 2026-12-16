@@ -71,12 +71,23 @@ DEFAULT_HARDWARE = "_write_default_client_hardware"
 HARDWARE_GUARD = '[[ -s "$MILO_CLIENT_DATA_DIR/hardware.json" ]] ||'
 
 
+# The parts `_apply_client_filesystem` runs the conversion through, read as
+# its own body: the slot's half (also run alone, in a new slot's chroot, by
+# milo-system-update) and the role's lock on data.
+CONVERSION_PARTS = ("_apply_client_slot", "_lock_client_role")
+
+
 def _functions(text: str) -> dict[str, str]:
     names = re.findall(r"^(\w+)\(\) \{$", text, re.MULTILINE)
     bodies = {name: _uncommented(_shell_function(text, name)) for name in names}
     assert len(bodies) >= 3 and all(bodies.values()), (
         f"could not read the functions of milo-first-boot ({sorted(bodies)}); the extractor is broken"
     )
+    conversion = bodies["_apply_client_filesystem"]
+    for part in CONVERSION_PARTS:
+        assert re.search(rf"^\s*{part}$", conversion, re.MULTILINE), f"the conversion no longer runs {part}"
+        conversion = re.sub(rf"^\s*{part}$", lambda _m, part=part: bodies[part], conversion, flags=re.MULTILINE)
+    bodies["_apply_client_filesystem"] = conversion
     return bodies
 
 

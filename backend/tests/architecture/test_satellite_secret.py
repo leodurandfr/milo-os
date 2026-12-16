@@ -51,6 +51,7 @@ TO_ROOT = {
     ("POST", "/api/system/password"),
     ("POST", "/api/hardware/reboot"),
     ("PUT", "/api/system/server-secret"),
+    ("POST", "/api/system/slots/install"),
 }
 MULTIPART = ("POST", "/app/update")
 

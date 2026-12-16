@@ -395,6 +395,36 @@ _apply_client_filesystem() {
     # resume_client_conversion while a Milō server answers, configure_server when not.
     set_role_hostname milo-client
 
+    _apply_client_slot
+
+    # 5. Create data directory with env file
+    mkdir -p "$MILO_CLIENT_DATA_DIR"
+
+    cat > "$MILO_CLIENT_DATA_DIR/env" << 'EOF'
+MILO_PRINCIPAL_IP=milo.local
+EOF
+
+    # 6. Set up CamillaDSP config
+    mkdir -p "$MILO_CLIENT_DATA_DIR/camilladsp/configs"
+    if [[ -f "$MILO_APP_DIR/milo-client/configs/camilladsp/config.yml" ]]; then
+        cp "$MILO_APP_DIR/milo-client/configs/camilladsp/config.yml" \
+            "$MILO_CLIENT_DATA_DIR/camilladsp/config.yml"
+        chown -R "$MILO_CLIENT_USER:$MILO_CLIENT_USER" "$MILO_CLIENT_DATA_DIR/camilladsp"
+    fi
+    log "CamillaDSP config deployed"
+
+    _lock_client_role
+}
+
+# What the client role is on the system slot, the data partition aside: the
+# account's groups, the links to the app, ALSA, the helpers, config.txt, the
+# units, sudoers and avahi. Also run alone, in a chroot of a new system slot,
+# by `milo-system-update install` on a satellite (`milo-first-boot
+# apply-client-role`): a slot a system update writes comes from the image, a
+# server, and this is what makes it the satellite it replaces before its first
+# boot, which is a trial and must not reboot to convert. Nothing here may need a
+# running system: no hostnamectl, no start or restart of a unit.
+_apply_client_slot() {
     # 2. Create milo-client user
     if ! id "$MILO_CLIENT_USER" &>/dev/null; then
         useradd -m -s /bin/bash -G audio,sudo "$MILO_CLIENT_USER"
@@ -425,22 +455,6 @@ _apply_client_filesystem() {
     ln -sfn "$MILO_APP_DIR/milo-client/venv" "$MILO_CLIENT_HOME/venv"
     chown -h "$MILO_CLIENT_USER:audio" "$MILO_CLIENT_HOME/venv"
     log "Venv linked"
-
-    # 5. Create data directory with env file
-    mkdir -p "$MILO_CLIENT_DATA_DIR"
-
-    cat > "$MILO_CLIENT_DATA_DIR/env" << 'EOF'
-MILO_PRINCIPAL_IP=milo.local
-EOF
-
-    # 6. Set up CamillaDSP config
-    mkdir -p "$MILO_CLIENT_DATA_DIR/camilladsp/configs"
-    if [[ -f "$MILO_APP_DIR/milo-client/configs/camilladsp/config.yml" ]]; then
-        cp "$MILO_APP_DIR/milo-client/configs/camilladsp/config.yml" \
-            "$MILO_CLIENT_DATA_DIR/camilladsp/config.yml"
-        chown -R "$MILO_CLIENT_USER:$MILO_CLIENT_USER" "$MILO_CLIENT_DATA_DIR/camilladsp"
-    fi
-    log "CamillaDSP config deployed"
 
     # 7. Deploy client ALSA configuration (replace server asound.conf)
     if [[ -f "$MILO_APP_DIR/milo-client/rootfs/etc/asound.conf" ]]; then
@@ -598,7 +612,9 @@ EOF
         systemctl enable "$svc.service" 2>/dev/null || log "Warning: could not enable $svc"
     done
     log "Client services enabled"
+}
 
+_lock_client_role() {
     # 10. Lock the role early, then hand /var/lib/milo to milo-client.
     # setup_completed=true is written here so milo-first-boot skips re-detection on
     # subsequent boots, even if the user hasn't yet picked an audio card via the UI.
@@ -843,6 +859,13 @@ configure_server() {
 # =============================================================================
 # Main
 # =============================================================================
+
+# The client role on a new system slot, from milo-system-update in its chroot
+# (_apply_client_slot): nothing else of this script runs there.
+if [[ "${1:-}" == "apply-client-role" ]]; then
+    _apply_client_slot
+    exit 0
+fi
 
 # Every boot, before the units running as milo (all ordered after this one):
 # each repair is a no-op once done. A refusal only warns: ending here would skip

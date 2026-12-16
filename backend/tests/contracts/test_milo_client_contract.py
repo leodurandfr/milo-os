@@ -1448,8 +1448,9 @@ _EXPECTED_RESPONSE_READS = {
     ("GET", "/status"): {
         "app", "app.last_update", "app.payload", "app.started_at", "app.trial",
         "app.version", "camilladsp", "camilladsp.version", "snapclient",
-        "snapclient.running", "snapclient.version", "uptime",
+        "snapclient.running", "snapclient.version", "system", "uptime",
     },
+    ("GET", "/api/system/slots"): {"data"},
     ("GET", "/diagnostic"): {"hostname", "text", "unavailable"},
     ("GET", "/diagnostic/journal"): {"reads", "journal_readable"},
     ("GET", "/api/hardware"): {"audio", "audio.id", "audio.overlay"},

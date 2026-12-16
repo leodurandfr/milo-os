@@ -172,6 +172,8 @@ export const wsEventRegistry = {
   'programs.satellite_app_update_complete': SatelliteUpdateCompleteSchema,
   'programs.satellite_camilladsp_update_progress': SatelliteUpdateProgressSchema,
   'programs.satellite_camilladsp_update_complete': SatelliteUpdateCompleteSchema,
+  'programs.satellite_system_update_progress': SatelliteUpdateProgressSchema,
+  'programs.satellite_system_update_complete': SatelliteUpdateCompleteSchema,
   // Backend: SourcePosition — the playhead's anchor alone moved (a seek, a
   // drift past 2 s). Read by Milo-Mac's store as well as ours.
   'source.position': z.object({

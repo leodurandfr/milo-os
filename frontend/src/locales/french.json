@@ -216,7 +216,17 @@
     "deleteSystemDetailsZone": "Son égaliseur et son retard sont effacés avec lui, ainsi que la zone « {zone} », son nom et sa fréquence de coupure : l'autre enceinte redevient seule. Cette action est irréversible.",
     "offline": "Hors ligne",
     "defaultSpeakerName": "Enceinte",
-    "externalVolume": "Volume non géré par Milō"
+    "externalVolume": "Volume non géré par Milō",
+    "system": {
+      "title": "Système",
+      "description": "La version de Milō de ce serveur, écrite par l'enceinte sur le système de secours de sa carte ; l'enceinte redémarre ensuite, et le son de sa pièce se coupe une dizaine de minutes. Une réinitialisation d'usine efface ses réglages : branchée par câble, elle rejoint seule ce serveur.",
+      "update": "Mettre à jour le système",
+      "repair": "Réparer le système",
+      "factoryReset": "Réinitialisation d'usine",
+      "confirm": "Confirmer ?",
+      "running": "En cours…",
+      "failed": "La dernière opération sur le système n'a pas abouti"
+    }
   },
   "equalizer": {
     "title": "Égaliseur",

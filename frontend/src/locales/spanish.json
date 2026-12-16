@@ -216,7 +216,17 @@
     "deleteSystemDetailsZone": "Su ecualizador y su retardo se borran con él, y también la zona «{zone}», con su nombre y su frecuencia de corte: el otro altavoz vuelve a funcionar solo. Esta acción no se puede deshacer.",
     "offline": "Desconectado",
     "defaultSpeakerName": "Altavoz",
-    "externalVolume": "Volumen no gestionado por Milō"
+    "externalVolume": "Volumen no gestionado por Milō",
+    "system": {
+      "title": "Sistema",
+      "description": "La versión de Milō de este servidor, escrita por el altavoz en el sistema de reserva de su tarjeta; después el altavoz se reinicia y el sonido de su sala se corta unos diez minutos. Un restablecimiento de fábrica borra sus ajustes: conectado por cable, vuelve a unirse solo a este servidor.",
+      "update": "Actualizar el sistema",
+      "repair": "Reparar el sistema",
+      "factoryReset": "Restablecimiento de fábrica",
+      "confirm": "¿Confirmar?",
+      "running": "En curso…",
+      "failed": "La última operación del sistema no ha terminado"
+    }
   },
   "equalizer": {
     "title": "Ecualizador",

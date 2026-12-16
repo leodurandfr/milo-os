@@ -23,12 +23,13 @@ import logging
 import os
 import pwd
 import time
-from typing import Optional
+from typing import Dict, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from server_secret import SECRET_HEADER, guard, require_server_secret
+from services.system_update import Refused, SystemUpdateService
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,22 @@ SET_TIMEZONE_TIMEOUT_S = 10
 # What milo-client-set-timezone exits with when it refuses the zone itself: a
 # zone this unit's tzdata does not ship, which is the caller's to fix.
 ZONE_REFUSED = 2
+
+
+class SlotOrder(BaseModel):
+    """Request body for POST /api/system/slots/install: the server's release,
+    written into this unit's other system slot (services/system_update.py)."""
+    order_id: str = Field(..., min_length=1, max_length=64)
+    action: Literal["update", "repair", "factory_reset"]
+    tag: str = Field(..., min_length=1, max_length=64)
+    # The release's signed manifest; the pieces are read beside it.
+    manifest_url: str = Field(..., max_length=512)
+    # Each piece's size as the release lists it: the room and the download's bound.
+    sizes: Dict[str, int]
+    # The app's identity once the new system holds: the server's version and
+    # the payload of the milo-client tree that release carries.
+    version: str = Field(..., max_length=200)
+    payload: str = Field(..., max_length=200)
 
 
 class SshRequest(BaseModel):
@@ -207,7 +224,7 @@ async def _network_state() -> dict:
     }
 
 
-def create_system_router() -> APIRouter:
+def create_system_router(system_update_service: Optional[SystemUpdateService] = None) -> APIRouter:
     """Creates the router for SSH, the account password and the network links."""
     router = APIRouter(prefix="/api/system", tags=["system"])
     # An admission and the server's own WiFi coming up can push at once; two
@@ -360,5 +377,33 @@ def create_system_router() -> APIRouter:
             time.tzset()
             logger.info("Timezone set to %s", request.timezone)
         return {"status": "success", "data": {"changed": changed}}
+
+    @router.get("/slots")
+    async def get_slots():
+        """This unit's system: its epoch, the root partition it runs from, the
+        system order under way (`phase`, `order_id`) and how the last one ended
+        (`last`: `order_id`, `action`, `tag`, `outcome`, `detail`). What the
+        server follows an order by."""
+        if system_update_service is None:
+            raise HTTPException(status_code=503, detail="No system update service")
+        return {"status": "success", "data": await asyncio.to_thread(system_update_service.state)}
+
+    @router.post("/slots/install", dependencies=[Depends(require_server_secret)])
+    async def install_slot(order: SlotOrder):
+        """Write the server's release into this unit's other system slot, then
+        boot it once (services/system_update.py): `update`, `repair` or
+        `factory_reset`. Only for this unit's server (`server_secret.py`): it
+        reaches root. Answers once the order is checked; it then downloads,
+        writes and reboots on its own, and `GET /slots` says how it ended.
+        409 while another order or an app update holds the unit."""
+        if system_update_service is None:
+            raise HTTPException(status_code=503, detail="No system update service")
+        try:
+            system_update_service.start(order.model_dump())
+        except Refused as e:
+            logger.warning("System order %s refused: %s", order.action, e)
+            raise HTTPException(status_code=409, detail=str(e)) from None
+        logger.info("System order %s of %s started", order.action, order.tag)
+        return {"status": "success", "data": {"started": True}}
 
     return router

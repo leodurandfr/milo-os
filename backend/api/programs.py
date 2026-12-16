@@ -17,10 +17,12 @@ from backend.core.models.ws_events import (
     SatelliteAppUpdateProgress,
     SatelliteCamillaDspUpdateComplete,
     SatelliteCamillaDspUpdateProgress,
+    SatelliteSystemUpdateComplete,
+    SatelliteSystemUpdateProgress,
     SatelliteUpdateComplete,
     SatelliteUpdateProgress,
 )
-from backend.api.models import LastUpdatePatch, ProgramUpdateRequest
+from backend.api.models import LastUpdatePatch, ProgramUpdateRequest, SatelliteSystemOrderRequest
 from backend.core.updates.availability import read_satellite_rows
 from backend.core.updates.milo_journal import ACTION_FACTORY_RESET, ACTION_REPAIR
 from backend.core.system import boot_count
@@ -117,7 +119,7 @@ def create_programs_router(
     # An update key belongs to the server ("local") or to one satellite. The
     # longest prefix first: a MAC never contains "app_" or "camilladsp_", but
     # the bare "satellite_" would swallow both.
-    satellite_key_prefixes = ("satellite_app_", "satellite_camilladsp_", "satellite_")
+    satellite_key_prefixes = ("satellite_app_", "satellite_camilladsp_", "satellite_system_", "satellite_")
 
     def _running() -> set[str]:
         """The in-flight keys, `milo` included while the update service says a
@@ -455,6 +457,7 @@ def create_programs_router(
                 satellite["updating"] = f"satellite_{mac}" in active_updates
                 satellite["app_updating"] = f"satellite_app_{mac}" in active_updates
                 satellite["camilladsp_updating"] = f"satellite_camilladsp_{mac}" in active_updates
+                satellite["system_updating"] = f"satellite_system_{mac}" in active_updates
             if update_availability is not None:
                 await update_availability.observe_satellites(satellites)
 
@@ -657,6 +660,34 @@ def create_programs_router(
             "status": "success",
             "message": f"CamillaDSP update started for satellite {mac_id}"
         }
+
+    @router.post("/satellites/{mac_id}/system")
+    async def order_satellite_system(
+        mac_id: str, payload: SatelliteSystemOrderRequest, background_tasks: BackgroundTasks,
+    ):
+        """Have a satellite write this server's release into its other system
+        slot (`SatelliteUpdateService.order_system`): an `update`, a `repair` or
+        a `factory_reset`. The satellite downloads and verifies the release
+        itself; the order follows it through its reboot and trial, and its
+        completion carries `verdict` and `detail`. One order at a time per
+        satellite, and none beside another update of it."""
+        satellite_key = f"satellite_system_{mac_id}"
+        blocker = _claim_update(satellite_key)
+        if blocker:
+            raise _refuse(blocker, satellite_key)
+
+        do_update = _create_background_update(
+            update_key=satellite_key,
+            update_fn=lambda: satellite_service.order_system(
+                mac_id, payload.action, update_service.satellite_release,
+            ),
+            progress_event_cls=SatelliteSystemUpdateProgress,
+            complete_event_cls=SatelliteSystemUpdateComplete,
+            identifier={"mac_id": mac_id},
+            complete_fields=_verdict_fields,
+        )
+        background_tasks.add_task(do_update)
+        return {"status": "success", "message": f"System {payload.action} started for satellite {mac_id}"}
 
     # === GENERIC ROUTES (must come AFTER specific routes) ===
 

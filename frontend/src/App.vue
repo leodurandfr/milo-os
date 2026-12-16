@@ -871,6 +871,8 @@ const PARSED_EVENTS = [
   ['programs', 'satellite_app_update_complete', updatesStore.handleSatelliteAppUpdateComplete],
   ['programs', 'satellite_camilladsp_update_progress', updatesStore.handleSatelliteCamillaUpdateProgress],
   ['programs', 'satellite_camilladsp_update_complete', updatesStore.handleSatelliteCamillaUpdateComplete],
+  ['programs', 'satellite_system_update_progress', updatesStore.handleSatelliteSystemUpdateProgress],
+  ['programs', 'satellite_system_update_complete', updatesStore.handleSatelliteSystemUpdateComplete],
 ];
 
 /**

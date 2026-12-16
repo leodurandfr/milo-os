@@ -18,7 +18,9 @@ from fastapi import FastAPI
 import uvicorn
 
 from services import EqualizerService, SnapclientService, AppUpdateService, CamillaDSPUpdateService
-from services.app_update import HOLD_S
+from services.app_update import HOLD_S, PAYLOAD_NAME, VERSION_NAME, state_path
+from services.system_update import SystemUpdateService
+from atomic_file import write_atomic
 import boot_ok
 from routes import create_health_router, create_snapclient_router, create_equalizer_router, create_app_update_router, create_hardware_router, create_camilladsp_update_router, create_diagnostic_router, create_probe_router, create_system_router
 import routes.health
@@ -134,6 +136,18 @@ equalizer_service = EqualizerService()
 snapclient_service = SnapclientService()
 # Asks the room's CamillaDSP whether anything plays before a push reboots it.
 app_update_service = AppUpdateService(room_is_silent=equalizer_service.room_is_silent)
+
+
+def _write_identity(version: str, payload: str) -> None:
+    """The app's identity once a new system holds: the release the server
+    ordered, whose milo-client tree is the one that now runs."""
+    write_atomic(state_path(VERSION_NAME), version)
+    write_atomic(state_path(PAYLOAD_NAME), payload)
+    routes.health.APP_VERSION = version
+    routes.health.APP_PAYLOAD = payload
+
+
+system_update_service = SystemUpdateService(identity_writer=_write_identity)
 camilladsp_update_service = CamillaDSPUpdateService()
 
 # Set by the server once its socket accepts connections (`_Server.startup`).
@@ -153,6 +167,11 @@ async def _hold_then_commit() -> None:
     """
     await asyncio.sleep(HOLD_S)
     await app_update_service.commit_trial(routes.health.APP_PAYLOAD)
+    # A system order on trial here (services/system_update.py).
+    try:
+        await system_update_service.commit_if_on_trial()
+    except Exception as e:
+        logger.error(f"The system order on trial was not committed: {e}")
     # The boot counter's mark that this boot reached the app (boot_ok.py),
     # every boot, trial or not.
     await asyncio.to_thread(boot_ok.record_boot_held)
@@ -191,6 +210,12 @@ async def lifespan(app: FastAPI):
     # Before anything can reach a route: whether this start follows a power cut
     # decides whether the hand-over may follow a new server (server_secret.py).
     await asyncio.to_thread(server_secret.open_window_after_unclean_stop)
+    # A system order the reboot interrupted: the trial goes on here, or the
+    # firmware came back and that is recorded (services/system_update.py).
+    try:
+        await asyncio.to_thread(system_update_service.settle)
+    except Exception as e:
+        logger.error(f"The system order left on disk was not read: {e}")
 
     # No connect attempt here on purpose. milo-client-camilladsp.service is ordered
     # After=milo-client.service, and this unit is Type=notify — so CamillaDSP does
@@ -247,7 +272,7 @@ app = FastAPI(
 app.add_middleware(OriginGate)
 
 # Register routers
-app.include_router(create_health_router(equalizer_service, snapclient_service, app_update_service, camilladsp_update_service))
+app.include_router(create_health_router(equalizer_service, snapclient_service, app_update_service, camilladsp_update_service, system_update_service))
 app.include_router(create_snapclient_router(snapclient_service))
 app.include_router(create_equalizer_router(equalizer_service))
 app.include_router(create_app_update_router(app_update_service))
@@ -255,7 +280,7 @@ app.include_router(create_camilladsp_update_router(camilladsp_update_service))
 app.include_router(create_hardware_router())
 app.include_router(create_diagnostic_router())
 app.include_router(create_probe_router())
-app.include_router(create_system_router())
+app.include_router(create_system_router(system_update_service))
 
 
 # Main entry point

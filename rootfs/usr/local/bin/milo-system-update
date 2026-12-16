@@ -22,7 +22,11 @@ half; the backend runs it through sudo, and the update guard runs `commit`.
             managed blocks of config.txt and the WiFi country token, the
             machine id, the SSH host keys, the two accounts' passwords, the
             names, the time zone, the radios' state, the IR remote's keymap, the
-            clock's last known time and whether SSH and the kiosk start. Prints
+            clock's last known time and whether SSH and the kiosk start. On a
+            satellite, the new slot, a server as the image ships it, is then
+            given the client role by its own conversion run in its chroot
+            (`milo-first-boot apply-client-role`): its first boot is a trial,
+            and cannot reboot to convert. Prints
             the root partition it wrote and the new slot's id.
             A failure wipes it. A repair is this same install of the release
             that runs. With --factory-reset, nothing of the unit is carried
@@ -147,6 +151,14 @@ RADIO_DIRS = ("var/lib/systemd/rfkill",)
 # before the network answers. The new slot's is the image's build date, so a
 # unit that boots it offline would run on that date (TLS, the journal's order).
 CLOCK_FILE = "var/lib/systemd/timesync/clock"
+# The unit a satellite runs: enabled, the running slot is a satellite, and the
+# new slot is given the role by its own milo-first-boot, in a chroot.
+CLIENT_UNIT = "milo-client.service"
+CLIENT_ROLE = ("/usr/local/bin/milo-first-boot", "apply-client-role")
+# What a chroot needs of the running system to run that conversion: visudo,
+# systemctl's offline mode and usermod read them.
+CHROOT_BINDS = ("proc", "sys", "dev")
+
 # Left in a slot a factory reset writes, read by that slot's milo-data prepare:
 # a trial boot of a slot carrying it formats the data partition. Restated in
 # milo-data, held equal by tests/test_system_update_helper.py.
@@ -558,6 +570,34 @@ def carry_card(new: str, boot_dir: str, disk: str, root: int) -> None:
     _replace(fstab, text, fstab)
 
 
+def is_satellite() -> bool:
+    """Whether the running slot is a satellite: its app's unit enabled."""
+    state = subprocess.run(["systemctl", "is-enabled", CLIENT_UNIT], capture_output=True, text=True).stdout
+    return state.strip() == "enabled"
+
+
+def apply_client_role(new: str) -> None:
+    """Make the new slot a satellite with its own conversion, in its chroot."""
+    bound = []
+    try:
+        for name in CHROOT_BINDS:
+            where = os.path.join(new, name)
+            os.makedirs(where, exist_ok=True)
+            run("mount", "--bind", os.path.join(SYSROOT, name), where)
+            bound.append(where)
+        result = subprocess.run(["chroot", new, *CLIENT_ROLE], capture_output=True, text=True)
+        if result.returncode != 0:
+            raise Refused(f"the new slot could not be made a satellite: "
+                          f"{(result.stderr or result.stdout).strip()[-300:]}")
+        log("the new slot is a satellite")
+    finally:
+        for where in reversed(bound):
+            try:
+                _detach(where, False)
+            except (OSError, subprocess.CalledProcessError) as e:
+                log(f"{where} could not be unmounted: {e}")
+
+
 def mark_factory_reset(new: str) -> None:
     """Leave the marker the new slot's trial boot formats data on."""
     path = os.path.join(new, FACTORY_RESET_MARKER)
@@ -758,6 +798,8 @@ def install(args: list) -> int:
                 else:
                     carry_unit(SYSROOT, new, boot_dir, disk_id(table), target)
                     carry_unit_states(new)
+                    if is_satellite():
+                        apply_client_role(new)
                 with open(os.path.join(new, "etc/milo/slot-id")) as f:
                     slot_id = f.read().strip()
                 os.sync()

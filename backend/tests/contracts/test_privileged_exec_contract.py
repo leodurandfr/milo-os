@@ -717,14 +717,23 @@ def _shipped_policies(tree_name: str) -> list[Path]:
     return sorted((TREES[tree_name]["rootfs"] / "etc" / "sudoers.d").iterdir())
 
 
+# The functions `_apply_client_filesystem` runs the conversion through: the
+# slot's half, which milo-system-update also runs alone in a new slot's chroot,
+# and the role's lock on data.
+CONVERSION_PARTS = ("_apply_client_slot", "_lock_client_role")
+
+
 def _conversion_body() -> str:
-    """`_apply_client_filesystem`, the one path from the image to a satellite."""
+    """`_apply_client_filesystem`, the one path from the image to a satellite,
+    with the parts it calls."""
     text = FIRST_BOOT.read_text(encoding="utf-8")
-    m = re.search(
-        r"^_apply_client_filesystem\(\) \{\n(.*?)^\}", text, re.MULTILINE | re.DOTALL
-    )
-    assert m, f"_apply_client_filesystem not found in {FIRST_BOOT.relative_to(REPO_ROOT)}"
-    return m.group(1)
+    bodies = []
+    for name in ("_apply_client_filesystem", *CONVERSION_PARTS):
+        m = re.search(rf"^{name}\(\) \{{\n(.*?)^\}}", text, re.MULTILINE | re.DOTALL)
+        assert m, f"{name} not found in {FIRST_BOOT.relative_to(REPO_ROOT)}"
+        bodies.append(m.group(1))
+    assert all(part in bodies[0] for part in CONVERSION_PARTS), "the conversion no longer runs its parts"
+    return "\n".join(bodies)
 
 
 def _satellite_policies() -> list[Path]:

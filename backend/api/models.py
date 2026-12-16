@@ -859,6 +859,13 @@ class ConfigurePendingClientRequest(BaseModel):
         return validate_configurable_audio_id(v)
 
 
+class SatelliteSystemOrderRequest(BaseModel):
+    """What a satellite's system order does with this server's release:
+    `update` (a newer system), `repair` (the same system written again, the
+    unit kept) or `factory_reset` (as on a new card)."""
+    action: Literal['update', 'repair', 'factory_reset']
+
+
 class ProgramUpdateRequest(BaseModel):
     """Which release a program update installs.
 

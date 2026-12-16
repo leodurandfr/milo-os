@@ -216,7 +216,17 @@
     "deleteSystemDetailsZone": "O seu equalizador e o seu atraso são apagados com ele, assim como a zona «{zone}», o seu nome e a sua frequência de corte: a outra coluna volta a funcionar sozinha. Esta ação não pode ser anulada.",
     "offline": "Offline",
     "defaultSpeakerName": "Coluna",
-    "externalVolume": "Volume não gerido pelo Milō"
+    "externalVolume": "Volume não gerido pelo Milō",
+    "system": {
+      "title": "Sistema",
+      "description": "A versão do Milō deste servidor, escrita pela coluna no sistema de reserva do seu cartão; a coluna reinicia depois, e o som da sua divisão é cortado durante cerca de dez minutos. Uma reposição de fábrica apaga as suas definições: ligada por cabo, volta a juntar-se sozinha a este servidor.",
+      "update": "Atualizar o sistema",
+      "repair": "Reparar o sistema",
+      "factoryReset": "Reposição de fábrica",
+      "confirm": "Confirmar?",
+      "running": "Em curso…",
+      "failed": "A última operação no sistema não terminou"
+    }
   },
   "equalizer": {
     "title": "Equalizador",

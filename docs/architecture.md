@@ -1223,6 +1223,23 @@ marker, then commits itself (`milo-system-update commit`), so the unit starts as
 A trial that fails before the format comes back to the slot that asked, with its data, and the
 banner says the reset did not finish.
 
+**A satellite's system** moves on its server's order, from the speaker's Multiroom panel
+(`POST /api/programs/satellites/{mac}/system`, `update` while its epoch is below the server's,
+`repair` when equal, `factory_reset` either way). The server sends, signed with the satellite's
+secret, its own release (`POST /api/system/slots/install` on the satellite: the tag, the signed
+manifest's URL on GitHub's release host, each piece's size, and the app identity that release
+carries); the satellite downloads the manifest, its signature and the two pieces itself,
+verifies them with its own `/etc/milo/release-signing.pub` (`release_signature.py`, a twin of the
+server's), and runs the server's helper (`milo-system-update`, a twin in the satellite tree,
+bare grant). On a satellite the helper gives the new slot, an image's server, the client role by
+the new slot's own `milo-first-boot apply-client-role` in its chroot (the slot half of the
+conversion), since its first boot is a trial that cannot reboot to convert. The satellite's
+order journal (`/var/lib/milo-client/system-update.json`) is committed by its app once it held
+120 s on the new slot, or met as a rollback on the slot it left; `GET /api/system/slots` (and
+`system` in `/status`) carries the last outcome, which the server waits on. A factory reset's
+trial formats the record away: the server then waits for the speaker to answer from its other
+slot, converted again by `milo-first-boot` over Ethernet.
+
 **The boot counter.** A slot that held its trial can break later. `milo-boot-count.service`
 counts, at each boot that is not a tryboot, the boots that never reached the app
 (`/data/boot-count.json`); the backend, or a satellite's app, writes the boot's id into its

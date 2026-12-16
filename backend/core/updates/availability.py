@@ -29,6 +29,7 @@ import logging
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional
 
 from backend.core.models.ws_events import ProgramsAvailabilityChanged
+from backend.core.updates.version import running_system_epoch
 from backend.shared.background import BackgroundTaskSet
 
 if TYPE_CHECKING:
@@ -117,6 +118,7 @@ async def read_satellite_rows(
             update_service.get_latest_github_version("camilladsp"),
         )
     )
+    server_epoch = await asyncio.to_thread(running_system_epoch)
     snapclient_check_failed = snapclient_github.get("status") != "success"
     camilladsp_check_failed = camilladsp_github.get("status") != "success"
     snapclient_latest = None if snapclient_check_failed else snapclient_github.get("version")
@@ -133,7 +135,26 @@ async def read_satellite_rows(
         satellite.update(satellite_offers(
             satellite, snapclient_latest, camilladsp_latest, server_payload
         ))
+        satellite["system_offer"] = system_offer(satellite.get("system"), server_epoch)
     return satellites
+
+
+def system_offer(system: Optional[Dict[str, Any]], server_epoch: int) -> Optional[str]:
+    """What the satellite's system panel offers beside a factory reset: an
+    `update` to this server's system when the satellite's is older, a `repair`
+    when it is the same, nothing when this server runs none (one system on its
+    card), the satellite answers none (an app from before system orders, or a
+    card that holds one system), or an order runs."""
+    if not isinstance(system, dict) or system.get("root") not in (5, 6) or server_epoch <= 0:
+        return None
+    if system.get("phase") or system.get("order_id"):
+        return None
+    epoch = system.get("epoch")
+    if not isinstance(epoch, int):
+        return None
+    if epoch < server_epoch:
+        return "update"
+    return "repair" if epoch == server_epoch else None
 
 
 class UpdateAvailabilityService:

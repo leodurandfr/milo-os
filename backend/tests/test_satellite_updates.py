@@ -1038,6 +1038,7 @@ class TestDiscoverSatellites:
         "uptime": 4242,
         "app": {"version": "v0.2.0", "payload": "deadbee", "started_at": 1787000000},
         "camilladsp": {"version": "3.0.1"},
+        "system": {"epoch": 3, "root": 6, "phase": None, "order_id": None, "last": None},
     }
 
     async def test_an_online_satellite_is_described_from_the_registry_and_its_api(self):
@@ -1057,6 +1058,7 @@ class TestDiscoverSatellites:
             "app_last_update": None,
             "app_started_at": 1787000000,
             "camilladsp_version": "3.0.1",
+            "system": {"epoch": 3, "root": 6, "phase": None, "order_id": None, "last": None},
             "online": True,
             "uptime": 4242,
             "snapclient_running": True,
@@ -2749,3 +2751,151 @@ class TestAdmissionDpkgRetry:
                   / "milo-client" / "app" / "services" / "app_update.py").read_text()
         assert "def _dpkg_busy(" in source, "the satellite's refusal moved; read it again"
         assert f'refusal = f"{self.FROZEN_DPKG_BUSY_REFUSAL} (' in source
+
+
+class _SlotSatellite:
+    """A satellite taking a system order: `/status` names its system, the
+    order is answered as `answer`, and `/api/system/slots` replays `states`
+    one poll at a time (an exception stands for a reboot's silence)."""
+
+    def __init__(self, system, states, answer=(200, {"status": "success", "data": {"started": True}})):
+        self.system = system
+        self.states = list(states)
+        self.answer = answer
+        self.posts = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def get(self, url, **kwargs):
+        if url.endswith("/api/system/slots"):
+            state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+            if isinstance(state, Exception):
+                raise state
+            if callable(state):
+                state = state(self)
+            return _FakeResponse(200, {"status": "success", "data": state})
+        return _FakeResponse(200, {"snapclient": {"version": "0.28.0", "running": True}, "system": self.system})
+
+    def post(self, url, **kwargs):
+        self.posts.append((url, kwargs.get("json"), kwargs.get("headers")))
+        return _FakeResponse(*self.answer)
+
+
+RELEASE = {
+    "tag": "v0.2.0",
+    "manifest_url": "https://github.com/leodurandfr/milo-os/releases/download/v0.2.0/milo-release-v0.2.0.manifest",
+    "sizes": {"milo-system-boot-v0.2.0.img.xz": 70, "milo-system-root-v0.2.0.img.xz": 1200},
+    "version": "v0.2.0", "payload": "payload-2",
+}
+
+
+async def _release():
+    return RELEASE
+
+
+class TestTheSystemOrder:
+    """The server orders, the satellite downloads and verifies the release
+    itself, and the order is followed to the satellite's own word on how it
+    ended — through a reboot, a trial, and for a factory reset a data
+    partition that no longer holds the record."""
+
+    SYSTEM = {"epoch": 2, "root": 5, "phase": None, "order_id": None, "last": None}
+
+    def _order_id(self, satellite):
+        return satellite.posts[0][1]["order_id"]
+
+    async def _run(self, satellite_service, satellite, action="update", release_of=_release):
+        with _patch_satellite(satellite), patch("asyncio.sleep", new_callable=AsyncMock):
+            return await satellite_service.order_system("dc:a6:32:7e:d3:43", action, release_of)
+
+    async def test_the_order_is_signed_and_names_the_servers_release(self, satellite_service):
+        """It reaches root on the satellite: unsigned, it is refused there."""
+        satellite = _SlotSatellite(self.SYSTEM, [ConnectionError("rebooting")])
+        await self._run(satellite_service, satellite)
+
+        url, body, headers = satellite.posts[0]
+        assert url == "http://192.168.1.153:8001/api/system/slots/install"
+        assert headers and "X-Milo-Server-Secret" in headers
+        assert {k: body[k] for k in RELEASE} == RELEASE
+        assert body["action"] == "update" and body["order_id"]
+
+    @pytest.mark.parametrize("outcome, verdict", [
+        ("committed", "committed"), ("rolled_back", "rolled_back"), ("failed", "rejected"),
+    ])
+    async def test_the_satellites_record_of_this_order_ends_it(self, satellite_service, outcome, verdict):
+        """Through the download, the reboot's silence and the trial, to the
+        record naming this order."""
+        def recorded(satellite):
+            return {"phase": None, "order_id": None, "root": 6,
+                    "last": {"order_id": self._order_id(satellite), "outcome": outcome, "detail": "why"}}
+
+        satellite = _SlotSatellite(self.SYSTEM, [
+            {"phase": "download", "order_id": None, "last": None, "root": 5},
+            ConnectionError("rebooting"),
+            recorded,
+        ])
+        result = await self._run(satellite_service, satellite)
+
+        assert result["verdict"] == verdict
+        assert result["success"] is (verdict == "committed")
+
+    async def test_another_orders_record_does_not_end_this_one(self, satellite_service):
+        """The last order's outcome stays on the satellite: read as this one's,
+        a second press would report the first press's result at once."""
+        old = {"phase": None, "order_id": None, "root": 5,
+               "last": {"order_id": "an-earlier-order", "outcome": "committed", "detail": None}}
+        satellite = _SlotSatellite(self.SYSTEM, [old])
+        with _patch_satellite(satellite), patch("asyncio.sleep", new_callable=AsyncMock), \
+                patch("backend.core.updates.satellite.SYSTEM_ORDER_CEILING_S", 30):
+            result = await satellite_service.order_system("dc:a6:32:7e:d3:43", "update", _release)
+
+        assert result["verdict"] == "did_not_return"
+
+    async def test_a_factory_reset_ends_when_the_speaker_answers_from_its_other_slot(self, satellite_service):
+        """Its trial formats the data the record would be on: the speaker
+        answering from the other slot with no record at all is the reset done."""
+        fresh = {"phase": None, "order_id": None, "root": 6, "last": None, "epoch": 2}
+        satellite = _SlotSatellite(self.SYSTEM, [ConnectionError("rebooting"), fresh])
+        result = await self._run(satellite_service, satellite, action="factory_reset")
+
+        assert result["verdict"] == "committed"
+
+    async def test_a_refusal_moves_nothing(self, satellite_service):
+        satellite = _SlotSatellite(self.SYSTEM, [{}], answer=(409, "the previous system order is not closed yet"))
+        result = await self._run(satellite_service, satellite)
+
+        assert result["verdict"] == "rejected"
+        assert "not closed" in result["detail"]
+
+    async def test_a_server_without_a_release_sends_nothing(self, satellite_service):
+        async def none():
+            raise Exception("This server is not on a release tag")
+
+        satellite = _SlotSatellite(self.SYSTEM, [{}])
+        result = await self._run(satellite_service, satellite, release_of=none)
+
+        assert result["verdict"] == "rejected"
+        assert satellite.posts == []
+
+
+class TestTheSystemOffer:
+    """What the satellite's System section offers beside a factory reset."""
+
+    @pytest.mark.parametrize("system, server, offer", [
+        ({"epoch": 2, "root": 5}, 3, "update"),
+        ({"epoch": 3, "root": 6}, 3, "repair"),
+        ({"epoch": 4, "root": 6}, 3, None),
+        ({"epoch": 3, "root": None}, 3, None),
+        ({"epoch": 2, "root": 5}, 0, None),
+        ({"epoch": 2, "root": 5, "phase": "download"}, 3, None),
+        ({"epoch": 2, "root": 5, "order_id": "x"}, 3, None),
+        (None, 3, None),
+    ], ids=["older", "same", "newer", "one-system", "server-one-system", "running", "on-trial", "old-app"])
+    def test_offer(self, system, server, offer):
+        from backend.core.updates.availability import system_offer
+
+        assert system_offer(system, server) == offer

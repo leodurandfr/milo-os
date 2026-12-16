@@ -1230,6 +1230,34 @@ class SatelliteAppUpdateComplete(ProgramsCompleteEvent):
     detail: Optional[str] = None
 
 
+class SatelliteSystemUpdateProgress(ProgramsProgressEvent):
+    """A system order runs on a satellite: this server's release written into
+    its other system slot (an update, a repair or a factory reset).
+
+    Zod programs.satellite_system_update_progress → updatesStore (the
+    satellite's System section in its Multiroom panel).
+    """
+    TYPE = "satellite_system_update_progress"
+    source: Literal["satellite_update"] = "satellite_update"
+    mac_id: str
+
+
+class SatelliteSystemUpdateComplete(ProgramsCompleteEvent):
+    """A system order on a satellite ended; `success` says whether the new
+    system holds, `verdict` how it ended (`committed`, `rolled_back` — the
+    satellite came back to the system it ran —, `did_not_return` or
+    `rejected`, nothing moved) and `detail` the satellite's own line.
+
+    Zod programs.satellite_system_update_complete → updatesStore, which keeps
+    the failure on the satellite's System section.
+    """
+    TYPE = "satellite_system_update_complete"
+    source: Literal["satellite_update"] = "satellite_update"
+    mac_id: str
+    verdict: Optional[SatelliteUpdateVerdict] = None
+    detail: Optional[str] = None
+
+
 class SatelliteCamillaDspUpdateProgress(ProgramsProgressEvent):
     """An update of a satellite's CamillaDSP is running.
 

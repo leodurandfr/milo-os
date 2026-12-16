@@ -216,7 +216,17 @@
     "deleteSystemDetailsZone": "Sein Equalizer und seine Verzögerung werden mit ihm gelöscht, ebenso die Zone „{zone}“ mit ihrem Namen und ihrer Trennfrequenz: Der andere Lautsprecher spielt wieder allein. Dies kann nicht rückgängig gemacht werden.",
     "offline": "Offline",
     "defaultSpeakerName": "Lautsprecher",
-    "externalVolume": "Lautstärke nicht von Milō gesteuert"
+    "externalVolume": "Lautstärke nicht von Milō gesteuert",
+    "system": {
+      "title": "System",
+      "description": "Die Milō-Version dieses Servers, vom Lautsprecher auf das Reservesystem seiner Karte geschrieben; danach startet der Lautsprecher neu, und der Ton in seinem Raum fällt etwa zehn Minuten aus. Das Zurücksetzen auf Werkseinstellungen löscht seine Einstellungen: per Kabel verbunden, verbindet er sich von selbst wieder mit diesem Server.",
+      "update": "System aktualisieren",
+      "repair": "System reparieren",
+      "factoryReset": "Werkseinstellungen",
+      "confirm": "Bestätigen?",
+      "running": "Läuft…",
+      "failed": "Der letzte Systemvorgang wurde nicht abgeschlossen"
+    }
   },
   "equalizer": {
     "title": "Equalizer",
