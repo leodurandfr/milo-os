@@ -711,7 +711,7 @@ SYSTEM_HELPER_COMMIT = "-n /usr/local/bin/milo-system-update commit"
 REBOOT = "-n /usr/bin/systemctl reboot"
 
 
-def system_trial(server: Server, step: str = mj.TRIAL_STEP, failure=None) -> Server:
+def system_trial(server: Server, step: str = mj.TRIAL_STEP, failure=None, action=None) -> Server:
     """A system update from slot A (p5, running v0.1.0) to slot B (p6), as
     `_update_milo_system` leaves it once `step` is recorded, asked for its
     tryboot in boot "boot-1". The slot pieces it downloaded are still on data."""
@@ -726,6 +726,7 @@ def system_trial(server: Server, step: str = mj.TRIAL_STEP, failure=None) -> Ser
         mj.KEY_ORIGIN_SLOT_ID: "slot-a",
         mj.KEY_TARGET_SLOT_ID: "slot-b",
         mj.KEY_TRYBOOT_BOOT: "boot-1",
+        **({} if action is None else {mj.KEY_ACTION: action}),
     })
     (server.state / mj.JOURNAL_NAME).write_text(json.dumps(journal))
     server.downloads.mkdir(exist_ok=True)
@@ -773,6 +774,24 @@ def test_a_trial_the_firmware_came_back_from_puts_the_data_back(server):
     record = assert_came_back(server, mj.TRIAL_STEP)
     assert record[mj.KEY_DETAIL] == "ModuleNotFoundError: No module named 'zeroconf'"
     assert any("-u milo-backend.service -b -1" in call for call in server.calls_to("journalctl"))
+
+
+@pytest.mark.parametrize("action, says", [
+    (None, "the system update to v0.2.0"),
+    (mj.ACTION_REPAIR, "the repair of the system (v0.2.0)"),
+    (mj.ACTION_FACTORY_RESET, "the factory reset (v0.2.0)"),
+])
+def test_what_the_journal_did_is_what_the_banner_names(server, action, says):
+    """A repair that did not finish is not an update to a release the unit
+    already runs, and a factory reset that came back kept the unit's data: the
+    record keeps the journal's action for the banner, and the detail says it."""
+    system_trial(server, step="installed", action=action)
+
+    server.guard("start")
+
+    record = assert_came_back(server, "installed")
+    assert record[mj.KEY_ACTION] == (action or mj.ACTION_UPDATE)
+    assert record[mj.KEY_DETAIL] == f"{says} stopped before it finished (at step installed)"
 
 
 def test_a_trial_that_left_no_journal_is_not_named_by_the_boot_that_asked_for_it(server):

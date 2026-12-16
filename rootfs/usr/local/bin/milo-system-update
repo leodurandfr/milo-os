@@ -9,7 +9,7 @@ judged by the slot it installs, under the app update's own journal
 (backend/core/updates/milo_journal.py, KIND_SYSTEM). This helper is its root
 half; the backend runs it through sudo, and the update guard runs `commit`.
 
-  install BOOT.xz BOOT_SHA256 BOOT_SIZE ROOT.xz ROOT_SHA256 ROOT_SIZE
+  install [--factory-reset] BOOT.xz BOOT_SHA256 BOOT_SIZE ROOT.xz ROOT_SHA256 ROOT_SIZE
             Writes the two slot pieces the release publishes into the slot that
             is not running: the boot piece over its boot partition, the root piece
             over its root partition, then grown to the partition and given a
@@ -24,7 +24,13 @@ half; the backend runs it through sudo, and the update guard runs `commit`.
             names, the time zone, the radios' state, the IR remote's keymap, the
             clock's last known time and whether SSH and the kiosk start. Prints
             the root partition it wrote and the new slot's id.
-            A failure wipes it.
+            A failure wipes it. A repair is this same install of the release
+            that runs. With --factory-reset, nothing of the unit is carried
+            (only this card's PARTUUIDs, which the slot needs to boot, and the
+            clock's last known time), and FACTORY_RESET_MARKER is left in the
+            new slot: its trial boot formats the data partition before anything
+            mounts it, then commits (milo-data prepare), and the unit starts as
+            from a new card.
   tryboot   Reboots into the other slot once ("0 tryboot"). autoboot.txt is not
             touched: any later boot comes back to the slot the firmware boots.
             A reboot that is refused leaves no tryboot argument behind.
@@ -33,6 +39,13 @@ half; the backend runs it through sudo, and the update guard runs `commit`.
             and the protocol's one non-atomic instant — a cut before the rename
             keeps the old slot, one after keeps the new one, both whole. Then
             leaves COMMIT_MARKER, which says so for the rest of this boot.
+  fall-back Makes the firmware boot the other slot from now on, and only if
+            it holds a system (its root carries a slot id, its boot partition
+            a config.txt and a cmdline.txt): autoboot.txt rewritten as by
+            `commit`, for the other slot. Run by milo-boot-count when this
+            slot, committed, failed to reach its app MAX_FAILED_BOOTS boots in
+            a row; the caller reboots. Refused on a trial, which the trial's own
+            fallback handles.
   deadline  Run by milo-system-trial.timer, some minutes into every boot: a boot
             the firmware made as a tryboot that has not committed by then is let
             go of with a reboot, which brings the firmware back to the slot it
@@ -134,6 +147,10 @@ RADIO_DIRS = ("var/lib/systemd/rfkill",)
 # before the network answers. The new slot's is the image's build date, so a
 # unit that boots it offline would run on that date (TLS, the journal's order).
 CLOCK_FILE = "var/lib/systemd/timesync/clock"
+# Left in a slot a factory reset writes, read by that slot's milo-data prepare:
+# a trial boot of a slot carrying it formats the data partition. Restated in
+# milo-data, held equal by tests/test_system_update_helper.py.
+FACTORY_RESET_MARKER = "etc/milo/factory-reset"
 
 
 class Refused(Exception):
@@ -525,6 +542,31 @@ def carry_unit(running: str, new: str, boot_dir: str, disk: str, root: int) -> N
             _copy_entry(os.path.join(running, "etc/ssh", name), os.path.join(ssh_dir, name))
 
 
+def carry_card(new: str, boot_dir: str, disk: str, root: int) -> None:
+    """What a slot needs of this card to boot, and nothing of the unit: its own
+    root and boot partitions named by this card's PARTUUIDs. A factory reset."""
+    cmdline = os.path.join(boot_dir, "cmdline.txt")
+    with open(cmdline) as f:
+        line = f.read().strip()
+    if not ROOT_RE.search(line):
+        raise Refused("the new slot's cmdline.txt names no root=PARTUUID=")
+    # The rest of the line stays the image's, its WiFi country token included.
+    _replace(cmdline, ROOT_RE.sub(f"root=PARTUUID={disk}-{root:02d}", line) + "\n", cmdline)
+    fstab = os.path.join(new, "etc/fstab")
+    with open(fstab) as f:
+        text = rewrite_fstab(f.read(), disk, root)
+    _replace(fstab, text, fstab)
+
+
+def mark_factory_reset(new: str) -> None:
+    """Leave the marker the new slot's trial boot formats data on."""
+    path = os.path.join(new, FACTORY_RESET_MARKER)
+    with open(path, "w") as f:
+        f.write("format the data partition at this slot's trial boot\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def carry_clock(running: str, new: str) -> None:
     """The new slot's clock file no older than the running slot's. Only its
     mtime is read, and the file keeps the new image's owner, whose uid the
@@ -658,8 +700,11 @@ def piece_path(path: str) -> str:
 
 
 def install(args: list) -> int:
+    factory_reset = bool(args) and args[0] == "--factory-reset"
+    if factory_reset:
+        args = args[1:]
     if len(args) != 6:
-        raise Refused("usage: install BOOT.xz BOOT_SHA256 BOOT_SIZE ROOT.xz ROOT_SHA256 ROOT_SIZE")
+        raise Refused("usage: install [--factory-reset] BOOT.xz BOOT_SHA256 BOOT_SIZE ROOT.xz ROOT_SHA256 ROOT_SIZE")
     boot_piece, boot_sha, boot_size, root_piece, root_sha, root_size = args
     pieces = []
     for piece, sha, size in ((boot_piece, boot_sha, boot_size), (root_piece, root_sha, root_size)):
@@ -706,8 +751,13 @@ def install(args: list) -> int:
         with mounted_at(root_node, new, remove=True):
             boot_dir = os.path.join(new, "boot/firmware")
             with mounted_at(boot_node, boot_dir):
-                carry_unit(SYSROOT, new, boot_dir, disk_id(table), target)
-                carry_unit_states(new)
+                if factory_reset:
+                    carry_card(new, boot_dir, disk_id(table), target)
+                    carry_clock(SYSROOT, new)
+                    mark_factory_reset(new)
+                else:
+                    carry_unit(SYSROOT, new, boot_dir, disk_id(table), target)
+                    carry_unit_states(new)
                 with open(os.path.join(new, "etc/milo/slot-id")) as f:
                     slot_id = f.read().strip()
                 os.sync()
@@ -716,7 +766,7 @@ def install(args: list) -> int:
         wipe_head(boot_node)
         raise
     os.sync()
-    log(f"slot p{target} written and carried over")
+    log(f"slot p{target} written" + (", to be reset to the factory at its trial" if factory_reset else " and carried over"))
     print(target, slot_id)
     return 0
 
@@ -747,7 +797,64 @@ def commit(args: list) -> int:
         raise Refused("usage: commit")
     locked()
     disk, running, _ = the_card()
-    wanted = autoboot_text(boot_of(running))
+    write_autoboot(disk, boot_of(running))
+    return 0
+
+
+def holds_a_system(disk: str, root: int) -> str | None:
+    """The slot id of slot `root` when it holds a system, else None. Mounted
+    read-only, its journal not replayed: nothing of it is written."""
+    os.makedirs(WORK_DIR, exist_ok=True)
+    where = tempfile.mkdtemp(dir=WORK_DIR, prefix="other.")
+    try:
+        run("mount", "-o", "ro,noload", partition_node(disk, root), where)
+    except subprocess.CalledProcessError:
+        os.rmdir(where)
+        return None
+    try:
+        with open(os.path.join(where, "etc/milo/slot-id")) as f:
+            slot_id = f.read().strip() or None
+    except OSError:
+        slot_id = None
+    finally:
+        _detach(where, True)
+    if slot_id is None:
+        return None
+    where = tempfile.mkdtemp(dir=WORK_DIR, prefix="other-boot.")
+    try:
+        run("mount", "-o", "ro", partition_node(disk, boot_of(root)), where)
+    except subprocess.CalledProcessError:
+        os.rmdir(where)
+        return None
+    try:
+        whole = all(os.path.getsize(os.path.join(where, name)) > 0 for name in ("config.txt", "cmdline.txt"))
+    except OSError:
+        whole = False
+    finally:
+        _detach(where, True)
+    return slot_id if whole else None
+
+
+def fall_back(args: list) -> int:
+    if args:
+        raise Refused("usage: fall-back")
+    locked()
+    if not booted_for_good():
+        raise Refused("this slot is on trial: its own fallback is the firmware's")
+    disk, running, _ = the_card()
+    other = other_root(running)
+    slot_id = holds_a_system(disk, other)
+    if slot_id is None:
+        raise Refused(f"p{other} holds no system to fall back to")
+    log(f"falling back to p{other} (slot {slot_id})")
+    write_autoboot(disk, boot_of(other), mark=False)
+    return 0
+
+
+def write_autoboot(disk: str, boot: int, mark: bool = True) -> None:
+    """Make the firmware boot `boot` from now on (and try the other one), then,
+    when `mark`, leave COMMIT_MARKER: the running slot is the one it boots."""
+    wanted = autoboot_text(boot)
     os.makedirs(WORK_DIR, exist_ok=True)
     mnt = tempfile.mkdtemp(dir=WORK_DIR, prefix="autoboot.")
     with mounted_at(partition_node(disk, AUTOBOOT_PARTITION), mnt, remove=True):
@@ -755,9 +862,10 @@ def commit(args: list) -> int:
         try:
             with open(path) as f:
                 if f.read() == wanted:
-                    log(f"the firmware already boots p{boot_of(running)}")
-                    mark_committed()
-                    return 0
+                    log(f"the firmware already boots p{boot}")
+                    if mark:
+                        mark_committed()
+                    return
         except FileNotFoundError:
             pass
         # The new text is written and synced beside the old, then renamed over
@@ -779,9 +887,9 @@ def commit(args: list) -> int:
         finally:
             os.close(fd)
         os.sync()
-    mark_committed()
-    log(f"the firmware boots p{boot_of(running)} from now on")
-    return 0
+    if mark:
+        mark_committed()
+    log(f"the firmware boots p{boot} from now on")
 
 
 def deadline(args: list) -> int:
@@ -813,7 +921,8 @@ def trial_name() -> str:
     return "this system"
 
 
-COMMANDS = {"install": install, "tryboot": tryboot, "commit": commit, "deadline": deadline}
+COMMANDS = {"install": install, "tryboot": tryboot, "commit": commit, "fall-back": fall_back,
+            "deadline": deadline}
 
 
 def main(argv: list) -> int:

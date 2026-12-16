@@ -591,7 +591,15 @@
     "rolledBackDetail": "The update to version {target} failed: Milō went back to version {origin}. Details in Settings › Updates.",
     "rollbackFailedTitle": "Update failed",
     "rollbackFailedDetail": "The update to version {target} failed, and Milō could not go back to version {origin}. Details in Settings › Updates.",
-    "rollbackFailedDetailUnnamed": "An update of Milō failed, and the previous version could not be put back. Details in Settings › Updates."
+    "rollbackFailedDetailUnnamed": "An update of Milō failed, and the previous version could not be put back. Details in Settings › Updates.",
+    "repairTitle": "Repairing Milō",
+    "factoryResetTitle": "Resetting Milō",
+    "repairFailedTitle": "Repair canceled",
+    "repairFailedDetail": "The repair of version {target} did not finish: Milō went back to the system it was running. Details in Settings › Updates.",
+    "factoryResetFailedTitle": "Factory reset canceled",
+    "factoryResetFailedDetail": "The factory reset did not finish: Milō went back to the system it was running, with its settings and data. Details in Settings › Updates.",
+    "fellBackTitle": "Milō restarted on its other system",
+    "fellBackDetail": "Its system did not start {count} times in a row, so Milō went back to the other system on its card. Repair the system in Settings › System › Maintenance."
   },
   "info": {
     "temperature": "Temperature",
@@ -1065,6 +1073,20 @@
       "action": "Reset",
       "confirm": "Confirm reset?",
       "running": "Restarting…"
+    },
+    "repair": {
+      "title": "Repair the system",
+      "description": "Reinstalls this version of Milō on the card's spare system, then restarts on it. Settings, favorites, the music library and the networks are kept. Needs the internet and takes about ten minutes.",
+      "action": "Repair",
+      "confirm": "Confirm repair?",
+      "running": "Starting…"
+    },
+    "factoryReset": {
+      "title": "Factory reset",
+      "description": "Erases every setting and all data, then reinstalls this version of Milō as on a new card. Milō restarts at its setup assistant. Speakers already joined must be unplugged and plugged back in to join it again. Needs the internet.",
+      "action": "Erase everything",
+      "confirm": "Confirm factory reset?",
+      "running": "Starting…"
     }
   },
   "logs": {

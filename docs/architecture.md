@@ -1210,6 +1210,28 @@ What the slot that left installed for itself outside data (go-librespot, a depen
 forced version) is not in the new slot: the post-commit reconciliation and `core/installs/`
 install it again.
 
+**Repair and factory reset** (Settings › System › Maintenance, `POST /api/programs/milo/repair`
+and `/factory-reset`) are the same path with the release that runs as its target
+(`UpdateService.reinstall_system`): its signed manifest must carry the slot's own epoch, its
+pieces come from its own release (a development build, or a release no longer published, is
+refused), and the journal records `action: repair` or `factory_reset`, which the update screen
+and the rollback banner read. A repair carries the unit over exactly as an update does. A factory
+reset has the helper carry nothing of the unit (`install --factory-reset`: only this card's
+PARTUUIDs, and the clock) and leave `/etc/milo/factory-reset` in the new slot; that slot's
+`milo-data prepare`, at its trial boot only and before `/data` is mounted, formats p7, drops the
+marker, then commits itself (`milo-system-update commit`), so the unit starts as from a new card.
+A trial that fails before the format comes back to the slot that asked, with its data, and the
+banner says the reset did not finish.
+
+**The boot counter.** A slot that held its trial can break later. `milo-boot-count.service`
+counts, at each boot that is not a tryboot, the boots that never reached the app
+(`/data/boot-count.json`); the backend, or a satellite's app, writes the boot's id into its
+own `boot-ok` once it has held 120 s after listening (`core/system/boot_count.py`,
+`milo-client/app/boot_ok.py`). At three in a row, `milo-system-update fall-back` points
+`autoboot.txt` at the other slot if it holds a system, and the unit reboots into it, once (a slot
+fallen back to that fails too keeps running). `system-fallback.json` beside each `boot-ok` makes
+the banner offer Repair while that slot runs.
+
 ### Configuration files in /var/lib/milo/
 
 **settings.json** - Central file for all system parameters:

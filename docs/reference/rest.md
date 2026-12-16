@@ -3,7 +3,7 @@
 
 # REST operations
 
-The 231 operations of the backend's OpenAPI schema, 26 of them contracted. Each unit serves the full schema at `/api/openapi.json` and an interactive view at `/api/docs`, where request and response models are described field by field. Request and response name the schema of the body (`untyped JSON` where it is untyped).
+The 234 operations of the backend's OpenAPI schema, 26 of them contracted. Each unit serves the full schema at `/api/openapi.json` and an interactive view at `/api/docs`, where request and response models are described field by field. Request and response name the schema of the body (`untyped JSON` where it is untyped).
 
 **Contracted** marks what Milo-Mac or Milo-iOS relies on: a change to it is listed under *API and integration changes* in the release notes. Everything else is **internal** and may change in any release. See [Integration](../integration.md#stability).
 
@@ -208,12 +208,15 @@ The 231 operations of the backend's OpenAPI schema, 26 of them contracted. Each 
 | `POST` | `/api/programs/recheck` |  | untyped JSON | internal |
 | `GET` | `/api/programs/availability` |  | untyped JSON | internal |
 | `GET` | `/api/programs/milo/update` |  | untyped JSON | internal |
+| `DELETE` | `/api/programs/milo/system-fallback` |  | untyped JSON | internal |
 | `PATCH` | `/api/programs/milo/last-update` | LastUpdatePatch | untyped JSON | internal |
 | `GET` | `/api/programs/satellites` |  | untyped JSON | internal |
 | `POST` | `/api/programs/satellites/{mac_id}/update` |  | untyped JSON | internal |
 | `POST` | `/api/programs/satellites/{mac_id}/update-app` |  | untyped JSON | internal |
 | `POST` | `/api/programs/satellites/{mac_id}/update-camilladsp` |  | untyped JSON | internal |
 | `GET` | `/api/programs/{program_key}/installed` |  | untyped JSON | internal |
+| `POST` | `/api/programs/milo/repair` |  | untyped JSON | internal |
+| `POST` | `/api/programs/milo/factory-reset` |  | untyped JSON | internal |
 | `POST` | `/api/programs/{program_key}/update` | ProgramUpdateRequest | untyped JSON | internal |
 
 ## /api/push

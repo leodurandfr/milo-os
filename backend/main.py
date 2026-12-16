@@ -46,6 +46,7 @@ from backend.api.qobuz_account import create_qobuz_account_router
 from backend.api.lyrics import create_lyrics_router
 from backend.api.push import create_push_router
 from backend.ws import WebSocketServer
+from backend.core.system import boot_count
 from backend.core.models.audio_state import AudioSource
 from backend.core.updates.milo_journal import GUARD, HOLD_S
 from backend.shared.background import BackgroundTaskSet
@@ -282,7 +283,17 @@ async def _once_listening(listening: asyncio.Event) -> None:
         await update_service.release_stale_inhibitor()
     except Exception as e:
         logger.error(f"The update's shutdown inhibitor not checked: {e}")
-    await _finish_milo_update()
+    await asyncio.gather(_finish_milo_update(), _record_boot_held())
+
+
+async def _record_boot_held() -> None:
+    """Tell milo-boot-count that this boot reached the app, once it has held
+    HOLD_S after listening: three boots in a row that never get here make the
+    firmware boot the other system slot (core/system/boot_count.py). Every
+    boot, whatever an update does: a trial is not counted, and a slot that
+    runs is."""
+    await asyncio.sleep(HOLD_S)
+    await asyncio.to_thread(boot_count.record_boot_held)
 
 
 async def run_teardown(entries, timeout: float = CLEANUP_TIMEOUT_S) -> None:

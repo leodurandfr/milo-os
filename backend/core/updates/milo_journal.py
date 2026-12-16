@@ -168,3 +168,16 @@ KEY_TRYBOOT_BOOT = "tryboot_boot"
 SYSTEM_HELPER = "/usr/local/bin/milo-system-update"
 # Where the slot pieces are downloaded, on the data partition.
 SYSTEM_DOWNLOAD_DIR = "/var/lib/milo/system-update"
+
+# What a system journal does, for the reader (the update screen, the banner,
+# and the guard's own words): a release installed into the other slot (an
+# update), the release that runs reinstalled there (a repair: the data stays),
+# or the release that runs reinstalled there as from a new card (a factory
+# reset: `milo-system-update install --factory-reset`, whose trial formats the
+# data partition and commits itself). Recorded in last-update.json under the
+# same key. A journal without it is an update.
+KEY_ACTION = "action"
+ACTION_UPDATE = "update"
+ACTION_REPAIR = "repair"
+ACTION_FACTORY_RESET = "factory_reset"
+ACTIONS = (ACTION_UPDATE, ACTION_REPAIR, ACTION_FACTORY_RESET)

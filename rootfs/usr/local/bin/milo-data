@@ -14,6 +14,15 @@ generator (milo-data-generator) pulls in, both before local-fs.target:
            copied there from the slot (or created empty), so what the image put
            under those paths is what the unit starts with.
 
+A factory reset (`milo-system-update install --factory-reset`) is the one
+exception, and prepare is where it lands: a slot carrying FACTORY_RESET_MARKER
+formats p7 at its trial boot (the firmware says it is one), before data.mount,
+then drops the marker and commits the slot, so the unit starts as from a new
+card. Anything that stops it before the format sends the firmware back to the
+slot that asked for it, data untouched; a cut after it leaves that slot on an
+empty data partition: whole either way. A marker met outside a trial formats
+nothing.
+
 The one rule that keeps data safe: **a partition already in the table is never
 formatted.** p7's filesystem is made through a loop device over its future
 extent *before* the table names it, so a power cut anywhere in prepare leaves
@@ -28,6 +37,7 @@ data partition rather than not at all.
 import json
 import os
 import pwd
+import re
 import grp
 import shutil
 import subprocess
@@ -38,6 +48,13 @@ ETC = os.environ.get("MILO_DATA_ETC", "/etc/milo")
 LAYOUT_FILE = os.path.join(ETC, "ab-layout")
 PATHS_FILE = os.path.join(ETC, "data-paths")
 SLOT_ID_FILE = os.path.join(ETC, "slot-id")
+# Left by milo-system-update in a slot a factory reset writes. Restated there,
+# held equal by tests/test_system_update_helper.py.
+FACTORY_RESET_MARKER = os.path.join(ETC, "factory-reset")
+# Whether the firmware made this boot as a tryboot: a big-endian u32. Restated
+# from milo-system-update.
+TRYBOOT_FLAG = "/proc/device-tree/chosen/bootloader/tryboot"
+SYSTEM_HELPER = "/usr/local/bin/milo-system-update"
 DATA_MOUNT = "/data"
 STATE_DIR = os.path.join(DATA_MOUNT, "state")
 DATA_LABEL = "milo-data"
@@ -215,6 +232,46 @@ def wait_for(node: str, seconds: float = 10.0) -> bool:
     return False
 
 
+def tryboot_flag(path: str = None):
+    """True on a tryboot, False on a boot that is not one, None when the
+    firmware does not say."""
+    try:
+        with open(path or TRYBOOT_FLAG, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return None
+    return int.from_bytes(raw, "big") != 0 if len(raw) == 4 else None
+
+
+def factory_reset(disk: str) -> int:
+    """Format p7 for the factory reset this slot was written for, then commit
+    it. Only in its trial boot: a marker any other boot meets formats nothing."""
+    if tryboot_flag() is not True:
+        log(f"{FACTORY_RESET_MARKER} is here, but this boot is not the slot's trial: data is not formatted")
+        return 0
+    node = partition_node(disk, 7)
+    log(f"factory reset: formatting {node}")
+    subprocess.run(["mkfs.ext4", "-q", "-F", "-L", DATA_LABEL, "-m", "1", "-E", "nodiscard", node], check=True)
+    os.sync()
+    # Dropped before the commit: once the firmware boots this slot for good, no
+    # later boot may meet the marker and format again.
+    os.unlink(FACTORY_RESET_MARKER)
+    fd = os.open(ETC, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    committed = subprocess.run([SYSTEM_HELPER, "commit"], capture_output=True, text=True)
+    if committed.returncode != 0:
+        # The deadline then sends the firmware back to the slot that asked for
+        # the reset, on the empty data partition: a unit at its wizard.
+        log(f"the factory reset formatted data, and the slot could not be committed: "
+            f"{(committed.stderr or committed.stdout).strip()[-300:]}")
+        return 1
+    log("factory reset: data formatted, the firmware boots this slot from now on")
+    return 0
+
+
 def prepare() -> int:
     if not os.path.exists(SLOT_ID_FILE):
         log("not an A/B slot: nothing to do")
@@ -231,6 +288,9 @@ def prepare() -> int:
     script, reason = plan_table(table, disk_sectors, read_layout())
     if script is None:
         log(reason)
+        numbers = {int(re.search(r"(\d+)$", p["node"]).group(1)) for p in table.get("partitions", [])}
+        if os.path.exists(FACTORY_RESET_MARKER) and 7 in numbers:
+            return factory_reset(disk)
         return 0
 
     log(f"first boot of this card: laying out {device}")

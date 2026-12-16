@@ -591,7 +591,15 @@
     "rolledBackDetail": "更新到版本 {target} 失败：Milō 已回到版本 {origin}。详情请见“设置 › 更新”。",
     "rollbackFailedTitle": "更新失败",
     "rollbackFailedDetail": "更新到版本 {target} 失败，Milō 也无法回到版本 {origin}。详情请见“设置 › 更新”。",
-    "rollbackFailedDetailUnnamed": "Milō 的一次更新失败，且无法恢复到之前的版本。详情请见“设置 › 更新”。"
+    "rollbackFailedDetailUnnamed": "Milō 的一次更新失败，且无法恢复到之前的版本。详情请见“设置 › 更新”。",
+    "repairTitle": "正在修复 Milō",
+    "factoryResetTitle": "正在重置 Milō",
+    "repairFailedTitle": "修复已取消",
+    "repairFailedDetail": "版本 {target} 的修复未完成：Milō 已回到之前使用的系统。详情请见“设置 › 更新”。",
+    "factoryResetFailedTitle": "恢复出厂设置已取消",
+    "factoryResetFailedDetail": "恢复出厂设置未完成：Milō 已回到之前使用的系统，设置和数据均保留。详情请见“设置 › 更新”。",
+    "fellBackTitle": "Milō 已在另一套系统上重新启动",
+    "fellBackDetail": "系统连续 {count} 次未能启动，Milō 已回到存储卡上的另一套系统。可在“设置 › 系统 › 维护”中修复系统。"
   },
   "info": {
     "temperature": "温度",
@@ -1065,6 +1073,20 @@
       "action": "重置",
       "confirm": "确认重置？",
       "running": "正在重启…"
+    },
+    "repair": {
+      "title": "修复系统",
+      "description": "在存储卡的备用系统上重新安装此版本的 Milō，然后从其重新启动。设置、收藏、音乐库和网络均会保留。需要联网，约需十分钟。",
+      "action": "修复",
+      "confirm": "确认修复？",
+      "running": "正在启动…"
+    },
+    "factoryReset": {
+      "title": "恢复出厂设置",
+      "description": "清除所有设置和数据，然后像在新存储卡上一样重新安装此版本的 Milō。Milō 重新启动后进入设置向导。已加入的音箱需要拔下电源后重新插上，才能再次加入。需要联网。",
+      "action": "全部清除",
+      "confirm": "确认恢复出厂设置？",
+      "running": "正在启动…"
     }
   },
   "logs": {

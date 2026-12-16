@@ -4521,6 +4521,9 @@ class ReleaseAssets:
             async def text(self):
                 return self._body.decode()
 
+            async def json(self):
+                return json.loads(self._body)
+
             async def __aenter__(self):
                 return self
 
@@ -5702,7 +5705,7 @@ class TestTheMiloPostCommit:
         assert all((s["from_version"], s["to_version"]) == ("v0.1.0", "v0.2.0") for s in progress)
         record = json.loads((unit.state / LAST_UPDATE_NAME).read_text())
         assert record == {"from": "v0.1.0", "to": "v0.2.0", "outcome": "committed",
-                          "detail": None, "step": "committed"}
+                          "detail": None, "step": "committed", "action": "update"}
         assert record["outcome"] in OUTCOMES
         assert unit.journal() is None and not (unit.state / ATTEMPTS_NAME).exists()
         assert complete == [True]
@@ -5710,7 +5713,7 @@ class TestTheMiloPostCommit:
         assert update_service.milo_update_state() is None
         assert update_service.last_update_record() == {
             "from_version": "v0.1.0", "to_version": "v0.2.0", "outcome": "committed",
-            "detail": None, "step": "committed", "dismissed": False}
+            "detail": None, "step": "committed", "dismissed": False, "action": "update"}
 
     @pytest.mark.asyncio
     async def test_each_room_is_announced_as_its_push_begins(self, update_service, tmp_path):
@@ -5947,17 +5950,21 @@ class TestTheMiloUpdateState:
     @pytest.mark.parametrize("step, phase, holds", [
         ("rebooting", "verify", True), ("committed", "dependencies", True), ("swapped", "restart", False),
     ])
-    def test_the_phase_is_rebuilt_from_the_journal(self, update_service, tmp_path, step, phase, holds):
+    @pytest.mark.parametrize("action", [None, "repair", "factory_reset"])
+    def test_the_phase_is_rebuilt_from_the_journal(self, update_service, tmp_path, step, phase, holds, action):
         """A journal the guard is to put back holds nothing: a restart is what
-        finishes it, and held, it would refuse that restart."""
+        finishes it, and held, it would refuse that restart. What it does comes
+        back with it, so the screen of a repair says repair after a reboot; a
+        journal without it is an update."""
         state = tmp_path / "state"
         update_service.programs["milo"]["state_path"] = str(state)
-        _write_journal(state, **{**TestTheMiloPostCommit.COMMITTED, "step": step})
+        extra = {} if action is None else {"action": action}
+        _write_journal(state, **{**TestTheMiloPostCommit.COMMITTED, "step": step, **extra})
 
         assert update_service.milo_update_active is holds
         assert update_service.milo_update_state() == {
             "phase": phase, "from_version": "v0.1.0", "to_version": "v0.2.0",
-            "item": None, "index": None, "total": None,
+            "item": None, "index": None, "total": None, "action": action or "update",
         }
 
     def test_no_journal_is_no_update(self, update_service, tmp_path):
@@ -5981,7 +5988,7 @@ class TestTheMiloUpdateState:
         assert update_service.last_update_record() == {
             "from_version": "v0.1.0", "to_version": "v0.2.0", "outcome": "rolled_back",
             "detail": "ModuleNotFoundError: No module named 'x'", "step": "rebooting",
-            "dismissed": False,
+            "dismissed": False, "action": "update",
         }
 
     @staticmethod
@@ -6676,6 +6683,91 @@ class SystemRelease:
     def helper_calls(self) -> list[tuple]:
         return [argv[3:] for argv in self.unit.spawned()
                 if argv[:3] == ("sudo", "-n", self.update_module.SYSTEM_HELPER)]
+
+
+class TestTheReinstall:
+    """Repair and factory reset: the release that runs, reinstalled into the
+    other slot by the system update's own path — verified by its signed
+    manifest, its pieces from its own release, tried once under a journal
+    whose action says which, so the screen and the banner can."""
+
+    LISTING = "https://api.github.com/repos/leodurandfr/milo-os/releases/tags/v0.2.0"
+
+    def _release(self, update_service, tmp_path, *, running_tag="v0.2.0", epoch=2, listed=True):
+        unit = MiloUnit(update_service, tmp_path)
+        release = SystemRelease(unit, tmp_path, epoch=epoch, running_epoch="2")
+        answer = release._answer
+
+        def other(argv):
+            if argv[0] == "git" and argv[3:] == ("describe", "--tags", "--exact-match"):
+                if running_tag is None:
+                    return 128, b"", b"fatal: no tag exactly matches"
+                return 0, f"{running_tag}\n".encode(), b""
+            return answer(argv)
+
+        unit.other = other
+        if listed:
+            unit.assets.files[self.LISTING] = json.dumps({"assets": [
+                {"name": release.boot_name, "size": len(release.BOOT)},
+                {"name": release.root_name, "size": len(release.ROOT)},
+            ]}).encode()
+        return unit, release
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("action, flags", [("repair", ()), ("factory_reset", ("--factory-reset",))])
+    async def test_the_release_that_runs_is_written_into_the_other_slot_and_tried(
+            self, update_service, tmp_path, action, flags):
+        from backend.core.updates import milo_journal as mj
+
+        unit, release = self._release(update_service, tmp_path)
+        with release.running():
+            result = await update_service.reinstall_system(action)
+
+        assert result == {"success": True, "pending": True}
+        journal = unit.journal()
+        assert journal[mj.KEY_KIND] == mj.KIND_SYSTEM
+        assert journal[mj.KEY_ACTION] == action
+        assert journal[mj.KEY_ORIGIN_TAG] == journal[mj.KEY_TARGET_TAG] == "v0.2.0"
+        assert journal[mj.KEY_STEP] == mj.TRIAL_STEP
+        assert release.helper_calls() == [
+            ("install", *flags,
+             str(release.downloads / release.boot_name), release.boot_sha256, "536870912",
+             str(release.downloads / release.root_name), release.root_sha256, "5356605440"),
+            ("tryboot",),
+        ]
+        assert update_service.milo_update_state()["action"] == action
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("arrange, says", [
+        ({"running_tag": None}, "not on a release tag"),
+        ({"epoch": 3}, "does not publish the system this slot runs"),
+        ({"listed": False}, "no longer published"),
+    ], ids=["development-build", "another-epoch", "unpublished"])
+    async def test_a_reinstall_that_cannot_be_the_release_that_runs_moves_nothing(
+            self, update_service, tmp_path, arrange, says):
+        """A development build has no release to reinstall; a release whose
+        system is not this slot's would be an update, not a repair; one taken
+        down cannot be downloaded. Each is a refusal with no journal open."""
+        unit, release = self._release(update_service, tmp_path, **arrange)
+        with release.running():
+            result = await update_service.reinstall_system("repair")
+
+        assert result["success"] is False
+        assert says in result["error"]
+        assert unit.journal() is None
+        assert release.boot_url not in unit.assets.requested
+        assert release.helper_calls() == []
+        assert update_service.milo_update_state() is None
+
+    @pytest.mark.asyncio
+    async def test_a_reinstall_is_refused_under_another_update(self, update_service, tmp_path):
+        unit, release = self._release(update_service, tmp_path)
+        _write_journal(unit.state, **{**TestTheMiloPostCommit.COMMITTED, "step": "rebooting"})
+        with release.running():
+            result = await update_service.reinstall_system("factory_reset")
+
+        assert result["success"] is False
+        assert release.helper_calls() == []
 
 
 class TestTheSystemInstall:

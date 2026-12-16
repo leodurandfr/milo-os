@@ -591,7 +591,15 @@
     "rolledBackDetail": "A atualização para a versão {target} falhou: o Milō voltou à versão {origin}. Detalhes em Definições › Atualizações.",
     "rollbackFailedTitle": "Falha na atualização",
     "rollbackFailedDetail": "A atualização para a versão {target} falhou e o Milō não conseguiu voltar à versão {origin}. Detalhes em Definições › Atualizações.",
-    "rollbackFailedDetailUnnamed": "Uma atualização do Milō falhou e não foi possível repor a versão anterior. Detalhes em Definições › Atualizações."
+    "rollbackFailedDetailUnnamed": "Uma atualização do Milō falhou e não foi possível repor a versão anterior. Detalhes em Definições › Atualizações.",
+    "repairTitle": "Reparação do Milō",
+    "factoryResetTitle": "Reposição do Milō",
+    "repairFailedTitle": "Reparação cancelada",
+    "repairFailedDetail": "A reparação da versão {target} não terminou: o Milō voltou ao sistema que estava a usar. Detalhes em Definições › Atualizações.",
+    "factoryResetFailedTitle": "Reposição de fábrica cancelada",
+    "factoryResetFailedDetail": "A reposição de fábrica não terminou: o Milō voltou ao sistema que estava a usar, com as suas definições e os seus dados. Detalhes em Definições › Atualizações.",
+    "fellBackTitle": "O Milō reiniciou no outro sistema",
+    "fellBackDetail": "O sistema não arrancou {count} vezes seguidas: o Milō voltou ao outro sistema do cartão. Reparar o sistema em Definições › Sistema › Manutenção."
   },
   "info": {
     "temperature": "Temperatura",
@@ -1065,6 +1073,20 @@
       "action": "Repor",
       "confirm": "Confirmar a reposição?",
       "running": "A reiniciar…"
+    },
+    "repair": {
+      "title": "Reparar o sistema",
+      "description": "Reinstala esta versão do Milō no sistema de reserva do cartão e reinicia nele. As definições, os favoritos, a biblioteca de música e as redes são mantidos. Requer Internet e demora cerca de dez minutos.",
+      "action": "Reparar",
+      "confirm": "Confirmar a reparação?",
+      "running": "A iniciar…"
+    },
+    "factoryReset": {
+      "title": "Reposição de fábrica",
+      "description": "Apaga todas as definições e todos os dados e reinstala esta versão do Milō como num cartão novo. O Milō reinicia no assistente de configuração. As colunas já associadas têm de ser desligadas e ligadas de novo para se voltarem a juntar. Requer Internet.",
+      "action": "Apagar tudo",
+      "confirm": "Confirmar a reposição de fábrica?",
+      "running": "A iniciar…"
     }
   },
   "logs": {

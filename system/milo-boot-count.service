@@ -1,0 +1,23 @@
+[Unit]
+Description=Milō boot counter: fall back to the other system after boots that never reach the app
+Documentation=file:/usr/local/bin/milo-boot-count
+# Every boot of an A/B slot, once the data partition (the count) and the bind
+# mounts (each app's own record that it held) are there, and before either app
+# starts. A boot that is a tryboot is not counted: a trial has its own way
+# back. Past MAX_FAILED_BOOTS boots in a row that never reached the app, it
+# points autoboot.txt at the other slot, if that slot holds a system, and
+# reboots. Nothing on a card that holds one system.
+ConditionPathExists=/etc/milo/slot-id
+RequiresMountsFor=/data /var/lib/milo
+After=local-fs.target
+Before=milo-backend.service milo-client.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/milo-boot-count
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

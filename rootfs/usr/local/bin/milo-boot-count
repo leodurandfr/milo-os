@@ -1,0 +1,196 @@
+#!/usr/bin/python3 -I
+"""milo-boot-count — fall back to the other system slot after boots that never reach the app.
+
+A slot that held its trial can still break later: a security fix of
+unattended-upgrades, a file the card corrupted. The hardware watchdog turns a
+hang into a reset (RuntimeWatchdogSec), but the firmware boots the same slot
+again, for good. This counts the boots that never got as far as the app and,
+past MAX_FAILED_BOOTS in a row, makes the firmware boot the other slot instead,
+if it holds a system (`milo-system-update fall-back`), and reboots.
+
+Run as root by milo-boot-count.service at every boot of an A/B slot, once
+/data is mounted and before the app starts. A boot "reached the app" when the
+app wrote that boot's id into its own file once it had held HOLD_S after
+listening: the backend (OK_FILES[0], backend/main.py) or a satellite's app
+(OK_FILES[1], milo-client/app/main.py), each as the user it runs as, so no
+grant is needed. The count lives on the data partition (STATE_FILE), which both
+slots read.
+
+  - A tryboot is not counted: a trial has its own way back (the guard's
+    MAX_ATTEMPTS, milo-system-trial's deadline, the firmware).
+  - A boot of another slot than the last one counted starts the count over:
+    the slot changed (a system update, a repair, a fallback).
+  - It falls back once: a slot that was fallen back to and fails as well keeps
+    running (FELL_BACK_FILE says so), rather than sending the unit back and
+    forth between two broken systems.
+
+When it falls back it leaves FELL_BACK_FILE in each app's directory, owned by
+that app's user: the backend shows it (Settings offer Repair) and removes it.
+
+Standalone: the standard library alone.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+ETC = os.environ.get("MILO_BOOT_COUNT_ETC", "/etc/milo")
+SLOT_ID_FILE = os.path.join(ETC, "slot-id")
+STATE_FILE = "/data/boot-count.json"
+# Each app's own record that it held in a boot: that boot's id, one line.
+# Restated in backend/core/system/boot_count.py and milo-client/app/boot_ok.py,
+# held equal by tests/test_boot_count.py.
+OK_FILES = ("/var/lib/milo/boot-ok", "/var/lib/milo-client/boot-ok")
+OK_NAME = "boot-ok"
+FELL_BACK_NAME = "system-fallback.json"
+MAX_FAILED_BOOTS = 3
+BOOT_ID = "/proc/sys/kernel/random/boot_id"
+CMDLINE = "/proc/cmdline"
+TRYBOOT_FLAG = "/proc/device-tree/chosen/bootloader/tryboot"
+SYSTEM_HELPER = "/usr/local/bin/milo-system-update"
+ROOT_PARTUUID_RE = re.compile(r"(?:^|\s)root=PARTUUID=[0-9a-fA-F]+-0*([0-9]+)(?:\s|$)")
+
+# State keys.
+KEY_ROOT = "root"
+KEY_BOOT = "boot"
+KEY_FAILED = "failed"
+KEY_FELL_BACK_FROM = "fell_back_from"
+
+
+def log(message: str) -> None:
+    print(f"milo-boot-count: {message}", flush=True)
+
+
+def read(path: str) -> str | None:
+    try:
+        with open(path) as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+def tryboot_flag() -> bool | None:
+    try:
+        with open(TRYBOOT_FLAG, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return None
+    return int.from_bytes(raw, "big") != 0 if len(raw) == 4 else None
+
+
+def running_root() -> int | None:
+    matched = ROOT_PARTUUID_RE.search(read(CMDLINE) or "")
+    return int(matched.group(1)) if matched else None
+
+
+def read_state() -> dict:
+    try:
+        with open(STATE_FILE) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def write_atomic(path: str, text: str, mode: int = 0o644, owner: tuple | None = None) -> None:
+    temp = f"{path}.new"
+    with open(temp, "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(temp, mode)
+    if owner is not None:
+        os.chown(temp, *owner)
+    os.replace(temp, path)
+    fd = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def reached_the_app(boot: str | None) -> bool:
+    """Whether an app recorded that it held in boot `boot`."""
+    if boot is None:
+        return False
+    return any(read(path) == boot for path in OK_FILES)
+
+
+def next_state(state: dict, root: int, boot: str, held: bool) -> dict:
+    """The count after this boot starts. `held`: the boot last counted reached
+    the app."""
+    if state.get(KEY_ROOT) != root or held or state.get(KEY_BOOT) is None:
+        # Another slot, a boot that held, or the first boot since a fallback.
+        failed = 0
+    else:
+        failed = state.get(KEY_FAILED, 0) + 1 if isinstance(state.get(KEY_FAILED), int) else 1
+    new = {KEY_ROOT: root, KEY_BOOT: boot, KEY_FAILED: failed}
+    # Kept while this slot has not held since it was fallen back to.
+    if state.get(KEY_FELL_BACK_FROM) is not None and state.get(KEY_ROOT) == root and not held:
+        new[KEY_FELL_BACK_FROM] = state[KEY_FELL_BACK_FROM]
+    return new
+
+
+def leave_notice(root: int, other: int, failed: int) -> None:
+    """FELL_BACK_FILE beside each app's ok file, owned like its directory."""
+    record = json.dumps({"from_root": root, "to_root": other, "failed_boots": failed,
+                         "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}) + "\n"
+    for ok in OK_FILES:
+        directory = os.path.dirname(ok)
+        if not os.path.isdir(directory):
+            continue
+        st = os.stat(directory)
+        try:
+            write_atomic(os.path.join(directory, FELL_BACK_NAME), record, 0o644, (st.st_uid, st.st_gid))
+        except OSError as e:
+            log(f"the fallback could not be recorded in {directory}: {e}")
+
+
+def main() -> int:
+    if not os.path.exists(SLOT_ID_FILE):
+        return 0
+    flag = tryboot_flag()
+    if flag is not False:
+        log("a trial boot, or the firmware does not say: not counted" if flag else
+            "the firmware does not say whether this boot is a tryboot: not counted")
+        return 0
+    root, boot = running_root(), read(BOOT_ID)
+    if root not in (5, 6) or boot is None:
+        log(f"the slot or the boot cannot be read (root p{root}): not counted")
+        return 0
+    state = read_state()
+    held = reached_the_app(state.get(KEY_BOOT))
+    new = next_state(state, root, boot, held)
+    try:
+        write_atomic(STATE_FILE, json.dumps(new) + "\n")
+    except OSError as e:
+        log(f"the count could not be written: {e}")
+        return 0
+    failed = new[KEY_FAILED]
+    if failed < MAX_FAILED_BOOTS:
+        if failed:
+            log(f"{failed} boot(s) in a row did not reach the app on p{root}")
+        return 0
+    if new.get(KEY_FELL_BACK_FROM) is not None:
+        log(f"{failed} boots in a row did not reach the app on p{root}, which was already fallen back "
+            f"to from p{new[KEY_FELL_BACK_FROM]}: staying on it")
+        return 0
+    other = 11 - root
+    result = subprocess.run([SYSTEM_HELPER, "fall-back"], capture_output=True, text=True)
+    if result.returncode != 0:
+        log(f"{failed} boots in a row did not reach the app on p{root}, and no fallback: "
+            f"{(result.stderr or result.stdout).strip()[-300:]}")
+        return 0
+    log(f"{failed} boots in a row did not reach the app on p{root}: rebooting into p{other}")
+    write_atomic(STATE_FILE, json.dumps({KEY_ROOT: other, KEY_BOOT: None, KEY_FAILED: 0,
+                                         KEY_FELL_BACK_FROM: root}) + "\n")
+    leave_notice(root, other, failed)
+    os.sync()
+    os.execv("/usr/bin/systemctl", ["systemctl", "reboot", "--no-block"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

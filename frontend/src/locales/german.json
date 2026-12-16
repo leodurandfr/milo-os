@@ -591,7 +591,15 @@
     "rolledBackDetail": "Die Aktualisierung auf Version {target} ist fehlgeschlagen: Milō ist zu Version {origin} zurückgekehrt. Details unter Einstellungen › Aktualisierungen.",
     "rollbackFailedTitle": "Aktualisierung fehlgeschlagen",
     "rollbackFailedDetail": "Die Aktualisierung auf Version {target} ist fehlgeschlagen, und Milō konnte nicht zu Version {origin} zurückkehren. Details unter Einstellungen › Aktualisierungen.",
-    "rollbackFailedDetailUnnamed": "Eine Aktualisierung von Milō ist fehlgeschlagen, und die vorherige Version konnte nicht wiederhergestellt werden. Details unter Einstellungen › Aktualisierungen."
+    "rollbackFailedDetailUnnamed": "Eine Aktualisierung von Milō ist fehlgeschlagen, und die vorherige Version konnte nicht wiederhergestellt werden. Details unter Einstellungen › Aktualisierungen.",
+    "repairTitle": "Milō wird repariert",
+    "factoryResetTitle": "Milō wird zurückgesetzt",
+    "repairFailedTitle": "Reparatur abgebrochen",
+    "repairFailedDetail": "Die Reparatur von Version {target} wurde nicht abgeschlossen: Milō ist zum zuvor verwendeten System zurückgekehrt. Details unter Einstellungen › Aktualisierungen.",
+    "factoryResetFailedTitle": "Zurücksetzen abgebrochen",
+    "factoryResetFailedDetail": "Das Zurücksetzen auf Werkseinstellungen wurde nicht abgeschlossen: Milō ist mit seinen Einstellungen und Daten zum zuvor verwendeten System zurückgekehrt. Details unter Einstellungen › Aktualisierungen.",
+    "fellBackTitle": "Milō wurde mit dem anderen System neu gestartet",
+    "fellBackDetail": "Das System ist {count}-mal hintereinander nicht gestartet: Milō ist zum anderen System auf der Karte zurückgekehrt. System reparieren unter Einstellungen › System › Wartung."
   },
   "info": {
     "temperature": "Temperatur",
@@ -1065,6 +1073,20 @@
       "action": "Zurücksetzen",
       "confirm": "Zurücksetzen bestätigen?",
       "running": "Neustart…"
+    },
+    "repair": {
+      "title": "System reparieren",
+      "description": "Installiert diese Milō-Version auf dem Reservesystem der Karte neu und startet dann darauf. Einstellungen, Favoriten, Musikbibliothek und Netzwerke bleiben erhalten. Benötigt Internet und dauert etwa zehn Minuten.",
+      "action": "Reparieren",
+      "confirm": "Reparatur bestätigen?",
+      "running": "Wird gestartet…"
+    },
+    "factoryReset": {
+      "title": "Werkseinstellungen",
+      "description": "Löscht alle Einstellungen und alle Daten und installiert diese Milō-Version wie auf einer neuen Karte neu. Milō startet mit dem Einrichtungsassistenten neu. Bereits verbundene Lautsprecher müssen aus- und wieder eingesteckt werden, um sich erneut zu verbinden. Benötigt Internet.",
+      "action": "Alles löschen",
+      "confirm": "Werkseinstellungen bestätigen?",
+      "running": "Wird gestartet…"
     }
   },
   "logs": {

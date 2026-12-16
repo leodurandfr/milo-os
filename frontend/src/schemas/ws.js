@@ -81,6 +81,8 @@ const ProgramUpdateProgressSchema = z.object({
   item: z.string().nullable().optional(),
   index: z.number().int().nullable().optional(),
   total: z.number().int().nullable().optional(),
+  // Backend: MiloUpdateAction — a new release, or the one that runs reinstalled.
+  action: z.enum(['update', 'repair', 'factory_reset']).nullable().optional(),
 });
 // `error` is the failed update's own line, which updatesStore keeps on the row.
 const ProgramUpdateCompleteSchema = z.object({

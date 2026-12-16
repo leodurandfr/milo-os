@@ -18,6 +18,7 @@
       :phase="updatesStore.miloUpdateScreenPhase"
       :from-version="updatesStore.miloUpdate.from_version"
       :to-version="updatesStore.miloUpdate.to_version"
+      :action="updatesStore.miloUpdate.action ?? 'update'"
     />
 
     <!-- Hostname conflict takes priority over the rest (incl. setup wizard) -->
@@ -429,6 +430,13 @@ watch(showConnectionLost, (lost) => {
 // What a Milō update says once it has left the screen: the dependency set and
 // the satellites the arriving release finishes with, or the release that did
 // not hold and was put back. Nothing when it went well.
+// The banner of a repair or a factory reset that came back (backend
+// milo_journal.ACTIONS): the release it reinstalled is the one that runs.
+const REINSTALL_NOTICES = {
+  repair: { title: 'miloUpdate.repairFailedTitle', detail: 'miloUpdate.repairFailedDetail' },
+  factory_reset: { title: 'miloUpdate.factoryResetFailedTitle', detail: 'miloUpdate.factoryResetFailedDetail' },
+};
+
 const miloUpdateNotice = computed(() => {
   const banner = updatesStore.miloUpdateBanner;
   if (banner?.phase === 'dependencies') {
@@ -451,11 +459,25 @@ const miloUpdateNotice = computed(() => {
     // A journal the card could not read names no release: said without them.
     const named = record.to_version && record.from_version;
     const versions = { target: stripTagPrefix(record.to_version), origin: stripTagPrefix(record.from_version) };
+    // A repair or a factory reset that came back reinstalled the release that
+    // runs: there is no other version to name, and the data stayed.
+    const reinstall = REINSTALL_NOTICES[record.action];
+    if (restored && reinstall) {
+      return { title: t(reinstall.title), detail: t(reinstall.detail, versions), dismissable: true };
+    }
     let detail = 'miloUpdate.rollbackFailedDetailUnnamed';
     if (named) detail = restored ? 'miloUpdate.rolledBackDetail' : 'miloUpdate.rollbackFailedDetail';
     return {
       title: t(restored ? 'miloUpdate.rolledBackTitle' : 'miloUpdate.rollbackFailedTitle'),
       detail: t(detail, versions),
+      dismissable: true,
+    };
+  }
+  const fallback = updatesStore.systemFallback;
+  if (fallback) {
+    return {
+      title: t('miloUpdate.fellBackTitle'),
+      detail: t('miloUpdate.fellBackDetail', { count: fallback.failed_boots ?? 3 }),
       dismissable: true,
     };
   }
@@ -548,7 +570,8 @@ function dismissNotification() {
   if (currentError.value !== null) {
     currentError.value = null;
   } else if (miloUpdateNotice.value) {
-    updatesStore.dismissRollbackNotice();
+    if (updatesStore.rollbackNotice) updatesStore.dismissRollbackNotice();
+    else updatesStore.dismissSystemFallback();
   } else if (setAsideNotice.value) {
     systemStore.acknowledgeNotices();
   } else {

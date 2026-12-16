@@ -542,7 +542,10 @@ if os.path.exists(fail) and "--lazy" not in args:
 if name == "sfdisk":
     print(open(os.path.join(CARD, "table.json")).read())
 elif name == "mount":
-    node, where = args
+    options = args[args.index("-o") + 1] if "-o" in args else ""
+    with open(os.path.join(CARD, "mount-options"), "a") as f:
+        f.write(options + "\n")
+    node, where = [a for i, a in enumerate(args) if a != "-o" and (i == 0 or args[i - 1] != "-o")]
     kind = {{"1": "autoboot", "5": "root", "6": "root"}}.get(node[-1], "boot")
     shutil.copytree(os.path.join(CARD, "release", kind), where, symlinks=True, dirs_exist_ok=True)
     with open(os.path.join(CARD, "mounts"), "a") as f:
@@ -715,6 +718,47 @@ def test_install_writes_the_other_slot_and_never_the_running_one(
     assert card.mounted_now() == []
     assert [call[0] for call in card.ran("umount")] == [card.ran("mount")[1][1], card.ran("mount")[0][1]]
     assert list(card.work.iterdir()) == []
+
+
+@needs_xz
+def test_a_factory_reset_carries_nothing_of_the_unit_and_leaves_its_marker(tmp_path, monkeypatch, capsys):
+    """A factory reset is the unit as from a new card: the slot boots on this
+    card (its own PARTUUIDs, nothing else of the running cmdline), with the
+    image's passwords, host keys, names and config.txt, and the marker its
+    trial formats data on. The running slot and data are still never written:
+    the format is the new slot's, in its own trial."""
+    card = Card(tmp_path, monkeypatch, 5)
+
+    assert msu.install(["--factory-reset", *card.pieces(BOOT_BODY, ROOT_BODY)]) == 0
+
+    for number in (1, 5, 2, 7):
+        assert card.untouched(number), f"p{number} was written"
+    assert capsys.readouterr().out == f"6 {NEW_SLOT_ID}\n"
+    cmdline = (card.written("boot") / "cmdline.txt").read_text()
+    assert cmdline == NEW_CMDLINE.replace("4b31361f-05", f"{DISK}-06"), "the image's line, on this card"
+    assert (card.written("boot") / "config.txt").read_text() == NEW_CONFIG
+    fstab = (card.written("root") / "etc" / "fstab").read_text()
+    assert f"PARTUUID={DISK}-06  /" in fstab and f"PARTUUID={DISK}-03  /boot" in fstab
+    root = card.written("root")
+    assert (root / "etc" / "shadow").read_text() == "milo:$y$factory:2::::::\n"
+    assert (root / "etc" / "hostname").read_text() == "milo\n"
+    assert (root / "etc" / "machine-id").read_text() == "build-machine-id\n"
+    assert (root / "etc" / "ssh" / "ssh_host_ed25519_key").read_text() == "BUILD KEY"
+    assert (root / msu.FACTORY_RESET_MARKER).is_file()
+    assert card.ran("systemctl") == [], "SSH and the kiosk start as the image says"
+    assert card.mounted_now() == []
+
+
+def test_the_helper_leaves_the_factory_reset_marker_where_milo_data_reads_it():
+    """Two spellings of one path across two programs: a marker written where
+    milo-data does not look formats nothing, and the factory reset comes back
+    as a unit with all its data, on a fresh system."""
+    source = (REPO / "rootfs" / "usr" / "local" / "bin" / "milo-data").read_text()
+    module = types.ModuleType("milo_data")
+    exec(compile(source.split("\ndef ", 1)[0], "milo-data", "exec"), module.__dict__)  # noqa: S102
+    assert module.FACTORY_RESET_MARKER == os.path.join(module.ETC, "factory-reset")
+    assert "/" + msu.FACTORY_RESET_MARKER == "/etc/milo/factory-reset" == module.FACTORY_RESET_MARKER
+    assert module.TRYBOOT_FLAG == msu.TRYBOOT_FLAG
 
 
 @needs_xz
@@ -948,3 +992,46 @@ def test_a_commit_already_made_writes_nothing(tmp_path, monkeypatch):
         card.written("autoboot") / "autoboot.txt").read_text() == msu.autoboot_text(2)
     assert os.path.exists(msu.COMMIT_MARKER), "the deadline would reboot a committed slot"
     assert card.mounted_now() == []
+
+
+# --------------------------------------------------------------------------- #
+# fall-back: the boot counter's way to the other slot (milo-boot-count).
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("running, other_boot", [(6, 2), (5, 3)])
+def test_fall_back_makes_the_firmware_boot_the_other_slot(tmp_path, monkeypatch, running, other_boot):
+    """The only write is autoboot.txt; the other slot is read, never written
+    (mounted read-only, its journal not replayed), and this slot is not marked
+    committed: it is the one left."""
+    card = Card(tmp_path, monkeypatch, running)
+
+    assert msu.fall_back([]) == 0
+
+    assert (card.written("autoboot") / "autoboot.txt").read_text() == msu.autoboot_text(other_boot)
+    assert all(card.untouched(number) for number in LAYOUT if number != 1)
+    options = (card.card / "mount-options").read_text().splitlines()
+    assert options[:2] == ["ro,noload", "ro"], "the other slot is only read"
+    assert not os.path.exists(msu.COMMIT_MARKER)
+    assert card.mounted_now() == []
+
+
+def test_fall_back_refuses_a_slot_that_holds_no_system(tmp_path, monkeypatch):
+    """A slot a failed install wiped, or one never written (a fresh image's
+    slot B): pointed at, the firmware would boot nothing."""
+    card = Card(tmp_path, monkeypatch, 6)
+    (card.card / "release" / "root" / "etc" / "milo" / "slot-id").unlink()
+
+    with pytest.raises(msu.Refused, match="holds no system"):
+        msu.fall_back([])
+
+    assert not (card.written("autoboot") / "autoboot.txt").exists()
+    assert card.mounted_now() == []
+
+
+def test_fall_back_is_refused_on_a_trial(tmp_path, monkeypatch):
+    card = Card(tmp_path, monkeypatch, 6)
+    (tmp_path / "tryboot").write_bytes((1).to_bytes(4, "big"))
+
+    with pytest.raises(msu.Refused, match="on trial"):
+        msu.fall_back([])
+    assert card.ran("mount") == []

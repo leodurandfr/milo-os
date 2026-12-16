@@ -939,7 +939,7 @@ async def test_a_milo_update_is_announced_through_the_update_service(router):
 
     await on_progress({
         "phase": "satellites", "from_version": "v0.1.4", "to_version": "v0.1.5",
-        "item": "Canapé", "index": 1, "total": 2,
+        "item": "Canapé", "index": 1, "total": 2, "action": "update",
     })
     await on_complete(True)
 
@@ -947,7 +947,7 @@ async def test_a_milo_update_is_announced_through_the_update_service(router):
     assert progress.to_envelope()["data"] == {
         "source": "program_update", "status": "updating", "program": "milo",
         "phase": "satellites", "from_version": "v0.1.4", "to_version": "v0.1.5",
-        "item": "Canapé", "index": 1, "total": 2,
+        "item": "Canapé", "index": 1, "total": 2, "action": "update",
     }
     assert isinstance(complete, ProgramUpdateComplete)
     assert (complete.program, complete.success) == ("milo", True)

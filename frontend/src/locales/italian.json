@@ -591,7 +591,15 @@
     "rolledBackDetail": "L'aggiornamento alla versione {target} non è riuscito: Milō è tornato alla versione {origin}. Dettagli in Impostazioni › Aggiornamenti.",
     "rollbackFailedTitle": "Aggiornamento non riuscito",
     "rollbackFailedDetail": "L'aggiornamento alla versione {target} non è riuscito e Milō non è riuscito a tornare alla versione {origin}. Dettagli in Impostazioni › Aggiornamenti.",
-    "rollbackFailedDetailUnnamed": "Un aggiornamento di Milō non è riuscito e non è stato possibile ripristinare la versione precedente. Dettagli in Impostazioni › Aggiornamenti."
+    "rollbackFailedDetailUnnamed": "Un aggiornamento di Milō non è riuscito e non è stato possibile ripristinare la versione precedente. Dettagli in Impostazioni › Aggiornamenti.",
+    "repairTitle": "Riparazione di Milō",
+    "factoryResetTitle": "Ripristino di Milō",
+    "repairFailedTitle": "Riparazione annullata",
+    "repairFailedDetail": "La riparazione della versione {target} non è terminata: Milō è tornato al sistema che stava usando. Dettagli in Impostazioni › Aggiornamenti.",
+    "factoryResetFailedTitle": "Ripristino di fabbrica annullato",
+    "factoryResetFailedDetail": "Il ripristino di fabbrica non è terminato: Milō è tornato al sistema che stava usando, con le sue impostazioni e i suoi dati. Dettagli in Impostazioni › Aggiornamenti.",
+    "fellBackTitle": "Milō si è riavviato sull'altro sistema",
+    "fellBackDetail": "Il sistema non si è avviato {count} volte di seguito: Milō è tornato all'altro sistema della scheda. Ripara il sistema in Impostazioni › Sistema › Manutenzione."
   },
   "info": {
     "temperature": "Temperatura",
@@ -1065,6 +1073,20 @@
       "action": "Reimposta",
       "confirm": "Confermi la reimpostazione?",
       "running": "Riavvio…"
+    },
+    "repair": {
+      "title": "Ripara il sistema",
+      "description": "Reinstalla questa versione di Milō sul sistema di riserva della scheda, poi si riavvia su di esso. Impostazioni, preferiti, libreria musicale e reti vengono mantenuti. Richiede Internet e dura circa dieci minuti.",
+      "action": "Ripara",
+      "confirm": "Confermi la riparazione?",
+      "running": "Avvio…"
+    },
+    "factoryReset": {
+      "title": "Ripristino di fabbrica",
+      "description": "Cancella tutte le impostazioni e tutti i dati, poi reinstalla questa versione di Milō come su una scheda nuova. Milō si riavvia sull'assistente di configurazione. Gli altoparlanti già associati vanno scollegati e ricollegati all'alimentazione per unirsi di nuovo. Richiede Internet.",
+      "action": "Cancella tutto",
+      "confirm": "Confermi il ripristino di fabbrica?",
+      "running": "Avvio…"
     }
   },
   "logs": {

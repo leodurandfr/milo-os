@@ -22,6 +22,8 @@ from backend.core.models.ws_events import (
 )
 from backend.api.models import LastUpdatePatch, ProgramUpdateRequest
 from backend.core.updates.availability import read_satellite_rows
+from backend.core.updates.milo_journal import ACTION_FACTORY_RESET, ACTION_REPAIR
+from backend.core.system import boot_count
 
 if TYPE_CHECKING:
     from backend.core.state import AudioStateMachine
@@ -289,6 +291,7 @@ def create_programs_router(
             item=state["item"],
             index=state["index"],
             total=state["total"],
+            action=state["action"],
         ))
 
     async def _announce_milo_complete(success: bool) -> None:
@@ -395,7 +398,8 @@ def create_programs_router(
 
     @router.get("/milo/update")
     async def get_milo_update():
-        """Where an update of Milō itself stands (`milo_update`), and how the last one ended (`last_update`).
+        """Where an update of Milō itself stands (`milo_update`), how the last one ended (`last_update`),
+        and whether the unit fell back to its other system slot (`system_fallback`).
 
         The two keys GET /api/programs carries, without its version probes and
         GitHub reads: a client reads this at every resync, and before the first
@@ -406,7 +410,18 @@ def create_programs_router(
             "status": "success",
             "milo_update": update_service.milo_update_state(),
             "last_update": update_service.last_update_record(),
+            "system_fallback": await asyncio.to_thread(
+                boot_count.read_fallback, update_service.running_root(),
+            ),
         }
+
+    @router.delete("/milo/system-fallback")
+    async def delete_system_fallback():
+        """Close the banner that says this unit fell back to its other system
+        slot after boots that never reached the app (`system_fallback` in GET
+        /api/programs/milo/update). Idempotent."""
+        await asyncio.to_thread(boot_count.dismiss_fallback)
+        return {"status": "success"}
 
     @router.patch("/milo/last-update")
     async def patch_milo_last_update(payload: LastUpdatePatch):
@@ -662,6 +677,44 @@ def create_programs_router(
                 "message": str(e),
                 "installed": None
             }
+
+    def _reinstall(action: str, what: str, background_tasks: BackgroundTasks) -> dict:
+        """Start a reinstall of the release that runs into the other slot
+        (`UpdateService.reinstall_system`): an update of Milō in every way the
+        rest of the unit sees it — the `milo` claim, its progress, its screen,
+        its trial, its banner."""
+        blocker = _claim_update("milo")
+        if blocker:
+            raise _refuse(blocker, "milo")
+        do_update = _create_background_update(
+            update_key="milo",
+            update_fn=lambda: update_service.reinstall_system(action),
+            progress_event_cls=ProgramUpdateProgress,
+            complete_event_cls=ProgramUpdateComplete,
+            identifier={"program": "milo"},
+            complete_fields=lambda result: {"error": result.get("error")},
+        )
+        background_tasks.add_task(do_update)
+        return {"status": "success", "message": f"{what} started"}
+
+    @router.post("/milo/repair")
+    async def repair_system(background_tasks: BackgroundTasks):
+        """Reinstall the release that runs into the other system slot, and boot
+        it once: a repair. The unit is carried over as by a system update (its
+        settings, its names, its passwords, its networks) and the data
+        partition stays. Its trial and its rollback are a system update's; the
+        outcome is `last_update` in GET /api/programs/milo/update, with
+        `action: "repair"`."""
+        return _reinstall(ACTION_REPAIR, "Repair", background_tasks)
+
+    @router.post("/milo/factory-reset")
+    async def factory_reset(background_tasks: BackgroundTasks):
+        """Reinstall the release that runs into the other system slot as from a
+        new card, and boot it once: its trial formats the data partition before
+        anything mounts it, and the unit comes back at its setup wizard. A trial
+        that fails before the format comes back to this slot with its data, and
+        `last_update` says so, with `action: "factory_reset"`."""
+        return _reinstall(ACTION_FACTORY_RESET, "Factory reset", background_tasks)
 
     @router.post("/{program_key}/update")
     async def update_program(

@@ -12,7 +12,7 @@
     <div class="content">
       <div class="card">
         <div class="card-head">
-          <h1 class="heading-2 card-title">{{ t('miloUpdate.title') }}</h1>
+          <h1 class="heading-2 card-title">{{ t(TITLE_KEYS[action]) }}</h1>
           <p v-if="versions" class="text-mono-medium card-versions">{{ versions }}</p>
         </div>
         <div class="card-progress">
@@ -50,6 +50,12 @@ const props = defineProps({
   toVersion: {
     type: String,
     default: null
+  },
+  // A new release, or the release that runs reinstalled into the other slot.
+  action: {
+    type: String,
+    default: 'update',
+    validator: (value) => ['update', 'repair', 'factory_reset'].includes(value)
   }
 });
 
@@ -62,13 +68,20 @@ const STEP_KEYS = {
   verify: 'miloUpdate.stepVerify'
 };
 
+const TITLE_KEYS = {
+  update: 'miloUpdate.title',
+  repair: 'miloUpdate.repairTitle',
+  factory_reset: 'miloUpdate.factoryResetTitle'
+};
+
 const stepLabel = computed(() => t(STEP_KEYS[props.phase]));
 
 // The tags as the release channel names them, whatever spelling arrives.
 const tag = (version) => (version ? `v${stripTagPrefix(version)}` : null);
 
+// A reinstall names one release: the one that runs, and is written again.
 const versions = computed(() =>
-  [tag(props.fromVersion), tag(props.toVersion)].filter(Boolean).join(' → ') || null);
+  [...new Set([tag(props.fromVersion), tag(props.toVersion)].filter(Boolean))].join(' → ') || null);
 </script>
 
 <style scoped>

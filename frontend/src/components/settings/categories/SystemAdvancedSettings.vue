@@ -4,7 +4,8 @@
      everyday view. How to reach the unit (SSH, with the account password one
      level down; SSH stays closed on the factory password), how to see what
      went wrong (the logs page, a page of its own at /logs, with how long the
-     journal it reads is kept; then the report to send), and the reset last.
+     journal it reads is kept; then the report to send), then the system's
+     repair, the setup reset and, last, the factory reset.
      Each card's one action sits beside its title. -->
 <template>
   <SectionStack>
@@ -81,6 +82,16 @@
       </template>
     </SectionCard>
 
+    <!-- The release that runs, written again into the card's other system
+         slot: what a unit that misbehaves is given before a new card. Both
+         hand over to the update screen once they start. -->
+    <SectionCard :title="t('system.repair.title')" :description="t('system.repair.description')">
+      <Button variant="tinted" :loading="repairing" :disabled="repairing" @click="handleRepair">
+        {{ repairLabel }}
+      </Button>
+      <NoticeBox v-if="repairError !== null" :detail="repairError">{{ t('settings.actionFailed') }}</NoticeBox>
+    </SectionCard>
+
     <SectionCard :title="t('system.reset.title')" :description="t('system.reset.description')">
       <!-- Red from the first press, not only once armed: the action is
            destructive whether or not it is confirmed yet, and the two-step is
@@ -90,6 +101,16 @@
         {{ resetLabel }}
       </Button>
       <NoticeBox v-if="resetError !== null" :detail="resetError">{{ t('settings.actionFailed') }}</NoticeBox>
+    </SectionCard>
+
+    <SectionCard :title="t('system.factoryReset.title')" :description="t('system.factoryReset.description')">
+      <Button variant="important" :loading="factoryResetting" :disabled="factoryResetting"
+        @click="handleFactoryReset">
+        {{ factoryResetLabel }}
+      </Button>
+      <NoticeBox v-if="factoryResetError !== null" :detail="factoryResetError">
+        {{ t('settings.actionFailed') }}
+      </NoticeBox>
     </SectionCard>
   </SectionStack>
 </template>
@@ -141,6 +162,14 @@ const sshError = ref(null);
 
 // The same reset the "Another Milō detected" screen sends to make a unit a speaker.
 const { armed: confirmReset, running: resetting, error: resetError, press: handleReset } = useSetupReset();
+const {
+  armed: confirmRepair, running: repairing, error: repairError, press: handleRepair,
+} = useSetupReset('/api/programs/milo/repair', { message: 'Failed to start the repair', holdUntilGone: false });
+const {
+  armed: confirmFactoryReset, running: factoryResetting, error: factoryResetError, press: handleFactoryReset,
+} = useSetupReset('/api/programs/milo/factory-reset', {
+  message: 'Failed to start the factory reset', holdUntilGone: false,
+});
 
 const report = ref(null);
 const unavailable = ref([]);
@@ -149,6 +178,18 @@ const showPreview = ref(false);
 const copied = ref(false);
 const copyError = ref(null);
 const diagnosticError = ref(null);
+
+const repairLabel = computed(() => {
+  if (repairing.value) return t('system.repair.running');
+  if (confirmRepair.value) return t('system.repair.confirm');
+  return t('system.repair.action');
+});
+
+const factoryResetLabel = computed(() => {
+  if (factoryResetting.value) return t('system.factoryReset.running');
+  if (confirmFactoryReset.value) return t('system.factoryReset.confirm');
+  return t('system.factoryReset.action');
+});
 
 const resetLabel = computed(() => {
   if (resetting.value) return t('system.reset.running');

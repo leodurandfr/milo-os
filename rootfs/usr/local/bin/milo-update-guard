@@ -91,6 +91,10 @@ KEY_TARGET_ROOT = "target_root"
 KEY_TRYBOOT_BOOT = "tryboot_boot"
 SYSTEM_HELPER = "/usr/local/bin/milo-system-update"
 SYSTEM_DOWNLOAD_DIR = "/var/lib/milo/system-update"
+KEY_ACTION = "action"
+ACTION_UPDATE = "update"
+ACTION_REPAIR = "repair"
+ACTION_FACTORY_RESET = "factory_reset"
 
 # The checkout milo-backend.service runs (its WorkingDirectory), and the helper
 # that installs a checkout's system files, through the backend's existing grant.
@@ -258,6 +262,7 @@ def _record(journal: dict, outcome: str, detail: str | None, step: str | None) -
             KEY_OUTCOME: outcome,
             KEY_DETAIL: detail[:DETAIL_MAX] if detail else detail,
             KEY_STEP: step,
+            KEY_ACTION: journal.get(KEY_ACTION, ACTION_UPDATE),
         })
     except OSError as e:
         _error(f"{outcome} not recorded: {type(e).__name__}: {e}")
@@ -653,6 +658,17 @@ def _same_boot(a: str | None, b: str | None) -> bool:
     return a is not None and b is not None and a.replace("-", "") == b.replace("-", "")
 
 
+def _system_action(journal: dict) -> str:
+    """The system journal's action in words, for a detail."""
+    target = journal.get(KEY_TARGET_TAG)
+    action = journal.get(KEY_ACTION, ACTION_UPDATE)
+    if action == ACTION_REPAIR:
+        return f"the repair of the system ({target})"
+    if action == ACTION_FACTORY_RESET:
+        return f"the factory reset ({target})"
+    return f"the system update to {target}"
+
+
 def _came_back(journal: dict) -> str:
     """Why the slot the update left is running under its trial."""
     target = journal.get(KEY_TARGET_TAG)
@@ -661,7 +677,7 @@ def _came_back(journal: dict) -> str:
         return str(journal[KEY_FAILURE])
     step = journal[KEY_STEP]
     if step in STEPS and STEPS.index(step) < STEPS.index(TRIAL_STEP):
-        return f"the system update to {target} stopped before it finished (at step {step})"
+        return f"{_system_action(journal)} stopped before it finished (at step {step})"
     boot = _boot_id()
     if boot is not None and boot == journal.get(KEY_TRYBOOT_BOOT):
         return f"the reboot into {target} did not happen"

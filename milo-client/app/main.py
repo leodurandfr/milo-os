@@ -19,6 +19,7 @@ import uvicorn
 
 from services import EqualizerService, SnapclientService, AppUpdateService, CamillaDSPUpdateService
 from services.app_update import HOLD_S
+import boot_ok
 from routes import create_health_router, create_snapclient_router, create_equalizer_router, create_app_update_router, create_hardware_router, create_camilladsp_update_router, create_diagnostic_router, create_probe_router, create_system_router
 import routes.health
 from routes.health import get_hostname
@@ -152,6 +153,9 @@ async def _hold_then_commit() -> None:
     """
     await asyncio.sleep(HOLD_S)
     await app_update_service.commit_trial(routes.health.APP_PAYLOAD)
+    # The boot counter's mark that this boot reached the app (boot_ok.py),
+    # every boot, trial or not.
+    await asyncio.to_thread(boot_ok.record_boot_held)
 
 
 async def _once_listening(listening: asyncio.Event) -> None:

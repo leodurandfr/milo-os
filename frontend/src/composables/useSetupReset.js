@@ -12,7 +12,14 @@ import { ref } from 'vue';
 import { apiCall } from '@/services/apiCall';
 
 /**
+ * Settings › System › Maintenance also sends the system's Repair and Factory
+ * reset this way (POST /api/programs/milo/repair, /factory-reset): two presses
+ * too, but what follows is a Milō update's screen, not a reboot of this page,
+ * so the button gives its state back once the request is answered
+ * (`holdUntilGone: false`).
+ *
  * @param {string} [url] - the route that resets: this unit's by default
+ * @param {{message?: string, holdUntilGone?: boolean}} [options]
  * @returns {{
  *   armed: import('vue').Ref<boolean>,
  *   running: import('vue').Ref<boolean>,
@@ -24,7 +31,8 @@ import { apiCall } from '@/services/apiCall';
  *   once the reset is sent and until the page goes away with the reboot — it
  *   drops only when the request failed, with `error` set.
  */
-export function useSetupReset(url = '/api/system/reset-setup') {
+export function useSetupReset(url = '/api/system/reset-setup', options = {}) {
+  const { message = 'Failed to reset the setup', holdUntilGone = true } = options;
   const armed = ref(false);
   const running = ref(false);
   const error = ref(null);
@@ -48,12 +56,12 @@ export function useSetupReset(url = '/api/system/reset-setup') {
 
     const result = await apiCall.post(url, null, {
       category: 'system',
-      message: 'Failed to reset the setup',
+      message,
       errorRef: error,
     });
     // The unit reboots into first-boot detection; the button stays in its
     // running state — until the page goes away with it, when it is this one.
-    if (!result.ok) running.value = false;
+    if (!result.ok || !holdUntilGone) running.value = false;
   }
 
   return { armed, running, error, press, disarm };

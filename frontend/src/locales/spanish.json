@@ -591,7 +591,15 @@
     "rolledBackDetail": "La actualización a la versión {target} ha fallado: Milō ha vuelto a la versión {origin}. Detalles en Ajustes › Actualizaciones.",
     "rollbackFailedTitle": "Error de actualización",
     "rollbackFailedDetail": "La actualización a la versión {target} ha fallado y Milō no ha podido volver a la versión {origin}. Detalles en Ajustes › Actualizaciones.",
-    "rollbackFailedDetailUnnamed": "Una actualización de Milō ha fallado y no se ha podido restaurar la versión anterior. Detalles en Ajustes › Actualizaciones."
+    "rollbackFailedDetailUnnamed": "Una actualización de Milō ha fallado y no se ha podido restaurar la versión anterior. Detalles en Ajustes › Actualizaciones.",
+    "repairTitle": "Reparación de Milō",
+    "factoryResetTitle": "Restablecimiento de Milō",
+    "repairFailedTitle": "Reparación cancelada",
+    "repairFailedDetail": "La reparación de la versión {target} no ha terminado: Milō ha vuelto al sistema que estaba usando. Detalles en Ajustes › Actualizaciones.",
+    "factoryResetFailedTitle": "Restablecimiento de fábrica cancelado",
+    "factoryResetFailedDetail": "El restablecimiento de fábrica no ha terminado: Milō ha vuelto al sistema que estaba usando, con sus ajustes y sus datos. Detalles en Ajustes › Actualizaciones.",
+    "fellBackTitle": "Milō se ha reiniciado en su otro sistema",
+    "fellBackDetail": "Su sistema no ha arrancado {count} veces seguidas: Milō ha vuelto al otro sistema de su tarjeta. Reparar el sistema en Ajustes › Sistema › Mantenimiento."
   },
   "info": {
     "temperature": "Temperatura",
@@ -1065,6 +1073,20 @@
       "action": "Restablecer",
       "confirm": "¿Confirmar el restablecimiento?",
       "running": "Reiniciando…"
+    },
+    "repair": {
+      "title": "Reparar el sistema",
+      "description": "Reinstala esta versión de Milō en el sistema de reserva de la tarjeta y luego se reinicia en él. Se conservan los ajustes, los favoritos, la biblioteca musical y las redes. Requiere Internet y tarda unos diez minutos.",
+      "action": "Reparar",
+      "confirm": "¿Confirmar la reparación?",
+      "running": "Iniciando…"
+    },
+    "factoryReset": {
+      "title": "Restablecimiento de fábrica",
+      "description": "Borra todos los ajustes y todos los datos, y luego reinstala esta versión de Milō como en una tarjeta nueva. Milō se reinicia en su asistente de configuración. Los altavoces ya unidos deben desenchufarse y volver a enchufarse para unirse de nuevo. Requiere Internet.",
+      "action": "Borrar todo",
+      "confirm": "¿Confirmar el restablecimiento de fábrica?",
+      "running": "Iniciando…"
     }
   },
   "logs": {

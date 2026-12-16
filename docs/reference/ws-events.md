@@ -787,7 +787,7 @@ The network status changed: Wi-Fi on or off, and the state of the Ethernet and W
 
 ### programs/program_update_progress
 
-An update of `program` on this unit is running. For `milo`, `phase` says where it stands, `from_version` and `to_version` name the two releases, and during `dependencies` and `satellites` `item` names the program or the room being updated, `index` (from 1) and `total` count them; every one of them is null for any other program.
+An update of `program` on this unit is running. For `milo`, `phase` says where it stands, `from_version` and `to_version` name the two releases, and during `dependencies` and `satellites` `item` names the program or the room being updated, `index` (from 1) and `total` count them, and `action` says whether it installs a new release or reinstalls the one that runs (a repair, a factory reset); every one of them is null for any other program.
 
 | Field | Type |
 |---|---|
@@ -800,6 +800,7 @@ An update of `program` on this unit is running. For `milo`, `phase` says where i
 | `item` | string \| null |
 | `index` | integer \| null |
 | `total` | integer \| null |
+| `action` | "update" \| "repair" \| "factory_reset" \| null |
 
 ### programs/satellite_update_progress
 

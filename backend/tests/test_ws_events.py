@@ -149,17 +149,19 @@ CASES = [
          "origin": "program_update",
          "data": {"source": "program_update", "program": "go-librespot",
                   "status": "updating", "phase": None, "from_version": None,
-                  "to_version": None, "item": None, "index": None, "total": None}},
+                  "to_version": None, "item": None, "index": None, "total": None,
+                  "action": None}},
     ),
     (
         ProgramUpdateProgress(program="milo", phase="dependencies", from_version="v0.1.4",
-                              to_version="v0.1.5", item="Spotify Connect", index=1, total=3),
+                              to_version="v0.1.5", item="Spotify Connect", index=1, total=3,
+                              action="repair"),
         {"category": "programs", "type": "program_update_progress",
          "origin": "program_update",
          "data": {"source": "program_update", "program": "milo",
                   "status": "updating", "phase": "dependencies", "from_version": "v0.1.4",
                   "to_version": "v0.1.5", "item": "Spotify Connect", "index": 1,
-                  "total": 3}},
+                  "total": 3, "action": "repair"}},
     ),
     (
         ProgramUpdateComplete(program="go-librespot", success=False, error="Failed to stop service"),
@@ -446,3 +448,13 @@ def test_every_phase_the_update_service_announces_is_one_the_event_carries():
     )
     unknown = (announced | rebuilt) - set(get_args(MiloUpdatePhase))
     assert not unknown, f"phases ProgramUpdateProgress refuses: {sorted(unknown)}"
+
+
+def test_the_progress_event_carries_every_action_a_journal_records():
+    """A journal action the event's Literal lacks fails the progress broadcast
+    of every repair or factory reset, and the screen then shows nothing."""
+    from backend.core.models.ws_events import MiloUpdateAction
+    from backend.core.updates.milo_journal import ACTIONS
+
+    assert len(ACTIONS) >= 3
+    assert set(get_args(MiloUpdateAction)) == set(ACTIONS)

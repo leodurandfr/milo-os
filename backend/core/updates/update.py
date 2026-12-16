@@ -29,6 +29,9 @@ from backend.core.updates.helpers import (
     write_json_durably,
 )
 from backend.core.updates.milo_journal import (
+    ACTION_FACTORY_RESET,
+    ACTION_REPAIR,
+    ACTION_UPDATE,
     ATTEMPTS_NAME,
     COMMITTED_STEP,
     DATA_SNAPSHOT_NAME,
@@ -38,6 +41,7 @@ from backend.core.updates.milo_journal import (
     KEPT_DIST_NAME,
     KEPT_VENV_NAME,
     KEPT_VENV_PARTIAL_NAME,
+    KEY_ACTION,
     KEY_DETAIL,
     KEY_DISMISSED,
     KEY_FAILURE,
@@ -289,6 +293,9 @@ class UpdateService(VersionService):
         self._milo_running = False
         self._milo_phase: Optional[Dict[str, Any]] = None
         self._milo_versions: tuple[Optional[str], Optional[str]] = (None, None)
+        # What it is (milo_journal.ACTIONS): an update, or a reinstall of the
+        # release that runs.
+        self._milo_action = ACTION_UPDATE
         self._journal = _UNREAD
         self._last_update = _UNREAD
         # A committed journal whose post-commit phase ended in this process
@@ -430,7 +437,10 @@ class UpdateService(VersionService):
             phase = None
         if phase is None:
             return None
-        return self._phase_record(phase, journal.get(KEY_ORIGIN_TAG), journal.get(KEY_TARGET_TAG))
+        return self._phase_record(
+            phase, journal.get(KEY_ORIGIN_TAG), journal.get(KEY_TARGET_TAG),
+            action=journal.get(KEY_ACTION, ACTION_UPDATE),
+        )
 
     def last_update_record(self) -> Optional[Dict[str, Any]]:
         """How the last Milō update ended, kept until the next one opens a
@@ -447,6 +457,7 @@ class UpdateService(VersionService):
             "detail": record.get(KEY_DETAIL),
             "step": record.get(KEY_STEP),
             "dismissed": record.get(KEY_DISMISSED) is True,
+            "action": record.get(KEY_ACTION, ACTION_UPDATE),
         }
 
     async def dismiss_last_update(self) -> bool:
@@ -507,6 +518,7 @@ class UpdateService(VersionService):
         self._milo_running = True
         self._post_commit_stalled = False
         self._milo_versions = (journal.get(KEY_ORIGIN_TAG), journal.get(KEY_TARGET_TAG))
+        self._milo_action = journal.get(KEY_ACTION, ACTION_UPDATE)
         finished = False
         try:
             runs = journal.get(KEY_POST_COMMIT_RUNS)
@@ -586,6 +598,7 @@ class UpdateService(VersionService):
             KEY_OUTCOME: "committed",
             KEY_DETAIL: detail,
             KEY_STEP: COMMITTED_STEP,
+            KEY_ACTION: journal.get(KEY_ACTION, ACTION_UPDATE),
         }
         # The outcome first: a phase cut between the two writes is run again at
         # the next start, and only rewrites it.
@@ -635,6 +648,7 @@ class UpdateService(VersionService):
                     "restarting so the update guard runs again"
                 )
                 self._milo_versions = (journal.get(KEY_ORIGIN_TAG), journal.get(KEY_TARGET_TAG))
+                self._milo_action = journal.get(KEY_ACTION, ACTION_UPDATE)
                 await self._milo_progress("restart")
                 await self._systemd.restart_self(self.programs["milo"]["service_name"])
                 return
@@ -981,17 +995,20 @@ class UpdateService(VersionService):
     def _phase_record(
         self, phase: str, from_version: Optional[str], to_version: Optional[str],
         item: Optional[str] = None, index: Optional[int] = None, total: Optional[int] = None,
+        action: str = ACTION_UPDATE,
     ) -> Dict[str, Any]:
         return {
             "phase": phase, "from_version": from_version, "to_version": to_version,
-            "item": item, "index": index, "total": total,
+            "item": item, "index": index, "total": total, "action": action,
         }
 
     async def _milo_progress(
         self, phase: str, item: Optional[str] = None,
         index: Optional[int] = None, total: Optional[int] = None,
     ) -> None:
-        self._milo_phase = self._phase_record(phase, *self._milo_versions, item, index, total)
+        self._milo_phase = self._phase_record(
+            phase, *self._milo_versions, item, index, total, action=self._milo_action,
+        )
         if phase in _POST_COMMIT_PHASES:
             await self._record_post_commit_at(phase if item is None else f"{phase} ({item})")
         if self._on_milo_progress is not None:
@@ -1373,6 +1390,7 @@ class UpdateService(VersionService):
 
         self._milo_running = True
         self._milo_versions = (origin_tag, tag)
+        self._milo_action = ACTION_UPDATE
         staging = None
         journal_open = False
         handed_over = False
@@ -1400,7 +1418,9 @@ class UpdateService(VersionService):
                 # A release that carries a newer system is installed as a
                 # system, never as an app: what it changes only a slot carries.
                 if self._takes_a_new_system(manifest):
-                    result = await self._update_milo_system(status, tag, origin_tag, manifest)
+                    result = await self._update_milo_system(
+                        status["latest"].get("asset_sizes") or {}, tag, origin_tag, manifest,
+                    )
                     handed_over = True
                     return result
                 staging = await self._stage_release_frontend(tag, manifest.frontend_sha256)
@@ -1539,6 +1559,10 @@ class UpdateService(VersionService):
             return None
         return int(matched.group(1)) if matched else None
 
+    def running_root(self) -> Optional[int]:
+        """The root partition this slot runs from (5 or 6), None off an A/B card."""
+        return self._running_root()
+
     def _takes_a_new_system(self, manifest: ReleaseManifest) -> bool:
         """Whether `manifest`'s release carries a system newer than the slot that
         runs. A release from before the A/B layout carries none; a card that is
@@ -1563,7 +1587,8 @@ class UpdateService(VersionService):
         return compressed + SYSTEM_UPDATE_MARGIN_BYTES, shutil.disk_usage(downloads).free + left
 
     async def _update_milo_system(
-        self, status: Dict[str, Any], tag: str, origin_tag: str, manifest: ReleaseManifest,
+        self, sizes: Dict[str, Any], tag: str, origin_tag: str, manifest: ReleaseManifest,
+        action: str = ACTION_UPDATE,
     ) -> Dict[str, Any]:
         """Install release `tag` as a system: written into the slot that does not
         run, then tried once. Returns the answer once the journal is open, the
@@ -1582,15 +1607,21 @@ class UpdateService(VersionService):
         out for two systems, a release that does not publish its pieces, a data
         partition without room for them, a piece whose digest is not the
         signed manifest's (checked once fully downloaded, before any write).
+
+        `action` says what the journal does (milo_journal.ACTIONS): a repair or
+        a factory reset installs `tag` == `origin_tag`, the release that runs
+        (`reinstall_system`), and a factory reset has the helper carry nothing
+        of the unit and leave the marker its trial formats data on.
         """
         system = manifest.system
         running = self._running_root()
         if not Path(SLOT_ID_PATH).exists() or running not in ROOT_PARTITIONS:
+            if action != ACTION_UPDATE:
+                raise Exception("This card holds one system: there is no other slot to reinstall it into")
             raise Exception(
                 f"{tag} carries a new system, and this card holds only one: install it by flashing its image"
             )
         target = ROOT_PARTITIONS[1] if running == ROOT_PARTITIONS[0] else ROOT_PARTITIONS[0]
-        sizes = status["latest"].get("asset_sizes") or {}
         compressed = [sizes.get(system.boot.name), sizes.get(system.root.name)]
         if None in compressed:
             raise Exception(f"{tag} does not publish its system pieces")
@@ -1639,6 +1670,7 @@ class UpdateService(VersionService):
             KEY_TARGET_ROOT: target,
             KEY_ORIGIN_SLOT_ID: Path(SLOT_ID_PATH).read_text().strip(),
             KEY_TARGET_SLOT_ID: None,
+            KEY_ACTION: action,
         })
         # From here every failure is the guard's: the journal is open, and a
         # refusal returned instead would leave it open over a unit that
@@ -1651,8 +1683,9 @@ class UpdateService(VersionService):
                     "The shutdown inhibitor did not start; a power key or a "
                     "shutdown from outside Milo can now cut the install"
                 )
+            flags = ["--factory-reset"] if action == ACTION_FACTORY_RESET else []
             written, output = await self._run_root_helper(
-                SYSTEM_HELPER, "install", *pieces, warn_after=SYSTEM_WRITE_WARN_S,
+                SYSTEM_HELPER, "install", *flags, *pieces, warn_after=SYSTEM_WRITE_WARN_S,
             )
             if not written:
                 raise Exception(f"the new system could not be written: {_last_line(output) or output}")
@@ -1676,6 +1709,78 @@ class UpdateService(VersionService):
             self.update_logger.error(f"The reboot into the new system was refused ({output}); restarting the backend")
             await self._systemd.restart_self(self.programs["milo"]["service_name"])
         return {"success": True, "pending": True}
+
+    async def reinstall_system(self, action: str) -> Dict[str, Any]:
+        """Reinstall the release that runs into the other slot: a repair
+        (ACTION_REPAIR, the unit carried over as by a system update, its data
+        kept) or a factory reset (ACTION_FACTORY_RESET, nothing of the unit
+        carried, and the data partition formatted by the new slot's trial).
+
+        The system update's own path (`_update_milo_system`), with the release
+        that runs as its target: verified by its signed manifest, which must
+        carry this slot's system epoch, its pieces downloaded from its own
+        release. Refused, nothing moved, when another Milō update holds the
+        unit, on a development build (no release to reinstall), on a card that
+        holds one system, and when the release is no longer published.
+        """
+        if action not in (ACTION_REPAIR, ACTION_FACTORY_RESET):
+            raise ValueError(f"not a reinstall: {action}")
+        await self._reload_milo_state()
+        if self.milo_update_active:
+            return {"success": False, "error": "A Milo update is already in progress"}
+        if self._milo_journal() is not None:
+            return {
+                "success": False,
+                "error": "The previous Milo update is not closed yet; restarting Milo finishes it",
+            }
+        tag = await self._exact_release_tag()
+        if not tag:
+            return {"success": False, "error": "This checkout is not on a release tag: there is no release to reinstall"}
+
+        self._milo_running = True
+        self._milo_versions = (tag, tag)
+        self._milo_action = action
+        handed_over = False
+        try:
+            try:
+                await self._milo_progress("download")
+                manifest = await self.verify_release(tag)
+                running_epoch = await asyncio.to_thread(running_system_epoch)
+                if manifest.system is None or release_system_epoch(manifest) != running_epoch:
+                    raise Exception(
+                        f"{tag} does not publish the system this slot runs (epoch {running_epoch})"
+                    )
+                sizes = await self._release_asset_sizes(tag)
+                result = await self._update_milo_system(sizes, tag, tag, manifest, action)
+            except Exception as e:
+                self.update_logger.info(f"The {action.replace('_', ' ')} of {tag} refused: {e}")
+                return {"success": False, "error": str(e)}
+            handed_over = True
+            return result
+        finally:
+            self._milo_running = False
+            if not handed_over:
+                self._milo_phase = None
+                self._milo_action = ACTION_UPDATE
+
+    async def _release_asset_sizes(self, tag: str) -> Dict[str, int]:
+        """{asset name: bytes} of release `tag` as GitHub lists it: what a
+        reinstall measures its room against. Raises when it is not published."""
+        repo = self.programs["milo"]["repo"]
+        url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, headers=self._get_github_headers(),
+                                   timeout=aiohttp.ClientTimeout(total=10)) as response:
+                if response.status == 404:
+                    raise Exception(f"{tag} is no longer published: it cannot be reinstalled")
+                if response.status != 200:
+                    raise Exception(f"GitHub API error: {response.status}")
+                data = await response.json()
+        return {
+            asset.get("name"): asset.get("size")
+            for asset in (data.get("assets") or [])
+            if isinstance(asset, dict) and isinstance(asset.get("size"), int)
+        }
 
     def _remove_stale_git_locks(self) -> None:
         """Remove the lock files a git command cut by a power loss left behind.

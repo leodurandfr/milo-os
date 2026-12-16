@@ -1093,6 +1093,9 @@ class ProgramsCompleteEvent(WsEvent):
 # and its trial, while the unit is out of reach; the last two run once the new
 # release has held, beside a usable unit.
 MiloUpdatePhase = Literal["download", "install", "restart", "verify", "dependencies", "satellites"]
+# What the Milō update is (backend/core/updates/milo_journal.py ACTIONS): a new
+# release, or the release that runs reinstalled into the other system slot.
+MiloUpdateAction = Literal["update", "repair", "factory_reset"]
 
 
 class ProgramUpdateProgress(ProgramsProgressEvent):
@@ -1100,7 +1103,9 @@ class ProgramUpdateProgress(ProgramsProgressEvent):
     says where it stands, `from_version` and `to_version` name the two
     releases, and during `dependencies` and `satellites` `item` names the
     program or the room being updated, `index` (from 1) and `total` count
-    them; every one of them is null for any other program.
+    them, and `action` says whether it installs a new release or reinstalls
+    the one that runs (a repair, a factory reset); every one of them is null
+    for any other program.
 
     Zod programs.program_update_progress → App.vue update spinner, and
     updatesStore's `miloUpdate` (the update screen, the post-commit banner) —
@@ -1115,6 +1120,7 @@ class ProgramUpdateProgress(ProgramsProgressEvent):
     item: Optional[str] = None
     index: Optional[int] = None
     total: Optional[int] = None
+    action: Optional[MiloUpdateAction] = None
 
 
 class ProgramUpdateComplete(ProgramsCompleteEvent):

@@ -591,7 +591,15 @@
     "rolledBackDetail": "La mise à jour vers la version {target} a échoué : Milō est revenu à la version {origin}. Détails dans Paramètres › Mises à jour.",
     "rollbackFailedTitle": "Échec de la mise à jour",
     "rollbackFailedDetail": "La mise à jour vers la version {target} a échoué et Milō n'a pas pu revenir à la version {origin}. Détails dans Paramètres › Mises à jour.",
-    "rollbackFailedDetailUnnamed": "Une mise à jour de Milō a échoué et la version précédente n'a pas pu être remise. Détails dans Paramètres › Mises à jour."
+    "rollbackFailedDetailUnnamed": "Une mise à jour de Milō a échoué et la version précédente n'a pas pu être remise. Détails dans Paramètres › Mises à jour.",
+    "repairTitle": "Réparation de Milō",
+    "factoryResetTitle": "Réinitialisation de Milō",
+    "repairFailedTitle": "Réparation annulée",
+    "repairFailedDetail": "La réparation de la version {target} n'a pas abouti : Milō est revenu au système qu'il utilisait. Détails dans Paramètres › Mises à jour.",
+    "factoryResetFailedTitle": "Réinitialisation d'usine annulée",
+    "factoryResetFailedDetail": "La réinitialisation d'usine n'a pas abouti : Milō est revenu au système qu'il utilisait, avec ses réglages et ses données. Détails dans Paramètres › Mises à jour.",
+    "fellBackTitle": "Milō a redémarré sur son autre système",
+    "fellBackDetail": "Son système n'a pas démarré {count} fois de suite : Milō est revenu à l'autre système de sa carte. Réparer le système dans Paramètres › Système › Maintenance."
   },
   "info": {
     "temperature": "Température",
@@ -1065,6 +1073,20 @@
       "action": "Réinitialiser",
       "confirm": "Confirmer la réinitialisation ?",
       "running": "Redémarrage…"
+    },
+    "repair": {
+      "title": "Réparer le système",
+      "description": "Réinstalle cette version de Milō sur le système de secours de la carte, puis redémarre dessus. Les réglages, les favoris, la bibliothèque musicale et les réseaux sont conservés. Nécessite Internet et dure une dizaine de minutes.",
+      "action": "Réparer",
+      "confirm": "Confirmer la réparation ?",
+      "running": "Démarrage…"
+    },
+    "factoryReset": {
+      "title": "Réinitialisation d'usine",
+      "description": "Efface tous les réglages et toutes les données, puis réinstalle cette version de Milō comme sur une carte neuve. Milō redémarre sur son assistant de configuration. Les enceintes déjà associées doivent être débranchées puis rebranchées pour le rejoindre. Nécessite Internet.",
+      "action": "Tout effacer",
+      "confirm": "Confirmer la réinitialisation d'usine ?",
+      "running": "Démarrage…"
     }
   },
   "logs": {

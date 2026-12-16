@@ -50,6 +50,10 @@ export const useUpdatesStore = defineStore('updates', () => {
   // begins. `dismissed` is the banner closed on any screen: kept on the server,
   // since the kiosk's private profile forgets what a browser keeps.
   const lastUpdate = ref(null);
+  // The unit fell back to its other system slot after boots that never reached
+  // the app (milo-boot-count), {from_root, to_root, failed_boots, at}, or null:
+  // the banner offers Repair until it is closed.
+  const systemFallback = ref(null);
   // True once the server has said where a Milō update stands: the boot screen
   // waits for it (bounded), so its first frame after is already the right one.
   const miloUpdateKnown = ref(false);
@@ -197,6 +201,7 @@ export const useUpdatesStore = defineStore('updates', () => {
     const moved = localClock.movedSince(read.seen);
     if (moved.has('milo')) return;
     if (data?.milo_update !== undefined) applyMiloUpdate(data.milo_update);
+    if (data?.system_fallback !== undefined) systemFallback.value = data.system_fallback;
     if (data?.last_update !== undefined) {
       lastUpdate.value = moved.has(NOTICE_CLOSED) && data.last_update
         ? { ...data.last_update, dismissed: true }
@@ -476,6 +481,15 @@ export const useUpdatesStore = defineStore('updates', () => {
   // Closed at once here, then for every screen by the server, which announces
   // it to the others. A read in flight answers from before the close, so it is
   // not applied over it.
+  async function dismissSystemFallback() {
+    if (!systemFallback.value) return;
+    systemFallback.value = null;
+    await apiCall.delete('/api/programs/milo/system-fallback', {
+      category: 'updates',
+      message: 'Error closing the system fallback notice',
+    });
+  }
+
   async function dismissRollbackNotice() {
     if (!rollbackNotice.value) return;
     markLastUpdateDismissed();
@@ -610,6 +624,7 @@ export const useUpdatesStore = defineStore('updates', () => {
         item: payload.item ?? null,
         index: payload.index ?? null,
         total: payload.total ?? null,
+        action: payload.action ?? null,
       });
       touchLocal('milo');
     }
@@ -703,6 +718,7 @@ export const useUpdatesStore = defineStore('updates', () => {
     satellitesError,
     miloUpdate,
     lastUpdate,
+    systemFallback,
     miloUpdateKnown,
     updateAvailable,
 
@@ -724,6 +740,7 @@ export const useUpdatesStore = defineStore('updates', () => {
     startSatelliteAppUpdate,
     startSatelliteCamillaUpdate,
     dismissRollbackNotice,
+    dismissSystemFallback,
     markLastUpdateDismissed,
     handleAvailabilityChanged,
     handleBackendLost,

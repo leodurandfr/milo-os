@@ -477,3 +477,74 @@ def test_the_slot_pieces_are_the_slot_the_image_boots(tmp_path, image_tools):
     assert uuid_of(piece) == uuid_of(p5)
     for path in ("/etc/milo/slot-id", "/etc/milo/system-epoch", "/etc/fstab"):
         assert read(piece, f"cat {path}") == read(p5, f"cat {path}") != ""
+
+
+# ── milo-data prepare: the factory reset ────────────────────────────────────
+
+@pytest.fixture
+def reset_slot(tmp_path, monkeypatch):
+    """A slot a factory reset wrote: its marker, the firmware's tryboot flag,
+    and every program it runs recorded instead of run."""
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    marker = etc / "factory-reset"
+    marker.write_text("format\n")
+    flag = tmp_path / "tryboot"
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((list(argv), marker.exists()))
+        return subprocess.CompletedProcess(argv, run.code, "", "refused" if run.code else "")
+
+    run.code = 0
+    monkeypatch.setattr(md, "ETC", str(etc))
+    monkeypatch.setattr(md, "FACTORY_RESET_MARKER", str(marker))
+    monkeypatch.setattr(md, "TRYBOOT_FLAG", str(flag))
+    monkeypatch.setattr(md.subprocess, "run", run)
+    monkeypatch.setattr(md.os, "sync", lambda: None)
+
+    def tryboot(value):
+        if value is None:
+            flag.unlink(missing_ok=True)
+        else:
+            flag.write_bytes(value.to_bytes(4, "big"))
+
+    return types.SimpleNamespace(marker=marker, calls=calls, tryboot=tryboot, run=run)
+
+
+def test_a_factory_reset_formats_data_in_its_trial_then_commits(reset_slot):
+    """The format is the reset; the commit makes it stay. The marker goes
+    between the two: a slot the firmware boots for good must never meet it
+    again, or every later boot would format the unit's data."""
+    reset_slot.tryboot(1)
+
+    assert md.factory_reset("mmcblk0") == 0
+
+    argvs = [argv for argv, _ in reset_slot.calls]
+    assert argvs[0][0] == "mkfs.ext4" and argvs[0][-1] == "/dev/mmcblk0p7"
+    assert "-L" in argvs[0] and md.DATA_LABEL in argvs[0]
+    assert reset_slot.calls[1] == ([md.SYSTEM_HELPER, "commit"], False), "commit once the marker is gone"
+    assert not reset_slot.marker.exists()
+
+
+@pytest.mark.parametrize("flag", [0, None], ids=["committed-slot", "firmware-silent"])
+def test_a_marker_met_outside_the_trial_formats_nothing(reset_slot, flag):
+    """Only the reset's own trial may format: a boot the firmware does not call
+    a trial is a slot booted for good, whose data is the unit's."""
+    reset_slot.tryboot(flag)
+
+    assert md.factory_reset("mmcblk0") == 0
+
+    assert reset_slot.calls == []
+    assert reset_slot.marker.exists()
+
+
+def test_a_commit_refused_after_the_format_says_so(reset_slot):
+    """The deadline then sends the firmware back to the slot that asked, on an
+    empty data partition: the unit is at its wizard either way, and the line
+    says why it runs the previous system."""
+    reset_slot.tryboot(1)
+    reset_slot.run.code = 1
+
+    assert md.factory_reset("mmcblk0") == 1
+    assert not reset_slot.marker.exists()
