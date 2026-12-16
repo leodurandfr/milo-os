@@ -39,6 +39,9 @@ OUTSIDE_DATA = {
     "/home/milo-client/repo/": "the satellite's app, which every push from the server rewrites "
                                "and the role replay installs again",
     "/home/milo-client/venv": "the satellite's venv, built from the app's lock with the app",
+    "/home/milo/.milo-app-backup": "what an app update kept aside (venv, dist, data snapshot): "
+                                   "put back by renames, so on the checkout's filesystem, and "
+                                   "only ever read by the slot that took it",
 
     # Boot partition: the hardware replay writes the new slot's own
     "/boot/firmware/": "the slot's boot partition; its managed blocks are replayed from "

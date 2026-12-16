@@ -1558,7 +1558,7 @@ holds the two copies equal.
    manifest names. A failure here answers an error and has
    changed nothing. So does a journal still open (one the guard did not close, or a post-commit
    phase that could not): what it kept aside is its only way back, and a restart finishes it.
-2. **What can be put back is kept aside** under `/var/lib/milo/backups/milo-app/`, emptied first
+2. **What can be put back is kept aside** under `/home/milo/.milo-app-backup/`, emptied first
    so that a copy found there is always this update's. Every versioned JSON file is copied to
    `data/`, with a manifest written last (the set is `data_snapshot.VERSIONED_DATA_FILES`, held
    equal to the classes declaring a `SCHEMA_VERSION` by `test_update_data_snapshot.py`: a

@@ -298,3 +298,26 @@ def test_the_guard_and_the_updater_read_the_root_the_system_helper_writes(root):
         matched = _compiled(reader, name).search(cmdline)
         assert matched and int(matched.group(1)) == root, (reader.name, cmdline)
     assert _constants(update)["ROOT_PARTITIONS"] == tuple(helper.ROOT_PARTITIONS)
+
+
+def test_what_an_update_keeps_aside_is_on_the_filesystem_of_the_checkout():
+    """The guard puts the venv and the frontend back by renames, and the swap
+    moves `dist` aside by one: across two filesystems each is EXDEV. On an A/B
+    card the data partition is mounted apart from the system slot, and a
+    BACKUP_DIR there failed every app update at its swap (measured on the Pi 5,
+    2026-12-16). So it sits beside the checkout, and on no path data holds."""
+    contract = _constants(JOURNAL_MODULE)
+    guard = _constants(GUARD)
+    backup = Path(contract["BACKUP_DIR"])
+    checkout = Path(guard["REPO_DIR"])
+    assert backup.parent == checkout.parent and backup != checkout, (
+        f"{backup} is not beside the checkout {checkout}"
+    )
+    data_paths = [
+        line.split()[0] for line in
+        (REPO_ROOT / "rootfs" / "etc" / "milo" / "data-paths").read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(data_paths) >= 5, f"data-paths not read: {data_paths}"
+    on_data = [p for p in data_paths if backup == Path(p) or Path(p) in backup.parents]
+    assert not on_data, f"{backup} is on the data partition through {on_data}"

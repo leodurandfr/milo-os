@@ -1361,7 +1361,7 @@ describes it step by step. Two things to know before relying on it:
 | `/var/lib/milo/app-update/attempts` | The starts the trial has counted |
 | `/var/lib/milo/app-update/rolling-back.json` | A rollback under way, or cut and waiting for the next start |
 | `/var/lib/milo/app-update/last-update.json` | How the last update ended — `outcome`, `detail`, `step` — until the next one opens a journal |
-| `/var/lib/milo/backups/milo-app/` | What the update kept aside: `data/` with its `manifest.json`, `dist/`, `venv/` when pip ran; `discard/` after a rollback |
+| `/home/milo/.milo-app-backup/` | What the update kept aside: `data/` with its `manifest.json`, `dist/`, `venv/` when pip ran; `discard/` after a rollback |
 
 ```bash
 journalctl -u milo-backend -b -o cat | grep -E 'milo-update-guard|on trial|READY=1|Milo update'
@@ -1399,7 +1399,7 @@ origin_tag=$(git describe --tags)
 # its journal; a journal written by hand does not, and the guard puts back any
 # copy it finds there (measured: an old release's frontend left by the updater
 # before the guard came back in place of the live one).
-rm -rf /var/lib/milo/backups/milo-app/{venv,venv.partial,dist,data,discard}
+rm -rf /home/milo/.milo-app-backup/{venv,venv.partial,dist,data,discard}
 git checkout --detach
 # Break the tree the way the check asks for (verification checklist,
 # "Settings, updates, system"), then commit it. Never push it.

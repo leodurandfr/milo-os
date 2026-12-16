@@ -34,10 +34,15 @@ ATTEMPTS_NAME = "attempts"
 LAST_UPDATE_NAME = "last-update.json"
 
 # What the update moved aside, on the same filesystem as the live copies so a
-# restore is a rename. Cleared when a journal opens, so "a copy exists" means
-# "this update replaced it". Never inside the checkout: an untracked directory
-# there makes the next update's `git status --porcelain` refuse.
-BACKUP_DIR = "/var/lib/milo/backups/milo-app"
+# restore is a rename: beside the checkout, on the system slot, never on the
+# data partition, which an A/B card mounts apart (measured on the Pi 5,
+# 2026-12-16: the swap of `dist` into /var/lib/milo/backups/milo-app failed
+# with EXDEV, so no app update could land on an A/B card). The data snapshot
+# lives here too: a copy, put back by the guard of the slot that took it.
+# Cleared when a journal opens, so "a copy exists" means "this update replaced
+# it". Never inside the checkout: an untracked directory there makes the next
+# update's `git status --porcelain` refuse.
+BACKUP_DIR = "/home/milo/.milo-app-backup"
 KEPT_VENV_NAME = "venv"
 KEPT_DIST_NAME = "dist"
 DATA_SNAPSHOT_NAME = "data"
