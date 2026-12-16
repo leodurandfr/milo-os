@@ -634,6 +634,25 @@ def _drop_downloads() -> None:
                 path.unlink()
 
 
+def _previous_boot_id() -> str | None:
+    """The id of the boot before this one in the persistent journal, or None
+    when there is none or it cannot be read."""
+    try:
+        result = subprocess.run(
+            [_JOURNALCTL, "-b", "-1", "-n", "1", "-o", "json", "--output-fields=_BOOT_ID",
+             "--no-pager", "-q"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        return json.loads(result.stdout.splitlines()[0]).get("_BOOT_ID") or None
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError, AttributeError):
+        return None
+
+
+def _same_boot(a: str | None, b: str | None) -> bool:
+    """journald spells a boot id without the dashes /proc gives it."""
+    return a is not None and b is not None and a.replace("-", "") == b.replace("-", "")
+
+
 def _came_back(journal: dict) -> str:
     """Why the slot the update left is running under its trial."""
     target = journal.get(KEY_TARGET_TAG)
@@ -646,6 +665,12 @@ def _came_back(journal: dict) -> str:
     boot = _boot_id()
     if boot is not None and boot == journal.get(KEY_TRYBOOT_BOOT):
         return f"the reboot into {target} did not happen"
+    # The trial's journal is on the data partition only when the trial could
+    # mount it: a slot without it journals to /run and loses it at its reboot,
+    # so the boot before this one is then the one that asked for the tryboot,
+    # whose lines say nothing of the trial (measured on the Pi 5, 2026-12-16).
+    if _same_boot(_previous_boot_id(), journal.get(KEY_TRYBOOT_BOOT)):
+        return f"{target} did not commit in time and left no journal: its data partition may not have mounted"
     return _journal_detail(0, "-1") or f"{target} did not hold its trial: the unit came back to {origin}"
 
 

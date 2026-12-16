@@ -69,7 +69,13 @@ class Server:
                           f'exec "{GIT}" "$@"\n')
         journal_text = root / "journalctl.txt"
         journal_text.write_text("\n".join(JOURNAL_LINES) + "\n")
-        self._stub("journalctl", f'printf "%s\\n" "$*" >> "{self.calls}/journalctl"\n"{CAT}" "{journal_text}"\n')
+        # The boot before this one, as `journalctl -b -1 -o json` names it:
+        # the trial's own boot unless a test says its journal was lost.
+        (root / "previous_boot").write_text("boot-2\n")
+        self._stub("journalctl", f'printf "%s\\n" "$*" >> "{self.calls}/journalctl"\n'
+                                 f'case "$*" in *"-o json"*)\n'
+                                 f'  printf \'{{"_BOOT_ID":"%s"}}\\n\' "$("{CAT}" "{root}/previous_boot")"; exit 0 ;;\nesac\n'
+                                 f'"{CAT}" "{journal_text}"\n')
         self.env = {
             "PATH": str(self.bin),
             "HOME": str(root),
@@ -766,7 +772,24 @@ def test_a_trial_the_firmware_came_back_from_puts_the_data_back(server):
     assert result.returncode == 0, result.stderr
     record = assert_came_back(server, mj.TRIAL_STEP)
     assert record[mj.KEY_DETAIL] == "ModuleNotFoundError: No module named 'zeroconf'"
-    assert "-u milo-backend.service -b -1" in server.calls_to("journalctl")[0]
+    assert any("-u milo-backend.service -b -1" in call for call in server.calls_to("journalctl"))
+
+
+def test_a_trial_that_left_no_journal_is_not_named_by_the_boot_that_asked_for_it(server):
+    """A trial slot that could not mount the data partition journals to /run
+    and loses it at its reboot: the boot before is then the one that asked for
+    the tryboot (boot-1), and a line of its own is no reason for the trial."""
+    system_trial(server)
+    on_the_new_slot(server)
+    server.git("checkout", "-q", "--force", "v0.1.0")
+    server.boots("p5", "boot-3")
+    (server.root / "previous_boot").write_text("boot1\n")  # journald drops the dashes
+
+    server.guard("start")
+
+    record = assert_came_back(server, mj.TRIAL_STEP)
+    assert record[mj.KEY_DETAIL] == (
+        "v0.2.0 did not commit in time and left no journal: its data partition may not have mounted")
 
 
 def test_a_tryboot_that_never_happened_is_said_so(server):
