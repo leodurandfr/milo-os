@@ -219,7 +219,7 @@
     "externalVolume": "Volumen no gestionado por Milō",
     "system": {
       "title": "Sistema",
-      "description": "La versión de Milō de este servidor, escrita por el altavoz en el sistema de reserva de su tarjeta; después el altavoz se reinicia y el sonido de su sala se corta unos diez minutos. Un restablecimiento de fábrica borra sus ajustes: conectado por cable, vuelve a unirse solo a este servidor.",
+      "description": "La versión de Milō de este servidor, escrita por el altavoz en el sistema de reserva de su tarjeta; después el altavoz se reinicia y el sonido de su sala se corta unos diez minutos. Un restablecimiento de fábrica borra sus ajustes: conectado por cable, vuelve a este servidor como un altavoz nuevo, que hay que configurar de nuevo.",
       "update": "Actualizar el sistema",
       "repair": "Reparar el sistema",
       "factoryReset": "Restablecimiento de fábrica",

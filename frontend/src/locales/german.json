@@ -219,7 +219,7 @@
     "externalVolume": "Lautstärke nicht von Milō gesteuert",
     "system": {
       "title": "System",
-      "description": "Die Milō-Version dieses Servers, vom Lautsprecher auf das Reservesystem seiner Karte geschrieben; danach startet der Lautsprecher neu, und der Ton in seinem Raum fällt etwa zehn Minuten aus. Das Zurücksetzen auf Werkseinstellungen löscht seine Einstellungen: per Kabel verbunden, verbindet er sich von selbst wieder mit diesem Server.",
+      "description": "Die Milō-Version dieses Servers, vom Lautsprecher auf das Reservesystem seiner Karte geschrieben; danach startet der Lautsprecher neu, und der Ton in seinem Raum fällt etwa zehn Minuten aus. Das Zurücksetzen auf Werkseinstellungen löscht seine Einstellungen: per Kabel verbunden, erscheint er auf diesem Server wieder als neuer Lautsprecher, der neu eingerichtet wird.",
       "update": "System aktualisieren",
       "repair": "System reparieren",
       "factoryReset": "Werkseinstellungen",

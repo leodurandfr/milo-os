@@ -219,7 +219,7 @@
     "externalVolume": "Volume não gerido pelo Milō",
     "system": {
       "title": "Sistema",
-      "description": "A versão do Milō deste servidor, escrita pela coluna no sistema de reserva do seu cartão; a coluna reinicia depois, e o som da sua divisão é cortado durante cerca de dez minutos. Uma reposição de fábrica apaga as suas definições: ligada por cabo, volta a juntar-se sozinha a este servidor.",
+      "description": "A versão do Milō deste servidor, escrita pela coluna no sistema de reserva do seu cartão; a coluna reinicia depois, e o som da sua divisão é cortado durante cerca de dez minutos. Uma reposição de fábrica apaga as suas definições: ligada por cabo, volta a este servidor como uma coluna nova, a configurar de novo.",
       "update": "Atualizar o sistema",
       "repair": "Reparar o sistema",
       "factoryReset": "Reposição de fábrica",

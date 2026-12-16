@@ -219,7 +219,7 @@
     "externalVolume": "Volume not managed by Milō",
     "system": {
       "title": "System",
-      "description": "This server's version of Milō, written by the speaker on the spare system of its card; the speaker then restarts, and the sound in its room cuts out for about ten minutes. A factory reset erases its settings: plugged in by cable, it joins this server again by itself.",
+      "description": "This server's version of Milō, written by the speaker on the spare system of its card; the speaker then restarts, and the sound in its room cuts out for about ten minutes. A factory reset erases its settings: plugged in by cable, it comes back to this server as a new speaker, to configure again.",
       "update": "Update the system",
       "repair": "Repair the system",
       "factoryReset": "Factory reset",

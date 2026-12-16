@@ -219,7 +219,7 @@
     "externalVolume": "Volume non gestito da Milō",
     "system": {
       "title": "Sistema",
-      "description": "La versione di Milō di questo server, scritta dall'altoparlante sul sistema di riserva della sua scheda; poi l'altoparlante si riavvia e l'audio della sua stanza si interrompe per circa dieci minuti. Un ripristino di fabbrica cancella le sue impostazioni: collegato via cavo, si riunisce da solo a questo server.",
+      "description": "La versione di Milō di questo server, scritta dall'altoparlante sul sistema di riserva della sua scheda; poi l'altoparlante si riavvia e l'audio della sua stanza si interrompe per circa dieci minuti. Un ripristino di fabbrica cancella le sue impostazioni: collegato via cavo, torna su questo server come un nuovo altoparlante, da configurare di nuovo.",
       "update": "Aggiorna il sistema",
       "repair": "Ripara il sistema",
       "factoryReset": "Ripristino di fabbrica",

@@ -219,7 +219,7 @@
     "externalVolume": "Volume non géré par Milō",
     "system": {
       "title": "Système",
-      "description": "La version de Milō de ce serveur, écrite par l'enceinte sur le système de secours de sa carte ; l'enceinte redémarre ensuite, et le son de sa pièce se coupe une dizaine de minutes. Une réinitialisation d'usine efface ses réglages : branchée par câble, elle rejoint seule ce serveur.",
+      "description": "La version de Milō de ce serveur, écrite par l'enceinte sur le système de secours de sa carte ; l'enceinte redémarre ensuite, et le son de sa pièce se coupe une dizaine de minutes. Une réinitialisation d'usine efface ses réglages : branchée par câble, elle revient sur ce serveur comme une nouvelle enceinte, à configurer de nouveau.",
       "update": "Mettre à jour le système",
       "repair": "Réparer le système",
       "factoryReset": "Réinitialisation d'usine",
