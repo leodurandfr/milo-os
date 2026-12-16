@@ -198,16 +198,22 @@ write_boot_file() {
 }
 
 apply_config_txt() {
-    local file current block new begins ends
+    local file current edited block new begins ends
     file=$(boot_file config.txt)
     [ -f "$file" ] || error_exit "$file is missing -- boot lines not applied"
     current=$(cat "$file")
+    # The image's own `dtoverlay=vc4-kms-v3d` line, outside every block, carries
+    # `,noaudio`: HDMI's two audio cards stay off in both roles. Edited where it
+    # stands, not restated in the block: the KMS driver is the image's line,
+    # and a second one would load it twice. Idempotent, so the image and every
+    # update hold it, and a new slot's config.txt is the image's.
+    edited=$(printf '%s\n' "$current" | sed -E '/^dtoverlay=vc4-kms-v3d(,|$)/{/(^|,)noaudio(,|$)/!s/$/,noaudio/}')
     block=$(printf '%s\n' "$CONFIG_BLOCK_BEGIN" "${SYSTEM_CONFIG_TXT[@]}" "$CONFIG_BLOCK_END")
     begins=$(grep -cxF -- "$CONFIG_BLOCK_BEGIN" "$file" || true)
     ends=$(grep -cxF -- "$CONFIG_BLOCK_END" "$file" || true)
 
     if [ "$begins" = 0 ] && [ "$ends" = 0 ]; then
-        new="$current"$'\n\n'"$block"
+        new="$edited"$'\n\n'"$block"
     elif [ "$begins" = 1 ] && [ "$ends" = 1 ]; then
         # Replaced where it stands. A block that never ends would swallow the
         # rest of the file, the hardware's blocks included: refused instead.
@@ -216,7 +222,7 @@ apply_config_txt() {
             skip { if ($0 == e) skip = 0; next }
             { print }
             END { if (skip) exit 3 }
-        ' "$file") || error_exit "$file: '$CONFIG_BLOCK_BEGIN' has no end after it -- left untouched"
+        ' <<<"$edited") || error_exit "$file: '$CONFIG_BLOCK_BEGIN' has no end after it -- left untouched"
     else
         error_exit "$file holds $begins '$CONFIG_BLOCK_BEGIN' and $ends '$CONFIG_BLOCK_END' lines -- left untouched"
     fi

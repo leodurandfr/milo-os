@@ -53,10 +53,9 @@ remove_block "MILO CLIENT AUDIO"
 
 # Only modify built-in audio and write overlay when an audio card is configured
 if [[ -n "$AUDIO_OVERLAY" ]]; then
-    # The on-board audio and HDMI's stay off: nothing plays to them, and each
-    # card would take an ALSA card slot.
-    sed -i '/^dtparam=audio=on$/d' "$CONFIG_FILE"
-    disable_vc4_audio
+    # The on-board audio and HDMI's are off by the release's own lines
+    # (system-manifest.env, applied to the image by milo-deploy-update):
+    # written here, outside a block, they were lost at the first system update.
 
     # Write new audio block
     cat >> "$CONFIG_FILE" << EOF

@@ -113,15 +113,3 @@ backup_config() {
     cp "$CONFIG_FILE" "$CONFIG_FILE.backup.$(date +%Y%m%d_%H%M%S)"
     ls -1t "$CONFIG_FILE".backup.* 2>/dev/null | tail -n +4 | xargs -r rm -f
 }
-
-# --- Disable HDMI audio on the vc4-kms-v3d overlay (preserves existing options) ---
-disable_vc4_audio() {
-    local file="$CONFIG_FILE"
-
-    if grep -q "vc4-kms-v3d" "$file"; then
-        if ! grep -q "vc4-kms-v3d.*noaudio" "$file"; then
-            # Append ,noaudio (preserving any existing options)
-            sed -i 's/\(dtoverlay=vc4-kms-v3d.*\)/\1,noaudio/' "$file"
-        fi
-    fi
-}

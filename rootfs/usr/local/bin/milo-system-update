@@ -125,7 +125,9 @@ RELEASE_BLOCKS = ("SYSTEM",)
 # Where the blocks the unit owns are written, and how it removes one: a block
 # the running slot's writer manages and the running slot lacks is one the unit
 # turned off (no screen, no IR receiver, no power button).
-HARDWARE_WRITER = "usr/local/bin/milo-apply-hardware"
+# The server's writer and the satellite's: a satellite's slot holds both (the
+# image is one for both roles), and its own blocks are the satellite writer's.
+HARDWARE_WRITERS = ("usr/local/bin/milo-apply-hardware", "usr/local/bin/milo-client-apply-hardware")
 MANAGED_BLOCK_RE = re.compile(r'^\s*remove_block\s+"MILO (?P<name>[A-Z][A-Z ]*?)"\s*$', re.M)
 BLOCK_RE = re.compile(r"^# BEGIN MILO (?P<name>[A-Z][A-Z ]*?)\s*$")
 REGDOM_RE = re.compile(r"(?:^|\s)(cfg80211\.ieee80211_regdom=\S+)")
@@ -393,13 +395,16 @@ def config_blocks(text: str) -> dict:
 
 
 def managed_blocks(root: str) -> frozenset:
-    """The MILO blocks the slot at `root` writes from hardware.json, read from
-    its own writer: empty when it has none."""
-    try:
-        with open(os.path.join(root, HARDWARE_WRITER)) as f:
-            return frozenset(m.group("name") for m in MANAGED_BLOCK_RE.finditer(f.read()))
-    except FileNotFoundError:
-        return frozenset()
+    """The MILO blocks the slot at `root` writes from its hardware.json, read
+    from its writers (HARDWARE_WRITERS): empty when it has none."""
+    names = set()
+    for writer in HARDWARE_WRITERS:
+        try:
+            with open(os.path.join(root, writer)) as f:
+                names |= {m.group("name") for m in MANAGED_BLOCK_RE.finditer(f.read())}
+        except FileNotFoundError:
+            continue
+    return frozenset(names)
 
 
 def carry_config(new: str, running: str, managed: frozenset = frozenset()) -> str:

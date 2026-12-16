@@ -908,7 +908,11 @@ def test_the_boot_lines_are_applied_once_whatever_runs_them(tmp_path, manifest):
     assert states[1] == states[0] and states[2] == states[0]
 
     config, cmdline = states[0]
-    assert config.startswith(STOCK_CONFIG), "a line the manifest does not own moved"
+    # The one line of the image's own the apply edits, where it stands: its KMS
+    # driver keeps HDMI's audio off.
+    stock = STOCK_CONFIG.replace("dtoverlay=vc4-kms-v3d\n", "dtoverlay=vc4-kms-v3d,noaudio\n")
+    assert stock != STOCK_CONFIG, "the stock config.txt carries no vc4-kms-v3d line to edit"
+    assert config.startswith(stock), "a line the manifest does not own moved"
     block = config.split("# BEGIN MILO SYSTEM\n", 1)[1].split("\n# END MILO SYSTEM", 1)[0]
     assert block.splitlines() == manifest["SYSTEM_CONFIG_TXT"]
 
@@ -1327,3 +1331,23 @@ def test_every_unit_of_system_is_copied_by_the_image_and_the_update(script):
         if path.name not in NOT_UNITS and not any(fnmatch.fnmatch(path.name, g) for g in globs)
     )
     assert not missed, f"{script} copies system/{' '.join(globs)}, which misses {missed}"
+
+
+@pytest.mark.parametrize("line, edited", [
+    ("dtoverlay=vc4-kms-v3d", "dtoverlay=vc4-kms-v3d,noaudio"),
+    ("dtoverlay=vc4-kms-v3d,cma-512", "dtoverlay=vc4-kms-v3d,cma-512,noaudio"),
+    ("dtoverlay=vc4-kms-v3d,noaudio", "dtoverlay=vc4-kms-v3d,noaudio"),
+    ("dtoverlay=vc4-kms-v3d-pi5", "dtoverlay=vc4-kms-v3d-pi5"),
+    ("dtoverlay=vc4-kms-dsi-7inch", "dtoverlay=vc4-kms-dsi-7inch"),
+])
+def test_hdmi_audio_stays_off_on_the_images_kms_line(tmp_path, line, edited):
+    """HDMI's two audio cards came back as ALSA cards 0 and 1 after a system
+    update: the `,noaudio` the hardware writer added outside a block was the
+    old slot's alone. The release's apply adds it to the image's vc4-kms-v3d
+    line, once, and touches no other overlay."""
+    (tmp_path / "cmdline.txt").write_text(STOCK_CMDLINE)
+    (tmp_path / "config.txt").write_text(f"[all]\n{line}\n")
+    for _ in range(2):
+        result = _run(tmp_path, "apply_config_txt")
+        assert result.returncode == 0, result.stderr
+    assert (tmp_path / "config.txt").read_text().splitlines()[1] == edited

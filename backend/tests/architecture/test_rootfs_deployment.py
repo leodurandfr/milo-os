@@ -795,7 +795,7 @@ def test_apply_hardware_syncs_the_boot_partition_before_it_returns(script):
     """
     tree_root = script.parents[3]
     writers = _config_writing_helpers(tree_root)
-    assert {"remove_block", "backup_config", "disable_vc4_audio"} <= writers, (
+    assert {"remove_block", "backup_config"} <= writers, (
         f"helpers not extracted: {writers}"
     )
 

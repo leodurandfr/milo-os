@@ -16,6 +16,7 @@ import hashlib
 import json
 import lzma
 import os
+import re
 import shutil
 import subprocess
 import types
@@ -149,53 +150,109 @@ def test_a_block_the_running_release_never_wrote_stays_the_new_slots():
     assert msu.config_blocks(config)["IR"][1:-1] == ["dtoverlay=gpio-ir,gpio_pin=17"]
 
 
-def test_the_managed_blocks_are_read_from_the_writer_of_the_running_slot():
-    """The extractor reads the repository's milo-apply-hardware: each name it
-    finds is a block that script writes, and it finds several."""
-    writer = (REPO / "rootfs" / msu.HARDWARE_WRITER).read_text()
-    managed = msu.managed_blocks(str(REPO / "rootfs"))
-    assert len(managed) >= 3, managed
-    for name in managed:
-        assert f"# BEGIN MILO {name}\n" in writer, name
-    assert not managed & set(msu.RELEASE_BLOCKS)
+# The two hardware writers, each with the helper library of its own tree.
+WRITERS = {
+    "server": (REPO / "rootfs", REPO / "rootfs" / "usr" / "local" / "bin" / "milo-apply-hardware"),
+    "satellite": (REPO / "milo-client" / "rootfs",
+                  REPO / "milo-client" / "rootfs" / "usr" / "local" / "bin" / "milo-client-apply-hardware"),
+}
+
+
+def test_the_managed_blocks_are_read_from_both_writers_of_the_running_slot():
+    """A slot holds the server's writer and the satellite's (one image for both
+    roles): each name found is a block one of them writes, and the satellite's
+    own audio block is among them, or a satellite's new slot would keep an
+    image block its unit removed."""
+    tree = REPO / "rootfs"
+    satellite = REPO / "milo-client" / "rootfs"
+    assert [str(Path(w).relative_to("usr/local/bin")) for w in msu.HARDWARE_WRITERS] == [
+        "milo-apply-hardware", "milo-client-apply-hardware"]
+    server_blocks = msu.managed_blocks(str(tree))
+    assert len(server_blocks) >= 3, server_blocks
+    for name in server_blocks:
+        assert f"# BEGIN MILO {name}\n" in WRITERS["server"][1].read_text(), name
+    assert "CLIENT AUDIO" in msu.managed_blocks(str(satellite))
+    assert not server_blocks & set(msu.RELEASE_BLOCKS)
     assert msu.managed_blocks(str(REPO / "no-such-tree")) == frozenset()
 
 
-def _config_appends(writer: str) -> list[str]:
-    """What each append to config.txt in the hardware writer opens with: the
-    first non-blank line of a heredoc, or the appending line itself."""
-    lines = writer.splitlines()
-    opened = []
+# A line that writes config.txt: sed -i, an append, tee, a copy over it. In
+# the writers config.txt is "$CONFIG_FILE" (their "$file" is the EEPROM's
+# config); a helper may name it through a local "$file" too.
+_WRITE = r'(?:\bsed\s+-i\b|>>|\btee\b|\bcp\b|\bmv\b).*"\$(?:{0})"|"\$(?:{0})".*>>'
+_CONFIG_WRITE_RE = re.compile(_WRITE.format("CONFIG_FILE"))
+_HELPER_WRITE_RE = re.compile(_WRITE.format("CONFIG_FILE|file"))
+# The helper library's own writes, each inside a function that writes a whole
+# MILO block or keeps a copy: nothing else of the file.
+_BLOCK_HELPERS = {"remove_block", "backup_config"}
+
+
+def _config_writes(script: str) -> list[str]:
+    """Every line of `script` that writes config.txt, an append by the block's
+    first line (the heredoc's first non-blank line)."""
+    lines = script.splitlines()
+    found = []
     for i, line in enumerate(lines):
-        if '>> "$CONFIG_FILE"' not in line:
+        code = line.split("#", 1)[0] if not line.lstrip().startswith("#") else ""
+        if not _CONFIG_WRITE_RE.search(code):
             continue
-        if "<< EOF" not in line:
-            opened.append(line.strip())
-            continue
-        body = (b.strip() for b in lines[i + 1:])
-        opened.append(next(b for b in body if b))
-    return opened
+        if "<< EOF" in code and ">>" in code:
+            found.append(next(b.strip() for b in lines[i + 1:] if b.strip()))
+        else:
+            found.append(code.strip())
+    return found
 
 
-def test_the_hardware_writer_puts_nothing_in_config_txt_outside_a_block_it_manages():
+def _functions_writing_config(library: str) -> set[str]:
+    owners = set()
+    current = None
+    for line in library.splitlines():
+        head = re.match(r"^(\w+)\(\) \{", line)
+        if head:
+            current = head.group(1)
+        elif line.startswith("}"):
+            current = None
+        elif _HELPER_WRITE_RE.search(line.split("#", 1)[0]):
+            owners.add(current)
+    return owners
+
+
+@pytest.mark.parametrize("role", sorted(WRITERS))
+def test_the_hardware_writer_puts_nothing_in_config_txt_outside_a_block_it_manages(role):
     """A slot install carries config.txt's MILO blocks from the running slot
-    and nothing else, so a line milo-apply-hardware appends outside one is lost
-    at the first system update. Measured: `usb_max_current_enable=1` went that
-    way and an Apple SuperDrive, back at 600 mA, was cut off at every spin-up.
-    A setting every unit holds belongs in the manifest's SYSTEM_CONFIG_TXT."""
-    writer = (REPO / "rootfs" / msu.HARDWARE_WRITER).read_text()
-    managed = msu.managed_blocks(str(REPO / "rootfs"))
-    opened = _config_appends(writer)
-    assert len(opened) >= 4, opened
-    for first in opened:
+    and nothing else, so a line a hardware writer writes outside one is lost at
+    the first system update — appended, edited with sed -i or tee'd alike.
+    Measured twice: `usb_max_current_enable=1` (an Apple SuperDrive, back at
+    600 mA, cut off at every spin-up), then `dtparam=audio=on` back and
+    `vc4-kms-v3d` without `,noaudio` (vc4hdmi0/1 as ALSA cards 0 and 1). A
+    setting every unit holds belongs to the release: SYSTEM_CONFIG_TXT, or
+    milo-deploy-update's apply_config_txt for a line of the image's own."""
+    tree, writer = WRITERS[role]
+    managed = msu.managed_blocks(str(tree))
+    writes = _config_writes(writer.read_text())
+    assert writes, f"{writer.name}: no config.txt write extracted"
+    for first in writes:
         name = first.removeprefix("# BEGIN MILO ")
-        assert first != name and name in managed, f"config.txt append outside a managed block: {first}"
+        assert first != name and name in managed, f"{writer.name}: config.txt write outside a managed block: {first}"
+    library = (tree / "usr" / "local" / "lib" / "milo" / "hardware-helpers.sh").read_text()
+    owners = _functions_writing_config(library)
+    assert owners and owners <= _BLOCK_HELPERS, f"hardware-helpers.sh writes config.txt in {owners - _BLOCK_HELPERS}"
 
 
-def test_the_append_extractor_sees_a_line_outside_a_block():
-    """Red on the drift it guards: the append that lost the USB current limit."""
-    writer = 'backup_config\necho "usb_max_current_enable=1" >> "$CONFIG_FILE"\n'
-    assert _config_appends(writer) == ['echo "usb_max_current_enable=1" >> "$CONFIG_FILE"']
+@pytest.mark.parametrize("script", [
+    'backup_config\necho "usb_max_current_enable=1" >> "$CONFIG_FILE"\n',
+    "sed -i '/^dtparam=audio=on$/d' \"$CONFIG_FILE\"\n",
+    'echo dtparam=audio=off | tee -a "$CONFIG_FILE"\n',
+], ids=["append", "sed-i", "tee"])
+def test_the_write_extractor_sees_a_line_outside_a_block(script):
+    """Red on the drifts it guards: the lines that lost the USB current limit
+    and the HDMI audio, and a tee."""
+    assert _config_writes(script) and not _config_writes(script)[0].startswith("# BEGIN MILO")
+
+
+def test_the_helper_extractor_sees_a_function_that_edits_config_txt():
+    library = 'disable_vc4_audio() {\n    sed -i "s/x/y/" "$file"\n}\nremove_block() {\n    mv -f "$tmp" "$CONFIG_FILE"\n}\n'
+    assert _functions_writing_config(library) == {"disable_vc4_audio", "remove_block"}
 
 
 def test_the_two_accounts_keep_their_passwords():
