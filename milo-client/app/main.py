@@ -172,8 +172,13 @@ async def _hold_then_commit() -> None:
         await system_update_service.commit_if_on_trial()
     except Exception as e:
         logger.error(f"The system order on trial was not committed: {e}")
-    # The boot counter's mark that this boot reached the app (boot_ok.py),
-    # every boot, trial or not.
+
+
+async def _record_boot_held() -> None:
+    """The boot counter's mark that this boot reached the app (boot_ok.py),
+    every boot, trial or not. Its own task: a commit that retries must not
+    hold it back, or a speaker that plays would count as a boot that failed."""
+    await asyncio.sleep(HOLD_S)
     await asyncio.to_thread(boot_ok.record_boot_held)
 
 
@@ -193,7 +198,7 @@ async def _once_listening(listening: asyncio.Event) -> None:
     # After READY=1, not before: both units are After= this one, so a start
     # issued earlier would wait for this unit's own start to finish. systemd
     # arms the watchdog at READY=1 too.
-    await asyncio.gather(_start_bound_units(), _hold_then_commit(), _feed_watchdog())
+    await asyncio.gather(_start_bound_units(), _hold_then_commit(), _record_boot_held(), _feed_watchdog())
 
 
 @asynccontextmanager

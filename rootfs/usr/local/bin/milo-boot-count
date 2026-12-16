@@ -46,6 +46,8 @@ OK_FILES = ("/var/lib/milo/boot-ok", "/var/lib/milo-client/boot-ok")
 OK_NAME = "boot-ok"
 FELL_BACK_NAME = "system-fallback.json"
 MAX_FAILED_BOOTS = 3
+# Within milo-boot-count.service's TimeoutStartSec.
+FALL_BACK_TIMEOUT_S = 90
 BOOT_ID = "/proc/sys/kernel/random/boot_id"
 CMDLINE = "/proc/cmdline"
 TRYBOOT_FLAG = "/proc/device-tree/chosen/bootloader/tryboot"
@@ -178,14 +180,23 @@ def main() -> int:
             f"to from p{new[KEY_FELL_BACK_FROM]}: staying on it")
         return 0
     other = 11 - root
-    result = subprocess.run([SYSTEM_HELPER, "fall-back"], capture_output=True, text=True)
+    try:
+        result = subprocess.run([SYSTEM_HELPER, "fall-back"], capture_output=True, text=True,
+                                timeout=FALL_BACK_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        log(f"{failed} boots in a row did not reach the app on p{root}, and the fallback did not answer")
+        return 0
     if result.returncode != 0:
         log(f"{failed} boots in a row did not reach the app on p{root}, and no fallback: "
             f"{(result.stderr or result.stdout).strip()[-300:]}")
         return 0
     log(f"{failed} boots in a row did not reach the app on p{root}: rebooting into p{other}")
-    write_atomic(STATE_FILE, json.dumps({KEY_ROOT: other, KEY_BOOT: None, KEY_FAILED: 0,
-                                         KEY_FELL_BACK_FROM: root}) + "\n")
+    # autoboot.txt names the other slot now: whatever is not recorded, reboot.
+    try:
+        write_atomic(STATE_FILE, json.dumps({KEY_ROOT: other, KEY_BOOT: None, KEY_FAILED: 0,
+                                             KEY_FELL_BACK_FROM: root}) + "\n")
+    except OSError as e:
+        log(f"the fallback could not be recorded: {e}")
     leave_notice(root, other, failed)
     os.sync()
     os.execv("/usr/bin/systemctl", ["systemctl", "reboot", "--no-block"])

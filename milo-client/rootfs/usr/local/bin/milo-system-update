@@ -112,6 +112,9 @@ CHUNK = 4 * 1024 * 1024
 # card takes long to flush, stalling every fsync on the unit (the journal, the
 # settings) for minutes. Flushed and dropped from the cache every this many bytes.
 FLUSH_EVERY = 64 * 1024 * 1024
+# What a piece holds back until the rest is written (write_piece): the ext4
+# superblock sits at 1 KiB, a FAT boot sector at 0.
+HEAD_BYTES = 1024 * 1024
 # The decompression runs below everything else on the CPU, the music included.
 NICENESS = 10
 
@@ -659,12 +662,20 @@ def write_piece(piece: str, sha256: str, size: int, node: str) -> None:
     """Decompress `piece` over `node`, hashing the compressed bytes it reads:
     those are what the manifest's digest names. Raises once all is written if
     the digest or the decompressed size is not the expected one; a piece that
-    does not decompress is named by its digest first, when that is why."""
+    does not decompress is named by its digest first, when that is why.
+
+    The first HEAD_BYTES (the filesystem's superblock, the FAT's boot sector)
+    are held back and written last, once everything else is on the card and the
+    digest and size hold: `install` zeroes them first, so a slot whose write was
+    cut by a power loss does not mount at all, and `fall-back` never mistakes
+    one for a system."""
     name = os.path.basename(piece)
     digest = hashlib.sha256()
     decompressor = lzma.LZMADecompressor(format=lzma.FORMAT_XZ)
     written = flushed = 0
+    head = bytearray()
     fd = os.open(node, os.O_WRONLY)
+    os.lseek(fd, HEAD_BYTES, os.SEEK_SET)
     try:
         with open(piece, "rb") as f:
 
@@ -691,6 +702,11 @@ def write_piece(piece: str, sha256: str, size: int, node: str) -> None:
                     raise Refused(f"{name} could not be decompressed: {e}") from None
                 if written + len(out) > size:
                     raise Refused(f"{name} decompresses past its {size} bytes")
+                if written < HEAD_BYTES:
+                    held = out[:HEAD_BYTES - written]
+                    head += held
+                    written += len(held)
+                    out = out[len(held):]
                 _write_all(fd, out)
                 written += len(out)
                 if written - flushed >= FLUSH_EVERY:
@@ -699,12 +715,18 @@ def write_piece(piece: str, sha256: str, size: int, node: str) -> None:
             mismatch = not_the_signed_file()
         os.fsync(fd)
         _flush(fd, flushed, written)
+        if mismatch:
+            raise Refused(f"{name} is not the file the manifest names (sha256)")
+        if written != size:
+            raise Refused(f"{name} holds {written} bytes, the manifest says {size}")
+        # Last, and only for a piece that is the signed one, whole.
+        view = memoryview(bytes(head))
+        offset = 0
+        while offset < len(view):
+            offset += os.pwrite(fd, view[offset:], offset)
+        os.fsync(fd)
     finally:
         os.close(fd)
-    if mismatch:
-        raise Refused(f"{name} is not the file the manifest names (sha256)")
-    if written != size:
-        raise Refused(f"{name} holds {written} bytes, the manifest says {size}")
 
 
 def _write_all(fd: int, data: bytes) -> None:
@@ -770,6 +792,10 @@ def install(args: list) -> int:
         raise Refused(f"the root piece is larger than {root_node}")
 
     log(f"writing the release into p{boot} and p{target} (running p{running})")
+    # Unmountable from here until each piece is whole (write_piece writes its
+    # head last): a cut leaves no half system that reads as one.
+    wipe_head(boot_node)
+    wipe_head(root_node)
     # The CPU only (the decompression, and e2fsck and resize2fs, which inherit
     # it): the card's scheduler,
     # mq-deadline, does not rank I/O by niceness, so FLUSH_EVERY is what
@@ -844,8 +870,12 @@ def commit(args: list) -> int:
 
 
 def holds_a_system(disk: str, root: int) -> str | None:
-    """The slot id of slot `root` when it holds a system, else None. Mounted
-    read-only, its journal not replayed: nothing of it is written."""
+    """The slot id of slot `root` when it holds a system, else None: a root
+    that mounts (a write cut short does not: write_piece writes the head last)
+    with a slot id and no factory-reset marker, and a boot partition with a
+    kernel, a config.txt and a cmdline.txt that names that root on this card
+    (`install` rewrites it last of all). Mounted read-only, its journal not
+    replayed: nothing of it is written."""
     os.makedirs(WORK_DIR, exist_ok=True)
     where = tempfile.mkdtemp(dir=WORK_DIR, prefix="other.")
     try:
@@ -856,6 +886,10 @@ def holds_a_system(disk: str, root: int) -> str | None:
     try:
         with open(os.path.join(where, "etc/milo/slot-id")) as f:
             slot_id = f.read().strip() or None
+        # A slot a factory reset wrote and never ran is an image's server,
+        # with nothing of this unit: not a system to fall back to.
+        if os.path.lexists(os.path.join(where, FACTORY_RESET_MARKER)):
+            slot_id = None
     except OSError:
         slot_id = None
     finally:
@@ -870,11 +904,19 @@ def holds_a_system(disk: str, root: int) -> str | None:
         return None
     try:
         whole = all(os.path.getsize(os.path.join(where, name)) > 0 for name in ("config.txt", "cmdline.txt"))
+        whole = whole and any(re.fullmatch(r"kernel\w*\.img", entry) for entry in os.listdir(where))
+        with open(os.path.join(where, "cmdline.txt")) as f:
+            named = ROOT_RE.search(f.read())
+        whole = whole and named is not None and named.group(0) == f"root=PARTUUID={disk_id_of(disk)}-{root:02d}"
     except OSError:
         whole = False
     finally:
         _detach(where, True)
     return slot_id if whole else None
+
+
+def disk_id_of(disk: str) -> str:
+    return disk_id(json.loads(run("sfdisk", "--json", os.path.join(DEV_DIR, disk)).stdout)["partitiontable"])
 
 
 def fall_back(args: list) -> int:

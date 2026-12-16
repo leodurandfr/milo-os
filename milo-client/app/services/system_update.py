@@ -175,6 +175,11 @@ class SystemUpdateService:
         except Exception as e:
             detail = " ".join(str(e).split())[:DETAIL_MAX]
             logger.error(f"The system order {order['action']} of {order['tag']} failed: {detail}")
+            journal = await asyncio.to_thread(_read_json, STATE_DIR / JOURNAL_NAME)
+            if journal is not None and journal.get(KEY_STEP) != STEP_TRIAL:
+                # Nothing boots the slot it was writing: no later order may wait on it.
+                with contextlib.suppress(OSError):
+                    await asyncio.to_thread(self._close_journal)
             await asyncio.to_thread(self._clear_downloads)
             await asyncio.to_thread(self._record, order, "failed", detail)
             self.phase = None

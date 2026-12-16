@@ -16,6 +16,9 @@ Before=milo-backend.service milo-client.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/bin/milo-boot-count
+# A card dying under it must not hold the apps back for good (they are ordered
+# after it, and start whatever it gave).
+TimeoutStartSec=120
 StandardOutput=journal
 StandardError=journal
 

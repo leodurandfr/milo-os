@@ -118,7 +118,7 @@ async def read_satellite_rows(
             update_service.get_latest_github_version("camilladsp"),
         )
     )
-    server_epoch = await asyncio.to_thread(running_system_epoch)
+    server_epoch = await _server_epoch()
     snapclient_check_failed = snapclient_github.get("status") != "success"
     camilladsp_check_failed = camilladsp_github.get("status") != "success"
     snapclient_latest = None if snapclient_check_failed else snapclient_github.get("version")
@@ -137,6 +137,18 @@ async def read_satellite_rows(
         ))
         satellite["system_offer"] = system_offer(satellite.get("system"), server_epoch)
     return satellites
+
+
+# The epoch of the slot this server runs: a file of the slot, so it moves only
+# with a reboot into another one. Read once.
+_epoch: Optional[int] = None
+
+
+async def _server_epoch() -> int:
+    global _epoch
+    if _epoch is None:
+        _epoch = await asyncio.to_thread(running_system_epoch)
+    return _epoch
 
 
 def system_offer(system: Optional[Dict[str, Any]], server_epoch: int) -> Optional[str]:

@@ -1014,6 +1014,8 @@ def test_fall_back_makes_the_firmware_boot_the_other_slot(tmp_path, monkeypatch,
     (mounted read-only, its journal not replayed), and this slot is not marked
     committed: it is the one left."""
     card = Card(tmp_path, monkeypatch, running)
+    other = 11 - running
+    _a_whole_system(card, other)
 
     assert msu.fall_back([]) == 0
 
@@ -1025,11 +1027,28 @@ def test_fall_back_makes_the_firmware_boot_the_other_slot(tmp_path, monkeypatch,
     assert card.mounted_now() == []
 
 
-def test_fall_back_refuses_a_slot_that_holds_no_system(tmp_path, monkeypatch):
-    """A slot a failed install wiped, or one never written (a fresh image's
-    slot B): pointed at, the firmware would boot nothing."""
+def _a_whole_system(card, root):
+    """The other slot as `install` leaves it: a kernel, and a cmdline.txt naming
+    its own root on this card."""
+    boot = card.card / "release" / "boot"
+    (boot / "kernel_2712.img").write_bytes(b"kernel")
+    (boot / "cmdline.txt").write_text(NEW_CMDLINE.replace("4b31361f-05", f"{DISK}-{root:02d}"))
+
+
+@pytest.mark.parametrize("break_it", [
+    lambda card: (card.card / "release" / "root" / "etc" / "milo" / "slot-id").unlink(),
+    lambda card: (card.card / "release" / "root" / "etc" / "milo" / "factory-reset").write_text("x"),
+    lambda card: (card.card / "release" / "boot" / "kernel_2712.img").unlink(),
+    lambda card: (card.card / "release" / "boot" / "cmdline.txt").write_text(NEW_CMDLINE),
+], ids=["no-slot-id", "factory-reset-never-run", "no-kernel", "cmdline-not-carried"])
+def test_fall_back_refuses_a_slot_that_holds_no_system(tmp_path, monkeypatch, break_it):
+    """A slot a failed install wiped, one never written (a fresh image's slot
+    B), one a factory reset wrote and never ran, one whose install was cut
+    before its carry-over: pointed at, the firmware would boot nothing, or a
+    server with nothing of this unit."""
     card = Card(tmp_path, monkeypatch, 6)
-    (card.card / "release" / "root" / "etc" / "milo" / "slot-id").unlink()
+    _a_whole_system(card, 5)
+    break_it(card)
 
     with pytest.raises(msu.Refused, match="holds no system"):
         msu.fall_back([])
@@ -1091,3 +1110,38 @@ def test_the_conversion_the_helper_runs_is_one_milo_first_boot_answers():
     first_boot = (REPO / "rootfs" / "usr" / "local" / "bin" / "milo-first-boot").read_text()
     assert msu.CLIENT_ROLE[0] == "/usr/local/bin/milo-first-boot"
     assert f'"${{1:-}}" == "{msu.CLIENT_ROLE[1]}"' in first_boot
+
+
+@needs_xz
+def test_a_write_cut_short_leaves_a_slot_that_does_not_mount(tmp_path, monkeypatch):
+    """The head of a piece (its superblock) is written last: a power cut in the
+    minutes of a write leaves zeros there, never half a system a fallback could
+    take for one."""
+    card = Card(tmp_path, monkeypatch, 5)
+    pieces = card.pieces(BOOT_BODY, ROOT_BODY)
+    real_write = msu._write_all
+    calls = []
+
+    def cut(fd, data):
+        calls.append(len(data))
+        if sum(calls) > MIB // 2:
+            raise OSError(5, "power cut")
+        real_write(fd, data)
+
+    real_wipe = msu.wipe_head
+    wiped = []
+
+    def wipe_before_only(node):
+        # A power cut runs no cleanup: only the wipes before the write happen.
+        wiped.append(node)
+        if len(wiped) <= 2:
+            real_wipe(node)
+
+    monkeypatch.setattr(msu, "_write_all", cut)
+    monkeypatch.setattr(msu, "wipe_head", wipe_before_only)
+    with pytest.raises(OSError):
+        msu.install(pieces)
+
+    assert len(wiped) == 4, "two before the write, two in the cleanup a power cut never runs"
+    assert card.partition(3)[:msu.HEAD_BYTES] == bytes(msu.HEAD_BYTES)
+    assert card.partition(6)[:msu.HEAD_BYTES] == bytes(msu.HEAD_BYTES)
