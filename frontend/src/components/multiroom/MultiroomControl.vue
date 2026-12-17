@@ -1,25 +1,29 @@
 <!-- frontend/src/components/multiroom/MultiroomControl.vue -->
 <template>
   <div class="clients-container">
-    <div class="clients-list">
-      <!-- MESSAGE: Multiroom disabled or error -->
-      <MessageContent v-if="showMessage" :icon="messageIcon" :title="messageTitle" />
+    <!-- Toggling multiroom swaps the message and the rows with the views'
+         fade-slide; the rows' own skeletons then hand over in place (MultiroomItem). -->
+    <div class="clients-list swap-stack">
+      <Transition name="fade-slide">
+        <!-- MESSAGE: Multiroom disabled or error -->
+        <MessageContent v-if="showMessage" key="message" :icon="messageIcon" :title="messageTitle" />
 
-      <!-- CLIENTS: Skeletons OR real items -->
-      <div v-else class="clients-wrapper">
-        <MultiroomItem
-          v-for="client in displayClients"
-          :key="client.mac_id || client.id"
-          :client="client"
-          :is-loading="delayedLoading"
-          :is-zone="client.isZone || false"
-          :zone-client-details="client.zoneClientDetails || null"
-          @volume-change="handleVolumeChange"
-          @mute-toggle="handleMuteToggle"
-          @client-volume-change="handleClientVolumeChange"
-          @client-mute-toggle="handleClientMuteToggle"
-        />
-      </div>
+        <!-- CLIENTS: Skeletons OR real items -->
+        <div v-else key="clients" class="clients-wrapper">
+          <MultiroomItem
+            v-for="client in displayClients"
+            :key="client.mac_id || client.id"
+            :client="client"
+            :is-loading="delayedLoading"
+            :is-zone="client.isZone || false"
+            :zone-client-details="client.zoneClientDetails || null"
+            @volume-change="handleVolumeChange"
+            @mute-toggle="handleMuteToggle"
+            @client-volume-change="handleClientVolumeChange"
+            @client-mute-toggle="handleClientMuteToggle"
+          />
+        </div>
+      </Transition>
     </div>
   </div>
 </template>
@@ -330,12 +334,6 @@ watch(isMultiroomActive, (newValue, oldValue) => {
 </script>
 
 <style scoped>
-.clients-list {
-  display: flex;
-  flex-direction: column;
-  position: relative;
-}
-
 .clients-wrapper {
   display: flex;
   flex-direction: column;
