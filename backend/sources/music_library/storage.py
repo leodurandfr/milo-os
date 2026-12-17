@@ -77,6 +77,15 @@ _MOUNTABLE_FSTYPES = frozenset(
     {"vfat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfsplus"}
 )
 
+# Filesystem labels of a Raspberry Pi system disk, never a music storage: a card
+# or a key carrying a MilOS (or Raspberry Pi OS) image, plugged in through a USB
+# reader to be flashed or inspected, shows its boot and system slots (`bootfs`,
+# `rootfs` — pi-gen's names), the A/B image's `AUTOBOOT` and MilOS's
+# `milo-data`. Mounted, each became a storage space of its own in the library,
+# and `rootfs` was indexed for the sample files it carries. Compared casefolded,
+# since a FAT label may come back upper-cased.
+_SYSTEM_PARTITION_LABELS = frozenset({"bootfs", "rootfs", "autoboot", "milo-data"})
+
 # Ceiling on a single mount/unmount helper call (a hang must not wedge the
 # monitor). It must outlast milo-mount's worst case, because killing sudo does
 # not stop the root helper under it: a CIFS share is a reachability probe of up
@@ -329,11 +338,16 @@ class StorageManager:
 
     @staticmethod
     def _is_usb_fs_partition(device) -> bool:
-        """True for a USB-bus partition carrying a filesystem we can mount."""
+        """True for a USB-bus partition carrying a filesystem we can mount.
+
+        A system disk's partitions are left alone (`_SYSTEM_PARTITION_LABELS`).
+        """
         return (
             device.get("ID_BUS") == "usb"
             and device.get("DEVTYPE") == "partition"
             and device.get("ID_FS_TYPE") in _MOUNTABLE_FSTYPES
+            and (device.get("ID_FS_LABEL") or "").casefold()
+            not in _SYSTEM_PARTITION_LABELS
         )
 
     @staticmethod

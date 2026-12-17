@@ -89,6 +89,13 @@ def manager(navidrome):
     ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": None}, False),
     # unsupported fs (swap partition)
     ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "swap"}, False),
+    # a system image's slots on a card in a USB reader: never a music storage
+    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat", "ID_FS_LABEL": "bootfs"}, False),
+    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "ext4", "ID_FS_LABEL": "rootfs"}, False),
+    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat", "ID_FS_LABEL": "AUTOBOOT"}, False),
+    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "ext4", "ID_FS_LABEL": "milo-data"}, False),
+    # a key labelled by its owner still mounts
+    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat", "ID_FS_LABEL": "MUSIQUE"}, True),
 ])
 def test_is_usb_fs_partition(props, expected):
     assert StorageManager._is_usb_fs_partition(_Dev(props)) is expected
