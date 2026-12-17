@@ -69,42 +69,36 @@
           :class="{ 'visible': isLoading }"
         ></div>
 
-        <!-- Offline indicator (offline clients, zones with no member reachable) -->
-        <div
-          v-if="isOffline"
-          class="client-offline text-mono-small"
-          :class="{ 'visible': !isLoading }"
-        >
-          {{ t('multiroom.offline') }}
-        </div>
+        <!-- Real content: the loading cross-fade is this layer's, the swap
+             between its three states (a client coming online) the Transition's -->
+        <div class="volume-content" :class="{ 'visible': !isLoading }">
+          <Transition name="swap">
+            <!-- Offline indicator (offline clients, zones with no member reachable) -->
+            <div v-if="isOffline" class="client-offline text-mono-small">
+              {{ t('multiroom.offline') }}
+            </div>
 
-        <!-- External volume indicator (DAC clients or all-DAC zones) -->
-        <div
-          v-else-if="isExternalVolume"
-          class="client-external-volume text-mono-small"
-          :class="{ 'visible': !isLoading }"
-        >
-          {{ t('multiroom.externalVolume') }}
-        </div>
+            <!-- External volume indicator (DAC clients or all-DAC zones) -->
+            <div v-else-if="isExternalVolume" class="client-external-volume text-mono-small">
+              {{ t('multiroom.externalVolume') }}
+            </div>
 
-        <!-- Real content (online clients or zones) -->
-        <div
-          v-else
-          class="volume-control"
-          :class="{ 'visible': !isLoading }"
-        >
-          <RangeSlider
-            :model-value="displayVolume"
-            :min="sliderMin"
-            :max="sliderMax"
-            :step="1"
-            :disabled="isLoading"
-            :muted="client.equalizerMuted"
-            unit="dB"
-            follow
-            @input="handleVolumeInput"
-            @drag-end="handleVolumeRelease"
-          />
+            <!-- Online clients or zones -->
+            <div v-else class="volume-control">
+              <RangeSlider
+                :model-value="displayVolume"
+                :min="sliderMin"
+                :max="sliderMax"
+                :step="1"
+                :disabled="isLoading"
+                :muted="client.equalizerMuted"
+                unit="dB"
+                follow
+                @input="handleVolumeInput"
+                @drag-end="handleVolumeRelease"
+              />
+            </div>
+          </Transition>
         </div>
       </div>
 
@@ -121,14 +115,16 @@
           class="control-toggle"
           :class="{ 'visible': !isLoading }"
         >
-          <Toggle
-            v-if="!isOffline"
-            :model-value="!client.equalizerMuted"
-            variant="secondary"
-            :disabled="isLoading"
-            @change="handleMuteToggle"
-          />
-          <div v-else class="toggle-offline-placeholder"></div>
+          <Transition name="swap">
+            <Toggle
+              v-if="!isOffline"
+              :model-value="!client.equalizerMuted"
+              variant="secondary"
+              :disabled="isLoading"
+              @change="handleMuteToggle"
+            />
+            <div v-else class="toggle-offline-placeholder"></div>
+          </Transition>
         </div>
       </div>
     </div>
@@ -167,41 +163,51 @@
             {{ zoneClient.name }}
           </span>
 
-          <!-- Offline indicator (when offline) -->
-          <div v-if="!zoneClient.online" class="client-offline text-mono-small">
-            {{ t('multiroom.offline') }}
-          </div>
+          <!-- One grid cell each, its states stacked in it, so a swap
+               cross-fades without moving the row's columns -->
+          <div class="client-volume-cell">
+            <Transition name="swap">
+              <!-- Offline indicator (when offline) -->
+              <div v-if="!zoneClient.online" class="client-offline text-mono-small">
+                {{ t('multiroom.offline') }}
+              </div>
 
-          <!-- Volume not managed indicator (DAC client) -->
-          <div v-else-if="zoneClient.volume_control === false" class="client-external-volume text-mono-small">
-            {{ t('multiroom.externalVolume') }}
-          </div>
+              <!-- Volume not managed indicator (DAC client) -->
+              <div v-else-if="zoneClient.volume_control === false" class="client-external-volume text-mono-small">
+                {{ t('multiroom.externalVolume') }}
+              </div>
 
-          <!-- Client volume slider (when online) -->
-          <div v-else class="client-volume">
-            <RangeSlider
-              :model-value="getClientDisplayVolume(zoneClient.mac_id, zoneClient.equalizerVolume)"
-              :min="sliderMin"
-              :max="sliderMax"
-              :step="1"
-              :disabled="isLoading"
-              :muted="zoneClient.equalizerMuted"
-              unit="dB"
-              follow
-              @input="(v) => handleClientVolumeInput(zoneClient.mac_id, v)"
-              @drag-end="handleClientVolumeRelease(zoneClient.mac_id)"
-            />
+              <!-- Client volume slider (when online) -->
+              <div v-else class="client-volume">
+                <RangeSlider
+                  :model-value="getClientDisplayVolume(zoneClient.mac_id, zoneClient.equalizerVolume)"
+                  :min="sliderMin"
+                  :max="sliderMax"
+                  :step="1"
+                  :disabled="isLoading"
+                  :muted="zoneClient.equalizerMuted"
+                  unit="dB"
+                  follow
+                  @input="(v) => handleClientVolumeInput(zoneClient.mac_id, v)"
+                  @drag-end="handleClientVolumeRelease(zoneClient.mac_id)"
+                />
+              </div>
+            </Transition>
           </div>
 
           <!-- Client mute toggle (online) or offline placeholder -->
-          <Toggle
-            v-if="zoneClient.online"
-            :model-value="!zoneClient.equalizerMuted"
-            variant="secondary"
-            :disabled="isLoading"
-            @change="(enabled) => handleClientMuteToggle(zoneClient.mac_id, !enabled)"
-          />
-          <div v-else class="toggle-offline-placeholder"></div>
+          <div class="client-toggle-cell">
+            <Transition name="swap">
+              <Toggle
+                v-if="zoneClient.online"
+                :model-value="!zoneClient.equalizerMuted"
+                variant="secondary"
+                :disabled="isLoading"
+                @change="(enabled) => handleClientMuteToggle(zoneClient.mac_id, !enabled)"
+              />
+              <div v-else class="toggle-offline-placeholder"></div>
+            </Transition>
+          </div>
         </div>
       </div>
     </div>
@@ -618,12 +624,17 @@ function handleClientMuteToggle(clientMacId, muted) {
   border-radius: var(--radius-06);
   padding: var(--space-04) var(--space-04) 0;
   background: var(--color-surface);
+  /* One name column for every row, zone, client or skeleton alike: a width
+     read from the names changed under the skeletons as the real rows came in,
+     and differed from one row to the next. About 13 characters fit; a longer
+     name fades out over its last few (below). */
+  --name-column: 140px;
 }
 
 /* === ITEM HEADER (zone/client row) === */
 .item-header {
   display: grid;
-  grid-template-columns: 40px var(--name-width, auto) 1fr auto;
+  grid-template-columns: 40px var(--name-column) 1fr auto;
   align-items: center;
   gap: var(--space-04);
   min-height: 40px;
@@ -691,8 +702,7 @@ function handleClientMuteToggle(clientMacId, muted) {
 
 /* === CLIENT NAME WRAPPER === */
 .client-name-wrapper {
-  min-width: 100px;
-  max-width: none;
+  min-width: 0;
   min-height: 24px;
   position: relative;
   display: flex;
@@ -727,9 +737,8 @@ function handleClientMuteToggle(clientMacId, muted) {
 }
 
 /* Real name content */
-/* A name cut by its column fades out over its last few characters (from about
-   the 15th, the column holding at most NAME_MAX_CHARS — MultiroomControl)
-   rather than ending on an ellipsis. */
+/* A name cut by its column (--name-column) fades out over its last few
+   characters rather than ending on an ellipsis. */
 .client-name {
   display: flex;
   flex-direction: column;
@@ -798,18 +807,22 @@ function handleClientMuteToggle(clientMacId, muted) {
 }
 
 /* Real volume content */
+.volume-content {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity var(--transition-reveal);
+}
+
+.volume-content.visible {
+  opacity: 1;
+}
+
 .volume-control {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
-  opacity: 0;
-  transition: opacity var(--transition-reveal);
-}
-
-.volume-control.visible {
-  opacity: 1;
-  transition: opacity var(--transition-reveal);
 }
 
 /* === TOGGLE WRAPPER === */
@@ -841,9 +854,8 @@ function handleClientMuteToggle(clientMacId, muted) {
 /* Real toggle content */
 .control-toggle {
   position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   opacity: 0;
   transition: opacity var(--transition-reveal);
 }
@@ -887,7 +899,7 @@ function handleClientMuteToggle(clientMacId, muted) {
 /* Individual client row in expanded zone */
 .client-row {
   display: grid;
-  grid-template-columns: 40px var(--name-width, auto) 1fr auto;
+  grid-template-columns: 40px var(--name-column) 1fr auto;
   align-items: center;
   gap: var(--space-04);
   padding: var(--space-03) 0;
@@ -927,7 +939,7 @@ function handleClientMuteToggle(clientMacId, muted) {
   color: var(--color-text);
   overflow: hidden;
   white-space: nowrap;
-  min-width: 100px;
+  min-width: 0;
   transition: color var(--transition-fast);
 }
 
@@ -971,7 +983,7 @@ function handleClientMuteToggle(clientMacId, muted) {
   padding-left: var(--space-04);
 }
 
-/* In volume-wrapper context: absolute positioning for skeleton transition.
+/* In volume-wrapper context: stacked over the slider's place for the swap.
    margin-block: auto resolves the over-constrained inset+height box by centering it,
    so the pill sits exactly where the slider does inside the 40px wrapper. */
 .volume-wrapper .client-offline,
@@ -979,13 +991,36 @@ function handleClientMuteToggle(clientMacId, muted) {
   position: absolute;
   inset: 0;
   margin-block: auto;
-  opacity: 0;
-  transition: opacity var(--transition-reveal);
 }
 
-.volume-wrapper .client-offline.visible,
-.volume-wrapper .client-external-volume.visible {
-  opacity: 1;
+/* A member row's two cells: their states share one grid area, so the leaving
+   one and the entering one overlap for the swap instead of taking two cells. */
+.client-volume-cell,
+.client-toggle-cell {
+  display: grid;
+  align-items: center;
+}
+
+.client-volume-cell {
+  min-width: 0;
+}
+
+.client-volume-cell > *,
+.client-toggle-cell > *,
+.control-toggle > * {
+  grid-area: 1 / 1;
+}
+
+/* A state that changes after the rows are drawn — a speaker coming online or
+   leaving — cross-fades rather than being swapped in one frame. */
+.swap-enter-active,
+.swap-leave-active {
+  transition: opacity var(--transition-fast);
+}
+
+.swap-enter-from,
+.swap-leave-to {
+  opacity: 0;
 }
 
 /* === TOGGLE OFFLINE PLACEHOLDER === */
@@ -1041,8 +1076,6 @@ function handleClientMuteToggle(clientMacId, muted) {
   .client-name-wrapper {
     grid-column: 2;
     grid-row: 1;
-    min-width: 0;
-    max-width: none;
   }
 
   .toggle-wrapper {
@@ -1081,14 +1114,12 @@ function handleClientMuteToggle(clientMacId, muted) {
     align-self: center;
   }
 
-  .client-row > :deep(.toggle) {
+  .client-row .client-toggle-cell {
     grid-column: 3;
     grid-row: 1;
   }
 
-  .client-row .client-volume,
-  .client-row .client-offline,
-  .client-row .client-external-volume {
+  .client-row .client-volume-cell {
     grid-column: 1 / -1;
     grid-row: 2;
   }

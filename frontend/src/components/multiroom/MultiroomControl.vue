@@ -6,7 +6,7 @@
       <MessageContent v-if="showMessage" :icon="messageIcon" :title="messageTitle" />
 
       <!-- CLIENTS: Skeletons OR real items -->
-      <div v-else ref="clientsWrapperRef" class="clients-wrapper">
+      <div v-else class="clients-wrapper">
         <MultiroomItem
           v-for="client in displayClients"
           :key="client.mac_id || client.id"
@@ -25,7 +25,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch, nextTick } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useI18n } from '@/services/i18n';
 import { useUnifiedAudioStore } from '@/stores/unifiedAudioStore';
 import { useMultiroomStore } from '@/stores/multiroomStore';
@@ -42,8 +42,6 @@ const unifiedStore = useUnifiedAudioStore();
 const multiroomStore = useMultiroomStore();
 const snapcastStore = useSnapcastStore();
 const equalizerStore = useEqualizerStore();
-
-const clientsWrapperRef = ref(null);
 
 // === COMPUTED ===
 const isMultiroomActive = computed(() => unifiedStore.systemState.multiroom_enabled);
@@ -247,70 +245,6 @@ const realDisplayClients = computed(() => {
   });
 });
 
-// Which rows are shown, under which names — everything the name-width watcher
-// below reacts to. displayClients itself is rebuilt on every volume WS event (a
-// level is one of its fields), and watching it re-measured the name column for
-// each one, several times a second while a slider moves.
-const displayStructure = computed(() => JSON.stringify(
-  displayClients.value.map(client => [
-    client.mac_id || client.id,
-    client.isZone || false,
-    client.name,
-    (client.zoneClientDetails || []).map(zoneClient => zoneClient.name)
-  ])
-));
-
-// === NAME WIDTH SYNCHRONIZATION ===
-// Align all name columns to the widest name, cut at its first NAME_MAX_CHARS
-// characters: a longer one fades out over its last few (MultiroomItem).
-const NAME_MAX_CHARS = 20;
-let nameWidthRun = 0;
-
-async function updateNameWidth() {
-  const wrapper = clientsWrapperRef.value;
-  if (!wrapper || shouldShowLoading.value) return;
-  const run = ++nameWidthRun;
-
-  // Collect all visible names from data
-  const allNames = [];
-  for (const client of displayClients.value) {
-    if (client.name) allNames.push(client.name);
-    if (client.zoneClientDetails) {
-      for (const zc of client.zoneClientDetails) {
-        if (zc.name) allNames.push(zc.name);
-      }
-    }
-  }
-  if (allNames.length === 0) return;
-
-  // Measure using off-screen element with same typography
-  const measure = document.createElement('span');
-  measure.className = 'heading-3';
-  measure.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;pointer-events:none';
-  wrapper.appendChild(measure);
-  // A face not loaded yet is measured with the fallback's metrics.
-  await document.fonts.load(getComputedStyle(measure).font, allNames.join(''));
-  if (run !== nameWidthRun || !measure.isConnected) {
-    measure.remove();
-    return;
-  }
-
-  // offsetWidth rounds to the nearest pixel — "Living room" (103.125px) got a
-  // 103px column and lost its last letter — so one pixel covers the half lost.
-  // getBoundingClientRect is fractional but read through the modal's opening
-  // transform.
-  let maxWidth = 0;
-  for (const name of allNames) {
-    measure.textContent = Array.from(name).slice(0, NAME_MAX_CHARS).join('');
-    maxWidth = Math.max(maxWidth, measure.offsetWidth + 1);
-  }
-  measure.remove();
-
-  if (maxWidth > 1) {
-    wrapper.style.setProperty('--name-width', `${maxWidth}px`);
-  }
-}
-
 // === HANDLERS ===
 async function handleVolumeChange(clientMacId, volumeDb, options = {}) {
   const { isZone = false } = options;
@@ -378,9 +312,6 @@ onMounted(async () => {
 
   // Load linked groups (zones are a multiroom feature, independent of equalizer effects)
   await equalizerStore.loadTargets();
-
-  // Synchronize name column widths after all data is loaded
-  nextTick(updateNameWidth);
 });
 
 // Reload clients when multiroom becomes ready after a transition
@@ -396,9 +327,6 @@ watch(isMultiroomActive, (newValue, oldValue) => {
     multiroomStore.resetTransition();
   }
 });
-
-// Synchronize name column widths when clients load or loading finishes
-watch([displayStructure, shouldShowLoading], () => { nextTick(updateNameWidth); });
 </script>
 
 <style scoped>
