@@ -73,7 +73,7 @@
     </svg>
 
     <!-- The unit going down (Restart or Shut down, from this page or another):
-         the app fades out into the panel's own splash. Above everything,
+         the app gives way at once to the panel's own splash. Above everything,
          modals and banners included — nothing behind it answers any more. -->
     <Transition name="power-fade">
       <PowerOffView v-if="systemStore.powerAction" :action="systemStore.powerAction" />
@@ -1122,18 +1122,13 @@ html.screen-color {
   height: 0;
 }
 
-/* The app fading into the splash the unit goes down behind: slow enough to
-   read as the unit going down, not as a page changing. Gone at once when the
-   unit is back, as the boot screen leaves. */
-.power-fade-enter-active {
-  transition: opacity var(--transition-crossfade);
-}
-
+/* The screen the unit goes down behind comes at once, as the press that sent
+   it: a fade read as the app lingering. It leaves with a short fade when the
+   unit is back, as the boot screen does. */
 .power-fade-leave-active {
   transition: opacity var(--transition-fast-leave);
 }
 
-.power-fade-enter-from,
 .power-fade-leave-to {
   opacity: 0;
 }
