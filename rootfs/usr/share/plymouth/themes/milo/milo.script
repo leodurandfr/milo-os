@@ -29,12 +29,13 @@ fill_left_image = fill_image.Crop(0, 0, cap_width, fill_height);
 fill_right_image = fill_image.Crop(fill_width - cap_width, 0, cap_width, fill_height);
 fill_body_image = fill_image.Crop(cap_width, 0, 8, fill_height);
 
-# The logo is lifted to make room for the bar below it, in every mode. Only
-# boot draws the bar; going down, the app's last screen (PowerOffView) has said
-# what is happening where the bar sits, and leaves the logo where it was.
+# Boot lifts the logo to make room for the bar below it; every other mode
+# (shutdown, suspend, resume) shows the logo alone, centred.
 boot = Plymouth.GetMode() == "boot";
 logo_x = (screen_width - logo_image.GetWidth()) / 2;
-logo_y = (screen_height - logo_image.GetHeight()) / 2 - 24;
+logo_y = (screen_height - logo_image.GetHeight()) / 2;
+if (boot)
+    logo_y = logo_y - 24;
 
 logo_sprite = Sprite(logo_image);
 logo_sprite.SetX(logo_x);

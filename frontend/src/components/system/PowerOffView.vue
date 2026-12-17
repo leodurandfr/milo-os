@@ -1,11 +1,11 @@
 <!-- frontend/src/components/system/PowerOffView.vue -->
 <!--
   The screen the unit goes down behind once Restart or Shut down was sent, on
-  every page open on it (systemStore.powerAction). It is the boot screen of the
-  Pi's panel (the Plymouth theme `milo`): pure black, the logo lifted above the
-  middle, and under it, where the boot draws its progress bar, what is going on.
-  On the kiosk the panel hands over to that same splash as the unit goes down,
-  so only the line of text leaves.
+  every page open on it (systemStore.powerAction). It is the splash the Pi's
+  panel shows as the unit goes down (the Plymouth theme `milo`): pure black,
+  the logo in the middle, and under it, where the boot draws its progress bar,
+  what is going on. On the kiosk the panel hands over to that splash, so only
+  the line of text leaves.
 -->
 <template>
   <div class="power-off-view" role="status">
@@ -44,19 +44,16 @@ const LABEL_KEYS = {
   background: var(--color-panel-off);
 }
 
-/* The splash lifts its logo by half its height to make room for the bar. */
-.power-off-logo {
-  margin-top: calc(-1 * var(--space-05));
-}
-
+/* White, as the splash draws it. Centered as the splash draws it going down;
+   the boot lifts its logo for the bar, a screen never seen next to this one. */
 .power-off-logo :deep(.logo-svg) {
   color: var(--color-text-on-contrast);
 }
 
-/* Where the splash draws its bar: one logo height under the logo. */
+/* As far under the logo as the boot draws its bar: one logo height. */
 .power-off-text {
   position: absolute;
-  top: calc(50% + var(--space-07));
+  top: calc(50% + var(--space-05) + var(--space-07));
   left: 0;
   right: 0;
   margin: 0;
