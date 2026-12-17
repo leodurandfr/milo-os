@@ -589,6 +589,9 @@ class VolumeStateStore:
         """Every playing member muted — a DAC member included: a zone mute
         mutes it too, since a mute is not a level."""
         playing = self._zone_playing(zone_id, multiroom)
+        if not playing and multiroom:
+            # Counted as `compute_zone_average` counts it: as direct mode does.
+            playing = self._zone_playing(zone_id, multiroom=False)
         return bool(playing) and all(client.mute for client in playing.values())
 
     # ========== State Retrieval ==========
@@ -633,22 +636,30 @@ class VolumeStateStore:
                 for zone_id, zone in zones.items()
             }
 
-            # Direct: the local speaker's own level. Multiroom: the average of
-            # the online clients with volume control (a DAC is excluded) — and,
-            # with none, the direct figure again, never DEFAULT_VOLUME_DB.
-            # Enabling multiroom publishes a state before any room is admitted:
-            # measured on the unit, the figure went -72.5 → -45 → -72.5 within
-            # 150 ms, and every state listener (an AirPlay sender's slider) was
-            # handed the -45 too. The local speaker is the one direct mode just
-            # showed and the first room the enable admits.
+            # The rooms the figures count: those that play now — and, in
+            # multiroom with none, the ones direct mode counts (the local
+            # speaker alone), never none. Enabling multiroom publishes a state
+            # before any room is admitted (the registry holds every client
+            # offline in direct mode): measured on the unit, the level went
+            # -72.5 -> -45 -> -72.5 within 150 ms, and every state listener (an
+            # AirPlay sender's slider) was handed the -45 too. The mute is
+            # counted over the same rooms, or a speaker muted in direct would
+            # read unmuted in that gap beside its own level.
             online = [c for c in clients.values() if c.available]
-            all_volumes = [c.volume_db for c in online if c.volume_control] if multiroom else []
+            counted = online
+            if multiroom and not online and self._local_mac_id in clients:
+                counted = [clients[self._local_mac_id]]
+
+            # The average of the counted rooms with volume control (a DAC is
+            # excluded); with none, the local speaker's own level, which is
+            # also what direct mode always shows.
+            all_volumes = [c.volume_db for c in counted if c.volume_control] if multiroom else []
             if all_volumes:
                 global_volume = sum(all_volumes) / len(all_volumes)
             else:
                 global_volume = self.local_volume_db
 
-            global_mute = all(c.mute for c in online) if online else False
+            global_mute = all(c.mute for c in counted) if counted else False
 
             # any_volume_control: True if at least one device manages volume via Milo
             if self._volume_control:

@@ -16,6 +16,7 @@ dev host IS the appliance. A test that let it run would flip the live unit's
 audio routing.
 """
 import asyncio
+import contextlib
 
 import pytest
 from unittest.mock import Mock, AsyncMock, patch
@@ -464,6 +465,7 @@ class TestAudioRoutingService:
         vs.update_volume_mode = AsyncMock(return_value=None)
         vs.push_volume_to_all_clients = AsyncMock(return_value=True)
         vs.sync_local_gain = AsyncMock(return_value=None)
+        vs.registry_publications_held = contextlib.nullcontext
         return vs
 
     @pytest.mark.asyncio

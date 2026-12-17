@@ -12,8 +12,9 @@ Architecture:
 - VolumeService: Orchestration layer only
 """
 import asyncio
+import contextlib
 import logging
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import AsyncIterator, Callable, Dict, List, Optional, Tuple
 
 from backend.shared.background import BackgroundTaskSet
 from backend.shared.decorators import handle_errors
@@ -58,6 +59,10 @@ class VolumeService:
         self.logger = logging.getLogger(__name__)
         self._bg = BackgroundTaskSet(self.logger, "volume")
         self._state_broadcast_pending = False
+        # A multiroom toggle in flight holds the registry's publications, and
+        # whether one was held while it ran (see `registry_publications_held`).
+        self._registry_holds = 0
+        self._registry_publication_held = False
         # Set once initialize() has read the hardware flag and the stored levels:
         # the registry's boot sweep can run before, and a state published then
         # would carry the defaults (`any_volume_control` above all, which the
@@ -139,6 +144,9 @@ class VolumeService:
         """One broadcast for a burst of registry events (the admission sweep
         emits one per client): the task reads the state when it runs, so a
         later event of the same burst is in it already."""
+        if self._registry_holds:
+            self._registry_publication_held = True
+            return
         if self._state_broadcast_pending:
             return
         self._state_broadcast_pending = True
@@ -148,6 +156,34 @@ class VolumeService:
             await self.broadcast_volume_state(display="none")
 
         self._bg.spawn(broadcast(), label="registry_volume_state")
+
+    @contextlib.asynccontextmanager
+    async def registry_publications_held(self) -> AsyncIterator[None]:
+        """Hold the registry's publications for a multiroom toggle, and send
+        one at its end if any was held.
+
+        A toggle moves the registry and the mode at different moments: leaving,
+        the local snapclient stops (and goes offline) before the mode is
+        direct, so the state published on that event counted the satellites
+        alone — measured on the unit, -66.2 -> -63.0 -> -72.5 dB, a level no
+        room was at, while nothing played. The toggle publishes the state it
+        leads to itself (`update_volume_mode`); a held publication goes out at
+        the end only if that state still differs, so a toggle that failed
+        before its own publication still leaves every screen on the state as
+        it stands. Admissions that end after the toggle publish as they come,
+        each the true state of the rooms admitted so far.
+        """
+        self._registry_holds += 1
+        try:
+            yield
+        finally:
+            self._registry_holds -= 1
+            if not self._registry_holds and self._registry_publication_held:
+                self._registry_publication_held = False
+                # Logged by broadcast_volume_state; a failed send must not
+                # mask the toggle's own outcome.
+                with contextlib.suppress(Exception):
+                    await self.broadcast_volume_state(display="none")
 
     def set_routing_service(self, routing_service) -> None:
         """Set routing service reference (circular dependency resolution)."""

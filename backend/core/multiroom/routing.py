@@ -607,7 +607,13 @@ class AudioRoutingService:
                 self.state_machine.multiroom_switch() if self.state_machine
                 else contextlib.nullcontext()
             )
-            async with switch:
+            # The volume state is published once the toggle has settled the
+            # mode, never from a registry event halfway through it.
+            volume_held = (
+                self.volume_service.registry_publications_held() if self.volume_service
+                else contextlib.nullcontext()
+            )
+            async with switch, volume_held:
                 try:
                     await self._broadcast_transition_event(enabled)
                     await self._apply_transition(enabled)

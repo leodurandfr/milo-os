@@ -332,3 +332,14 @@ class TestFigureBeforeAnyRoomIsAdmitted:
         state = await store.get_complete_state(multiroom=True)
         assert state.global_volume_db == -48.0
         assert state.zones['living'].average_volume_db == -48.0
+
+    async def test_a_speaker_muted_in_direct_stays_muted_in_the_gap(self, store):
+        """The mute is counted over the rooms the level is: in the gap, the
+        local speaker. Counted over no room, it read unmuted beside the local
+        speaker's level, and the AirPlay sender was told so."""
+        await store.set_client_mute(self.LOCAL, True)
+        direct = await store.get_complete_state(multiroom=False)
+        gap = await store.get_complete_state(multiroom=True)
+        assert direct.global_mute is True
+        assert gap.global_mute is True
+        assert gap.zones['living'].all_muted is True
