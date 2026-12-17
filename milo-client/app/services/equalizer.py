@@ -11,6 +11,7 @@ Controls local CamillaDSP daemon via WebSocket for:
 import asyncio
 import functools
 import logging
+import time
 from pathlib import Path
 import yaml
 from typing import Dict, Any, Optional, List, Tuple
@@ -125,6 +126,11 @@ class EqualizerService:
         self._last_connect_refused = False
         self._first_attempt = True
         self._stuck_rate_adjust = StuckRateAdjust()
+        self._clock = time.monotonic
+        self._rate_adjust_unreadable = False
+        # The CamillaDSP update, which stops and starts the same unit: the
+        # watchdog stands aside while it runs. Set by main.py.
+        self.camilladsp_update = None
 
         # Cached state
         self._filters: List[Dict[str, Any]] = []
@@ -268,6 +274,8 @@ class EqualizerService:
                     # so anything after it is skipped. Behind it, that meant the
                     # cached level never reached the daemon and the speaker sat
                     # muted at the floor until the next pass.
+                    # A new connection may be a new daemon: its hold starts over.
+                    self._stuck_rate_adjust.reset()
                     if await self._restore_after_reconnect():
                         await self._load_state_from_config()
                         # A session that reached the daemon: the backoff has
@@ -332,12 +340,23 @@ class EqualizerService:
             return
         try:
             state = await client.get_state()
-            rate_adjust = await client.get_rate_adjust()
         except Exception as e:
             self.logger.warning(f"CamillaDSP connection lost (detected by probe): {e}")
             self._connected = False
+            self._stuck_rate_adjust.reset()
             await self._drop_client()
             return
+        # Read apart from the liveness check: a daemon that refuses this one
+        # command is still alive, and must not be reconnected every 5 s for it.
+        try:
+            rate_adjust = float(await client.get_rate_adjust())
+        except Exception as e:  # a skipped reading, said once below
+            if not self._rate_adjust_unreadable:
+                self._rate_adjust_unreadable = True
+                self.logger.warning("CamillaDSP rate adjust unreadable, stuck-rate watch paused: %s", e)
+            self._stuck_rate_adjust.reset()
+            return
+        self._rate_adjust_unreadable = False
         await self._restart_if_rate_adjust_stuck(state, rate_adjust)
 
     async def _restart_if_rate_adjust_stuck(self, state: Optional[str], rate_adjust: float) -> None:
@@ -349,30 +368,47 @@ class EqualizerService:
         them. The daemon starts muted at its floor, and the connection loop
         restores the cached level and the config on disk, as after any restart.
         """
-        loop = asyncio.get_running_loop()
-        if not self._stuck_rate_adjust.observe(rate_adjust, state == "Running", loop.time()):
+        if self._update_running():
+            self._stuck_rate_adjust.reset()
+            return
+        if not self._stuck_rate_adjust.observe(rate_adjust, state == "Running", self._clock()):
             return
         self.logger.warning(
             "CamillaDSP rate adjust stuck at %.5f (a CamillaDSP 4.x defect, gone in 5.0): "
             "restarting %s, or underruns go on until it restarts", rate_adjust, CAMILLADSP_SERVICE,
         )
-        for action in ("stop", "start"):
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    "sudo", "-n", "systemctl", action, CAMILLADSP_SERVICE,
-                    stdout=asyncio.subprocess.DEVNULL,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-                _, stderr = await proc.communicate()
-            except OSError as e:
-                self.logger.error("systemctl %s %s failed: %s", action, CAMILLADSP_SERVICE, e)
+        # A failed stop still goes on to the start, and the start is tried
+        # again: a daemon left stopped is a silent room, and no reading comes
+        # from it to try anew.
+        await self._systemctl("stop")
+        for _ in range(3):
+            if self._update_running():
                 return
-            if proc.returncode != 0:
-                self.logger.error(
-                    "systemctl %s %s failed: %s",
-                    action, CAMILLADSP_SERVICE, stderr.decode(errors="replace").strip(),
-                )
+            if await self._systemctl("start"):
                 return
+        self._stuck_rate_adjust.forget_restart()
+
+    def _update_running(self) -> bool:
+        return self.camilladsp_update is not None and self.camilladsp_update.update_in_progress
+
+    async def _systemctl(self, action: str) -> bool:
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "sudo", "-n", "systemctl", action, CAMILLADSP_SERVICE,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await proc.communicate()
+        except OSError as e:
+            self.logger.error("systemctl %s %s failed: %s", action, CAMILLADSP_SERVICE, e)
+            return False
+        if proc.returncode != 0:
+            self.logger.error(
+                "systemctl %s %s failed: %s",
+                action, CAMILLADSP_SERVICE, stderr.decode(errors="replace").strip(),
+            )
+            return False
+        return True
 
     async def _restore_after_reconnect(self) -> bool:
         """Restore volume/mute from cache after CamillaDSP reconnection, reporting.

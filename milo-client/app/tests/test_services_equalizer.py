@@ -401,7 +401,7 @@ class TestStuckRateAdjust:
     @pytest.fixture
     def watched(self, equalizer_service, mock_camilla_client, monkeypatch):
         now = [0.0]
-        monkeypatch.setattr(asyncio.BaseEventLoop, "time", lambda _loop: now[0])
+        equalizer_service._clock = lambda: now[0]
         process = AsyncMock()
         process.communicate.return_value = (b"", b"")
         process.returncode = 0
@@ -429,6 +429,48 @@ class TestStuckRateAdjust:
             ("sudo", "-n", "systemctl", "stop", "milo-client-camilladsp.service"),
             ("sudo", "-n", "systemctl", "start", "milo-client-camilladsp.service"),
         ]
+
+    @pytest.mark.asyncio
+    async def test_a_failed_start_is_tried_again_rather_than_leaving_the_room_silent(self, watched):
+        """A start refused once must not leave the daemon stopped: no reading
+        would come from it to try again."""
+        from services.rate_adjust_watch import HOLD_S
+        service, client, exec_, now = watched
+        client.get_rate_adjust.return_value = 0.995
+        refused = AsyncMock()
+        refused.communicate.return_value = (b"", b"Job failed")
+        refused.returncode = 1
+        accepted = exec_.return_value
+        exec_.side_effect = [accepted, refused, accepted]
+
+        await self.probe_for(service, now, HOLD_S + 30)
+
+        assert [c.args[3] for c in exec_.await_args_list] == ["stop", "start", "start"]
+
+    @pytest.mark.asyncio
+    async def test_nothing_is_restarted_while_the_camilladsp_update_runs(self, watched):
+        """The update stops and starts the same unit; a start from here would
+        bring the daemon up under the installer."""
+        from services.rate_adjust_watch import HOLD_S
+        service, client, exec_, now = watched
+        client.get_rate_adjust.return_value = 0.995
+        service.camilladsp_update = type("Update", (), {"update_in_progress": True})()
+
+        await self.probe_for(service, now, 2 * HOLD_S)
+
+        exec_.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_refused_rate_adjust_read_keeps_the_connection(self, watched):
+        """A daemon that answers GetState is alive: refusing GetRateAdjust must
+        not make every probe reconnect and restore."""
+        service, client, exec_, now = watched
+        client.get_rate_adjust.side_effect = CamillaDspError("refused")
+
+        await service._probe_connection()
+
+        assert service.connected is True
+        assert service._client is client
 
     @pytest.mark.asyncio
     async def test_a_healthy_rate_adjust_restarts_nothing(self, watched):

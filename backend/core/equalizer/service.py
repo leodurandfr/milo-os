@@ -6,6 +6,7 @@ Replaces alsaequal with full parametric EQ capabilities.
 import asyncio
 import contextlib
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -103,6 +104,8 @@ class CamillaDSPService:
         self.settings_service = settings_service
         self._systemd = systemd_manager
         self._stuck_rate_adjust = StuckRateAdjust()
+        self._clock = time.monotonic
+        self._rate_adjust_unreadable = False
         self.host = host or self.DEFAULT_HOST
         self.port = port or self.DEFAULT_PORT
 
@@ -355,6 +358,8 @@ class CamillaDSPService:
                 connected = await self._connect_once()
 
                 if connected:
+                    # A new connection may be a new daemon: its hold starts over.
+                    self._stuck_rate_adjust.reset()
                     await self._restore_after_reconnect()
                     # The boot's rendezvous, released only now: see wait_for_connection.
                     self._connection_ready.set()
@@ -437,10 +442,24 @@ class CamillaDSPService:
             return
         try:
             state = await self._run(self._client.get_state)
-            rate_adjust = await self._run(self._client.get_rate_adjust)
         except Exception as e:
             self.logger.warning(f"CamillaDSP connection lost (detected by keepalive): {e}")
+            self._stuck_rate_adjust.reset()
             return
+        # Read apart from the liveness check: a daemon that refuses this one
+        # command is still alive, and must not be reconnected every 5 s for it.
+        client = self._client
+        if client is None:
+            return
+        try:
+            rate_adjust = float(await client.get_rate_adjust())
+        except Exception as e:  # a skipped reading, said once below
+            if not self._rate_adjust_unreadable:
+                self._rate_adjust_unreadable = True
+                self.logger.warning("CamillaDSP rate adjust unreadable, stuck-rate watch paused: %s", e)
+            self._stuck_rate_adjust.reset()
+            return
+        self._rate_adjust_unreadable = False
         await self._restart_if_rate_adjust_stuck(state, rate_adjust)
 
     async def _restart_if_rate_adjust_stuck(self, state: Optional[str], rate_adjust: float) -> None:
@@ -451,8 +470,7 @@ class CamillaDSPService:
         at its floor, and the loop above reconnects and restores volume, mute
         and effects, as after any restart.
         """
-        loop = asyncio.get_running_loop()
-        if not self._stuck_rate_adjust.observe(rate_adjust, state == "Running", loop.time()):
+        if not self._stuck_rate_adjust.observe(rate_adjust, state == "Running", self._clock()):
             return
         if self._systemd is None:
             return
@@ -460,7 +478,9 @@ class CamillaDSPService:
             "CamillaDSP rate adjust stuck at %.5f (a CamillaDSP 4.x defect, gone in 5.0): "
             "restarting %s, or underruns go on until it restarts", rate_adjust, self.SERVICE_UNIT,
         )
-        await self._systemd.restart(self.SERVICE_UNIT)
+        if not await self._systemd.restart(self.SERVICE_UNIT):
+            # Not counted: the next stuck hold may try again, without the cooldown.
+            self._stuck_rate_adjust.forget_restart()
 
     async def _connect_once(self) -> bool:
         """Attempt a single connection to CamillaDSP. Returns True on success."""

@@ -757,7 +757,7 @@ class TestStuckRateAdjust:
     """
 
     @pytest.fixture
-    async def watched(self, tmp_path, monkeypatch, mock_camilla_client):
+    def watched(self, tmp_path, monkeypatch, mock_camilla_client):
         """A connected service with a systemd double, and a clock the test moves."""
         monkeypatch.setattr(CamillaDSPService, "STORAGE_PATH", tmp_path / "equalizer.json")
         settings = Mock()
@@ -768,7 +768,7 @@ class TestStuckRateAdjust:
         svc._client = mock_camilla_client
         svc._connected = True
         now = [0.0]
-        monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: now[0])
+        svc._clock = lambda: now[0]
         return svc, mock_camilla_client, systemd, now
 
     @staticmethod
@@ -786,6 +786,55 @@ class TestStuckRateAdjust:
         await self.probe_for(svc, now, HOLD_S + 30)
 
         systemd.restart.assert_awaited_once_with("milo-camilladsp.service")
+
+    async def test_a_lock_that_survives_its_restart_is_restarted_again_only_after_the_cooldown(self, watched):
+        from backend.core.equalizer.rate_adjust_watch import COOLDOWN_S, HOLD_S
+        svc, client, systemd, now = watched
+        client.get_rate_adjust.return_value = 0.995
+
+        await self.probe_for(svc, now, COOLDOWN_S - HOLD_S)
+        assert systemd.restart.await_count == 1
+
+        await self.probe_for(svc, now, 2 * HOLD_S)
+        assert systemd.restart.await_count == 2
+
+    async def test_a_restart_that_failed_is_tried_again_without_waiting_the_cooldown(self, watched):
+        from backend.core.equalizer.rate_adjust_watch import HOLD_S
+        svc, client, systemd, now = watched
+        client.get_rate_adjust.return_value = 0.995
+        systemd.restart.return_value = False
+
+        await self.probe_for(svc, now, 2 * HOLD_S + 30)
+
+        assert systemd.restart.await_count == 2
+
+    async def test_a_hold_does_not_run_across_a_lost_connection(self, watched):
+        """A daemon restarted by someone else starts a hold of its own: the
+        readings before the loss must not count toward it."""
+        from backend.core.equalizer.rate_adjust_watch import HOLD_S
+        svc, client, systemd, now = watched
+        client.get_rate_adjust.return_value = 0.995
+        await self.probe_for(svc, now, HOLD_S - 30)
+
+        client.get_state.side_effect = ConnectionError("restarted")
+        await svc._probe_connection()
+        client.get_state.side_effect = None
+        svc._client = client
+        svc._connected = True
+        await self.probe_for(svc, now, HOLD_S - 30)
+
+        systemd.restart.assert_not_awaited()
+
+    async def test_a_refused_rate_adjust_read_keeps_the_connection(self, watched):
+        """A daemon that answers GetState is alive: refusing GetRateAdjust must
+        not make every probe reconnect and restore."""
+        svc, client, systemd, now = watched
+        client.get_rate_adjust.side_effect = RuntimeError("refused")
+
+        await svc._probe_connection()
+
+        assert svc._connected is True
+        assert svc._client is client
 
     async def test_a_healthy_rate_adjust_restarts_nothing(self, watched):
         from backend.core.equalizer.rate_adjust_watch import HOLD_S

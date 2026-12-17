@@ -51,6 +51,14 @@ class StuckRateAdjust:
         self._stuck_since: Optional[float] = None
         self._last_restart: Optional[float] = None
 
+    def reset(self) -> None:
+        """Forget the hold: the daemon went away, so the next reading starts a new one."""
+        self._stuck_since = None
+
+    def forget_restart(self) -> None:
+        """Lift the cooldown: the restart did not complete, so the next one may run."""
+        self._last_restart = None
+
     def observe(self, rate_adjust: float, running: bool, now: float) -> bool:
         """Take one reading. True means: restart the daemon now.
 

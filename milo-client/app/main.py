@@ -149,6 +149,7 @@ def _write_identity(version: str, payload: str) -> None:
 
 system_update_service = SystemUpdateService(identity_writer=_write_identity)
 camilladsp_update_service = CamillaDSPUpdateService()
+equalizer_service.camilladsp_update = camilladsp_update_service
 
 # Set by the server once its socket accepts connections (`_Server.startup`).
 _listening: asyncio.Event | None = None
