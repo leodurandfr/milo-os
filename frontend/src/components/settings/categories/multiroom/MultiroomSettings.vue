@@ -3,14 +3,11 @@
   <Transition name="fade-slide" mode="out-in">
         <!-- MESSAGE: Enabling or Disabled, and the header switch refused -->
         <SectionStack v-if="showMessage" :key="multiroomClientStore.transitionState">
-          <MessageContent :loading="isLoading" :loading-delay="0"
-            :icon="isLoading ? null : 'multiroom'" :title="messageTitle" />
-          <NoticeBox v-if="toggleRefusal !== null" :detail="toggleRefusal">{{ t('settings.writeRefused') }}</NoticeBox>
           <!-- A speaker presenting itself opens this modal (App.vue) whether
-               multiroom is on or not: off, this is what says why it opened. -->
-          <NoticeBox v-if="waitingSpeakers > 0" kind="warning">
-            {{ t('multiroom.pending.enableToAdd', { count: waitingSpeakers }) }}
-          </NoticeBox>
+               multiroom is on or not: off, its details are what says why it opened. -->
+          <MessageContent :loading="isLoading" :loading-delay="0"
+            :icon="isLoading ? null : 'multiroom'" :title="messageTitle" :details="messageDetails" />
+          <NoticeBox v-if="toggleRefusal !== null" :detail="toggleRefusal">{{ t('settings.writeRefused') }}</NoticeBox>
         </SectionStack>
         <!-- SETTINGS: Active and ready -->
         <SectionStack v-else key="settings">
@@ -261,6 +258,9 @@ const waitingSpeakers = computed(() =>
   multiroomClientStore.transitionState === 'idle' && !isMultiroomActive.value
     ? multiroomClientStore.pendingClientList.length
     : 0
+);
+const messageDetails = computed(() =>
+  waitingSpeakers.value > 0 ? t('multiroom.pending.enableToAdd', { count: waitingSpeakers.value }) : null
 );
 const messageTitle = computed(() => {
   if (multiroomClientStore.transitionState === 'error') {
