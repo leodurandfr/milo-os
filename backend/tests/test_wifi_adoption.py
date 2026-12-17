@@ -459,6 +459,18 @@ class TestAdoptionOrchestration:
                         "speaker_type": AUDIO["speaker_type"],
                         "wifi_ssid": "Maison", "wifi_password": "secret"}
 
+    async def test_a_volume_choice_rides_to_the_speaker_and_none_is_left_out(
+        self, adopting, speaker
+    ):
+        """A choice made for a DAC reaches become-client; with none, the key is
+        absent so the speaker's own registry decides, as an older image would."""
+        await adopting.adopt_speaker(
+            ssid=HOTSPOT_NAME, wifi_ssid="Maison", wifi_password="secret",
+            volume_control=True, **AUDIO,
+        )
+
+        assert speaker.posts[0][1]["volume_control"] is True
+
     async def test_the_server_comes_home_after_a_successful_adoption(self, adopting, spawns):
         """The temp profile is deleted AFTER it was used, not only before it.
 

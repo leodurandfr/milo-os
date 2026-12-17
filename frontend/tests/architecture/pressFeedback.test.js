@@ -94,7 +94,6 @@ const NO_PRESS_BY_DECISION = [
   'components/network/NetworkSelector.vue::network-item',
   'components/settings/categories/multiroom/MultiroomSettings.vue::zone-header',
   'components/settings/categories/music-library/WizardBrowse.vue::wb-crumb',
-  'components/setup/AudioStep.vue::audio-step__volume-control',
   'components/setup/SetupWizard.vue::setup-card__back',
   'components/ui/Dropdown.vue::dropdown-item',
   'components/ui/NotificationBanner.vue::dismiss-btn',

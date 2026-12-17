@@ -205,8 +205,8 @@ class TestMarkerContract:
         self, client, marker, audio_id
     ):
         """A DAC drives an external amp, so the satellite must not attenuate
-        twice. The wizard asks nothing here — the answer comes from the registry,
-        and it is the marker that carries it to the client's hardware.json.
+        twice. Left out, the answer comes from the registry, and it is the
+        marker that carries it to the client's hardware.json.
         """
         response = client.post(
             "/api/setup/become-client", json={**ADOPT, "audio_id": audio_id}
@@ -216,6 +216,17 @@ class TestMarkerContract:
         written = api_setup.json.loads(marker.read_text())
         assert written["volume_control"] is not is_dac_card(audio_id)
         assert written["overlay"] == AUDIO_CARDS[audio_id]["overlay"]
+
+    def test_the_volume_choice_for_a_dac_overrides_the_default(self, client, marker):
+        """The adopting screen offers it for a DAC, as the server's own wizard
+        does: the marker must carry what was chosen, not the card's default."""
+        response = client.post(
+            "/api/setup/become-client",
+            json={**ADOPT, "audio_id": DAC_CARD, "volume_control": True},
+        )
+
+        assert response.status_code == 200
+        assert api_setup.json.loads(marker.read_text())["volume_control"] is True
 
 
 # =============================================================================

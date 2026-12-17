@@ -154,6 +154,7 @@ class WifiAdoptionService:
         speaker_type: str,
         wifi_ssid: str,
         wifi_password: Optional[str],
+        volume_control: Optional[bool] = None,
     ) -> dict:
         """Adopt a speaker advertising hotspot ``ssid``.
 
@@ -176,6 +177,7 @@ class WifiAdoptionService:
             self._adopt_by(
                 now + STEPS_DEADLINE, verdict,
                 ssid, audio_id, speaker_name, speaker_type, wifi_ssid, wifi_password,
+                volume_control,
             ),
             label="adopt_speaker",
         )
@@ -199,6 +201,7 @@ class WifiAdoptionService:
         speaker_type: str,
         wifi_ssid: str,
         wifi_password: Optional[str],
+        volume_control: Optional[bool] = None,
     ) -> None:
         """Settle `verdict` by `deadline`, then bring the server's WiFi back.
 
@@ -220,7 +223,8 @@ class WifiAdoptionService:
                     )
                     switched = True
                     gateway = await self._join_and_push(
-                        ssid, audio_id, speaker_name, speaker_type, wifi_ssid, wifi_password
+                        ssid, audio_id, speaker_name, speaker_type, wifi_ssid, wifi_password,
+                        volume_control,
                     )
                 verdict.result = {"ssid": ssid, "gateway": gateway}
             except TimeoutError:
@@ -280,6 +284,7 @@ class WifiAdoptionService:
         speaker_type: str,
         wifi_ssid: str,
         wifi_password: str,
+        volume_control: Optional[bool] = None,
     ) -> str:
         await self._connect_to_hotspot(ssid)
         gateway = await self._wait_for_default_gateway()
@@ -290,7 +295,8 @@ class WifiAdoptionService:
                 f"after associating with the speaker hotspot",
             )
         await self._push_become_client(
-            gateway, audio_id, speaker_name, speaker_type, wifi_ssid, wifi_password
+            gateway, audio_id, speaker_name, speaker_type, wifi_ssid, wifi_password,
+            volume_control,
         )
         return gateway
 
@@ -342,6 +348,7 @@ class WifiAdoptionService:
         speaker_type: str,
         wifi_ssid: str,
         wifi_password: str,
+        volume_control: Optional[bool] = None,
     ) -> None:
         url = f"http://{gateway}:{SETUP_API_PORT}/api/setup/become-client"
         payload = {
@@ -351,6 +358,9 @@ class WifiAdoptionService:
             "wifi_ssid": wifi_ssid,
             "wifi_password": wifi_password,
         }
+        # Left out rather than sent as null: the device decides from the card.
+        if volume_control is not None:
+            payload["volume_control"] = volume_control
         timeout = aiohttp.ClientTimeout(total=BECOME_CLIENT_TIMEOUT)
         try:
             async with aiohttp.ClientSession(timeout=timeout) as session:

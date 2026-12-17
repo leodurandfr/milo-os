@@ -70,16 +70,15 @@
 
       <!-- Audio Card Selection -->
       <SectionCard :title="t('multiroom.pending.audioCard')">
-        <div class="audio-list">
-          <ListItemButton
-            v-for="card in audioCards"
-            :key="card.value"
-            :title="card.label"
-            action="radio"
-            :model-value="selectedAudioId === card.value"
-            @click="selectedAudioId = card.value; confirmReboot = false"
-          />
-        </div>
+        <!-- The setup wizard's own step: grouped cards and the DAC volume toggle -->
+        <AudioStep
+          :model-value="selectedAudioId"
+          :volume-control="volumeControl"
+          :audio-cards="audioCards"
+          :show-hint="false"
+          @update:model-value="selectAudioCard"
+          @update:volume-control="(value) => { volumeControl = value; confirmReboot = false; }"
+        />
       </SectionCard>
 
       <!-- Speaker Type Selection -->
@@ -133,6 +132,7 @@ import { useTimer } from '@/composables/useTimer';
 import { adoptionErrorKey } from '@/utils/adoptionError';
 import InputText from '@/components/ui/InputText.vue';
 import ListItemButton from '@/components/ui/ListItemButton.vue';
+import AudioStep from '@/components/setup/AudioStep.vue';
 import Button from '@/components/ui/Button.vue';
 import SvgIcon from '@/components/ui/SvgIcon.vue';
 import MessageContent from '@/components/ui/MessageContent.vue';
@@ -170,6 +170,9 @@ const { loadHardwareConfig } = useHardwareConfig();
 const speakerName = ref('');
 const selectedAudioId = ref('');
 const selectedSpeakerType = ref('bookshelf');
+// Whether Milō attenuates: off by default for a DAC, whose amplifier owns the
+// level, as in the setup wizard; a card with its own amp always is.
+const volumeControl = ref(true);
 
 // Wifi mode state
 const useServerWifi = ref(true);
@@ -205,6 +208,16 @@ const wifiCredsReady = computed(() => {
   return !!manualWifi.value?.ssid
     && (manualWifi.value.security === '' || isWpaKey(manualWifi.value.password));
 });
+
+const isDacCard = computed(() =>
+  audioCards.value.find(c => c.value === selectedAudioId.value)?.category === 'dac'
+);
+
+function selectAudioCard(audioId) {
+  selectedAudioId.value = audioId;
+  volumeControl.value = !isDacCard.value;
+  confirmReboot.value = false;
+}
 
 const canApply = computed(() => !!selectedAudioId.value && wifiCredsReady.value);
 
@@ -300,6 +313,7 @@ async function applyConfiguration() {
         // ever reaches the LAN), so an empty field sends the word for one.
         speaker_name: speakerName.value.trim() || t('multiroom.defaultSpeakerName'),
         speaker_type: selectedSpeakerType.value,
+        volume_control: volumeControl.value,
       }, typedWifi, { errorRef: errorDetail });
       // Server returns once the device has accepted the config and is rebooting.
       // The new client appears in the multiroom list when it joins the LAN.
@@ -311,6 +325,7 @@ async function applyConfiguration() {
         name: speakerName.value.trim() || null,
         speaker_type: selectedSpeakerType.value,
         audio_id: selectedAudioId.value,
+        volume_control: volumeControl.value,
       }, { errorRef: errorDetail });
       rebootTimeoutId = timer.setTimeout(() => {
         rebootTimedOut.value = true;
@@ -352,7 +367,7 @@ onMounted(async () => {
     speakerName.value = client.name || '';
     selectedSpeakerType.value = client.speaker_type || 'bookshelf';
     if (client.audio_id && client.audio_id !== 'none') {
-      selectedAudioId.value = client.audio_id;
+      selectAudioCard(client.audio_id);
     }
   }
 });
@@ -364,12 +379,6 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.audio-list {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-01);
-}
-
 .speaker-types {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -424,7 +433,6 @@ onUnmounted(() => {
 
 /* Mobile adjustments */
 @media (max-aspect-ratio: 4/3) and (max-width: 1023px) {
-  .audio-list,
   .speaker-types {
     grid-template-columns: 1fr;
   }

@@ -17,7 +17,7 @@ speaker: temporarily join its setup hotspot, push audio + target wifi config,
 then restore the server's original network connection.
 """
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, model_validator
@@ -42,6 +42,11 @@ class AdoptSpeakerRequest(BaseModel):
     audio_id: str = Field(..., min_length=1, description="Audio card registry ID")
     speaker_name: str = Field(..., min_length=1, max_length=64, description="Display name for the speaker")
     speaker_type: SpeakerType = Field(..., description="Speaker physical type")
+    volume_control: Optional[bool] = Field(
+        default=None,
+        description="Whether Milō attenuates (False: a DAC's amplifier owns the volume); "
+                    "left out, the card's category decides",
+    )
     wifi_ssid: str = Field(..., min_length=1, description="Target home wifi the speaker must join")
     wifi_password: str = Field(default="", description="Target wifi password (empty for open networks)")
     use_server_network: bool = Field(
@@ -148,6 +153,7 @@ def create_discovery_router(
                 audio_id=payload.audio_id,
                 speaker_name=payload.speaker_name,
                 speaker_type=payload.speaker_type,
+                volume_control=payload.volume_control,
                 wifi_ssid=payload.wifi_ssid,
                 wifi_password=None if payload.use_server_network else payload.wifi_password,
             )

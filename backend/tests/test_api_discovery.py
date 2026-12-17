@@ -154,8 +154,16 @@ class TestErrorCodeTable:
         assert response.json() == {"status": "success", "data": {"ip": "192.168.1.60"}}
         adoption.adopt_speaker.assert_awaited_once_with(
             ssid=HOTSPOT_NAME, audio_id="hifiberry_amp2", speaker_name="Bureau",
-            speaker_type="bookshelf", wifi_ssid="Maison", wifi_password="secret",
+            speaker_type="bookshelf", volume_control=None,
+            wifi_ssid="Maison", wifi_password="secret",
         )
+
+    def test_the_volume_choice_made_for_a_dac_reaches_the_adoption(self, client, adoption):
+        """The screen offers it for a DAC: dropped here, the speaker would come
+        up with the card's default and the owner's choice silently lost."""
+        client.post("/api/discovery/adopt-speaker", json={**ADOPT, "volume_control": True})
+
+        assert adoption.adopt_speaker.await_args.kwargs["volume_control"] is True
 
 
 class TestScan:

@@ -80,6 +80,11 @@ class BecomeClientRequest(BaseModel):
     audio_id: str = Field(..., description="Audio card registry ID")
     speaker_name: str = Field(..., min_length=1, max_length=64, description="Display name for the speaker")
     speaker_type: SpeakerType = Field(..., description="Speaker physical type")
+    volume_control: Optional[bool] = Field(
+        default=None,
+        description="Whether Milō attenuates (False: a DAC's amplifier owns the volume); "
+                    "left out, the card's category decides",
+    )
 
     @field_validator("audio_id")
     @classmethod
@@ -341,7 +346,7 @@ def create_setup_router(
                     detail="Device already configured as a server (setup waits for its first link)",
                 )
 
-            audio = audio_config(payload.audio_id)
+            audio = audio_config(payload.audio_id, payload.volume_control)
             marker = {
                 "audio_id": audio["id"],
                 "overlay": audio["overlay"],
