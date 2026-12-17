@@ -94,7 +94,11 @@ const showMessage = computed(() => {
   if (multiroomStore.transitionState === 'enabling') {
     return false;
   }
-  return !isMultiroomActive.value;
+  // The switch's position, not the state's: multiroom_ready ends 'enabling'
+  // while the PUT is still in flight, and the state carries the new mode only
+  // once it answers. Read from the state, the message came back between the
+  // two and the rows swapped in a second time.
+  return !unifiedStore.multiroomTarget;
 });
 
 const messageIcon = computed(() => {
