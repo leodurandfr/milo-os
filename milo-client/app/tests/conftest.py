@@ -38,6 +38,8 @@ def mock_camilla_client():
     client = AsyncMock()
 
     client.get_state.return_value = "Running"
+    # A rate adjust at rest, as a healthy daemon reports it.
+    client.get_rate_adjust.return_value = 1.0
 
     shipped = yaml.safe_load(SHIPPED_CONFIG.read_text())
     client.get_config.return_value = {

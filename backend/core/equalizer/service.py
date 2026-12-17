@@ -21,6 +21,7 @@ from backend.core.equalizer.config_builder import (
     loudness_filter_def,
 )
 from backend.core.equalizer.eq_response import headroom_db
+from backend.core.equalizer.rate_adjust_watch import StuckRateAdjust
 from backend.core.equalizer.presets import get_builtin_presets, DEFAULT_CUSTOM_GAINS, DEFAULT_EQ_FREQS
 from backend.core.models.ws_events import (
     EqualizerStateChanged,
@@ -93,9 +94,15 @@ class CamillaDSPService:
     SCHEMA_VERSION: int = 2
     PERSIST_DEBOUNCE_S = 1.0
 
-    def __init__(self, settings_service=None, host: str = None, port: int = None):
+    # The unit the stuck rate adjust is cleared by restarting (rate_adjust_watch.py).
+    SERVICE_UNIT = "milo-camilladsp.service"
+
+    def __init__(self, settings_service=None, host: str = None, port: int = None,
+                 systemd_manager=None):
         self.logger = logging.getLogger(__name__)
         self.settings_service = settings_service
+        self._systemd = systemd_manager
+        self._stuck_rate_adjust = StuckRateAdjust()
         self.host = host or self.DEFAULT_HOST
         self.port = port or self.DEFAULT_PORT
 
@@ -420,14 +427,40 @@ class CamillaDSPService:
 
         The failure path is `_run`'s: it marks us disconnected, and the loop
         above reconnects and restores.
+
+        It also reads the rate adjust, the one state the daemon exposes with no
+        event to announce it, for `_restart_if_rate_adjust_stuck`. The satellite
+        reads it the same way.
         """
         if self._client is None:
             self._connected = False
             return
         try:
-            await self._run(self._client.get_state)
+            state = await self._run(self._client.get_state)
+            rate_adjust = await self._run(self._client.get_rate_adjust)
         except Exception as e:
             self.logger.warning(f"CamillaDSP connection lost (detected by keepalive): {e}")
+            return
+        await self._restart_if_rate_adjust_stuck(state, rate_adjust)
+
+    async def _restart_if_rate_adjust_stuck(self, state: Optional[str], rate_adjust: float) -> None:
+        """Restart the daemon when its rate adjust has locked into underruns.
+
+        A CamillaDSP 4.x defect, with no other way out: see rate_adjust_watch.py,
+        which goes away with the move to 5.0. The restart starts the daemon muted
+        at its floor, and the loop above reconnects and restores volume, mute
+        and effects, as after any restart.
+        """
+        loop = asyncio.get_running_loop()
+        if not self._stuck_rate_adjust.observe(rate_adjust, state == "Running", loop.time()):
+            return
+        if self._systemd is None:
+            return
+        self.logger.warning(
+            "CamillaDSP rate adjust stuck at %.5f (a CamillaDSP 4.x defect, gone in 5.0): "
+            "restarting %s, or underruns go on until it restarts", rate_adjust, self.SERVICE_UNIT,
+        )
+        await self._systemd.restart(self.SERVICE_UNIT)
 
     async def _connect_once(self) -> bool:
         """Attempt a single connection to CamillaDSP. Returns True on success."""

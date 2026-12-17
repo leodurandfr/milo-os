@@ -17,6 +17,8 @@ from typing import Dict, Any, Optional, List, Tuple
 
 from atomic_file import write_atomic
 from services.camilladsp_client import CamillaDspClient
+from services.camilladsp_update import CAMILLADSP_SERVICE
+from services.rate_adjust_watch import StuckRateAdjust
 
 # Constants
 CAMILLADSP_HOST = "127.0.0.1"
@@ -122,6 +124,7 @@ class EqualizerService:
         self._running = True
         self._last_connect_refused = False
         self._first_attempt = True
+        self._stuck_rate_adjust = StuckRateAdjust()
 
         # Cached state
         self._filters: List[Dict[str, Any]] = []
@@ -318,17 +321,58 @@ class EqualizerService:
         Unlike the main backend (which gets frequent commands from the frontend),
         the satellite may go long periods without any _exec() call. This probe
         ensures _connected stays accurate for the /health endpoint.
+
+        It also reads the rate adjust, the one state the daemon exposes with no
+        event to announce it, for `_restart_if_rate_adjust_stuck`, as the
+        server's probe does.
         """
         client = self._client
         if client is None:
             self._connected = False
             return
         try:
-            await client.get_state()
+            state = await client.get_state()
+            rate_adjust = await client.get_rate_adjust()
         except Exception as e:
             self.logger.warning(f"CamillaDSP connection lost (detected by probe): {e}")
             self._connected = False
             await self._drop_client()
+            return
+        await self._restart_if_rate_adjust_stuck(state, rate_adjust)
+
+    async def _restart_if_rate_adjust_stuck(self, state: Optional[str], rate_adjust: float) -> None:
+        """Restart the daemon when its rate adjust has locked into underruns.
+
+        A CamillaDSP 4.x defect, with no other way out: see rate_adjust_watch.py,
+        which goes away with the move to 5.0. A stop then a start, the two
+        verbs the policy grants on this unit, as the CamillaDSP update uses
+        them. The daemon starts muted at its floor, and the connection loop
+        restores the cached level and the config on disk, as after any restart.
+        """
+        loop = asyncio.get_running_loop()
+        if not self._stuck_rate_adjust.observe(rate_adjust, state == "Running", loop.time()):
+            return
+        self.logger.warning(
+            "CamillaDSP rate adjust stuck at %.5f (a CamillaDSP 4.x defect, gone in 5.0): "
+            "restarting %s, or underruns go on until it restarts", rate_adjust, CAMILLADSP_SERVICE,
+        )
+        for action in ("stop", "start"):
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "sudo", "-n", "systemctl", action, CAMILLADSP_SERVICE,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                _, stderr = await proc.communicate()
+            except OSError as e:
+                self.logger.error("systemctl %s %s failed: %s", action, CAMILLADSP_SERVICE, e)
+                return
+            if proc.returncode != 0:
+                self.logger.error(
+                    "systemctl %s %s failed: %s",
+                    action, CAMILLADSP_SERVICE, stderr.decode(errors="replace").strip(),
+                )
+                return
 
     async def _restore_after_reconnect(self) -> bool:
         """Restore volume/mute from cache after CamillaDSP reconnection, reporting.

@@ -747,6 +747,57 @@ class TestKeepalive:
         assert service._connected is False
 
 
+class TestStuckRateAdjust:
+    """The keepalive restarts a daemon whose rate adjust has locked into underruns.
+
+    CamillaDSP 4.x can lock its rate adjust at the clamp and underrun every
+    ~18 s for as long as it runs (rate_adjust_watch.py). Measured overnight on
+    2026-12-17: nine hours, the speaker lagging the satellites. If this fails,
+    the only way out is a person restarting the backend by hand.
+    """
+
+    @pytest.fixture
+    async def watched(self, tmp_path, monkeypatch, mock_camilla_client):
+        """A connected service with a systemd double, and a clock the test moves."""
+        monkeypatch.setattr(CamillaDSPService, "STORAGE_PATH", tmp_path / "equalizer.json")
+        settings = Mock()
+        settings.get_setting = AsyncMock(return_value=None)
+        systemd = Mock()
+        systemd.restart = AsyncMock(return_value=True)
+        svc = CamillaDSPService(settings_service=settings, systemd_manager=systemd)
+        svc._client = mock_camilla_client
+        svc._connected = True
+        now = [0.0]
+        monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: now[0])
+        return svc, mock_camilla_client, systemd, now
+
+    @staticmethod
+    async def probe_for(svc, now, seconds):
+        start = now[0]
+        while now[0] <= start + seconds:
+            await svc._probe_connection()
+            now[0] += svc.RECONNECT_DELAY
+
+    async def test_a_rate_adjust_stuck_past_the_hold_restarts_the_daemon_once(self, watched):
+        from backend.core.equalizer.rate_adjust_watch import HOLD_S
+        svc, client, systemd, now = watched
+        client.get_rate_adjust.return_value = 0.995
+
+        await self.probe_for(svc, now, HOLD_S + 30)
+
+        systemd.restart.assert_awaited_once_with("milo-camilladsp.service")
+
+    async def test_a_healthy_rate_adjust_restarts_nothing(self, watched):
+        from backend.core.equalizer.rate_adjust_watch import HOLD_S
+        svc, client, systemd, now = watched
+        client.get_rate_adjust.return_value = 1.0002
+
+        await self.probe_for(svc, now, 10 * HOLD_S)
+
+        systemd.restart.assert_not_awaited()
+        assert svc._connected is True
+
+
 class TestDroppingTheClient:
     """Letting go of a client is not the same as closing its socket.
 

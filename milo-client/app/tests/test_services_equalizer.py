@@ -387,6 +387,61 @@ async def _start_until_parked(coro):
     return task
 
 
+class TestStuckRateAdjust:
+    """The probe restarts a daemon whose rate adjust has locked into underruns.
+
+    A satellite runs the same CamillaDSP 4.x as the server, which can lock its
+    rate adjust and underrun every ~18 s for as long as it runs
+    (services/rate_adjust_watch.py). If this fails, the speaker lags the others
+    until someone restarts it by hand. The argv is asserted because it is the
+    contract: the policy grants `stop` and `start` on this one unit, nothing
+    else.
+    """
+
+    @pytest.fixture
+    def watched(self, equalizer_service, mock_camilla_client, monkeypatch):
+        now = [0.0]
+        monkeypatch.setattr(asyncio.BaseEventLoop, "time", lambda _loop: now[0])
+        process = AsyncMock()
+        process.communicate.return_value = (b"", b"")
+        process.returncode = 0
+        exec_ = AsyncMock(return_value=process)
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", exec_)
+        return equalizer_service, mock_camilla_client, exec_, now
+
+    @staticmethod
+    async def probe_for(service, now, seconds):
+        from services.equalizer import RECONNECT_DELAY
+        start = now[0]
+        while now[0] <= start + seconds:
+            await service._probe_connection()
+            now[0] += RECONNECT_DELAY
+
+    @pytest.mark.asyncio
+    async def test_a_rate_adjust_stuck_past_the_hold_stops_then_starts_the_daemon(self, watched):
+        from services.rate_adjust_watch import HOLD_S
+        service, client, exec_, now = watched
+        client.get_rate_adjust.return_value = 0.995
+
+        await self.probe_for(service, now, HOLD_S + 30)
+
+        assert [c.args for c in exec_.await_args_list] == [
+            ("sudo", "-n", "systemctl", "stop", "milo-client-camilladsp.service"),
+            ("sudo", "-n", "systemctl", "start", "milo-client-camilladsp.service"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_healthy_rate_adjust_restarts_nothing(self, watched):
+        from services.rate_adjust_watch import HOLD_S
+        service, client, exec_, now = watched
+        client.get_rate_adjust.return_value = 1.0002
+
+        await self.probe_for(service, now, 10 * HOLD_S)
+
+        exec_.assert_not_awaited()
+        assert service.connected is True
+
+
 class TestEqualizerServiceConnection:
     """Test EqualizerService connection handling."""
 

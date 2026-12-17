@@ -101,7 +101,8 @@ def _create_service(name: str) -> Any:
             ),
         ),
         "camilladsp_service": lambda: _import("backend.core.equalizer", "CamillaDSPService")(
-            settings_service=get_service("settings_service")
+            settings_service=get_service("settings_service"),
+            systemd_manager=get_service("systemd_manager"),
         ),
         "audio_routing_service": lambda: _import("backend.core.multiroom", "AudioRoutingService")(
             settings_service=get_service("settings_service"),

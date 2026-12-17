@@ -747,6 +747,8 @@ def mock_camilla_client(camilla_daemon):
     client = AsyncMock()
 
     client.get_state.return_value = "Running"
+    # A rate adjust at rest, as a healthy daemon reports it.
+    client.get_rate_adjust.return_value = 1.0
 
     client.get_config.side_effect = camilla_daemon.get_config
     client.set_config.side_effect = camilla_daemon.set_config

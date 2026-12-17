@@ -206,6 +206,10 @@ class CamillaDspClient:
         """The processing state: `Running`, `Paused`, `Inactive`, `Starting`, `Stalled`."""
         return await self._query("GetState")
 
+    async def get_rate_adjust(self) -> float:
+        """The capture speed rate adjust asks for: 1.0 is none, 0.0 before the first adjustment."""
+        return float(await self._query("GetRateAdjust"))
+
     async def get_volume(self) -> float:
         return float(await self._query("GetVolume"))
 
