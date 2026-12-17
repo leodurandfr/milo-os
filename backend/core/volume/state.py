@@ -569,8 +569,20 @@ class VolumeStateStore:
         return sum(volumes) / len(volumes) if volumes else None
 
     def compute_zone_average(self, zone_id: str, multiroom: bool = True) -> float:
-        """The zone's average, or DEFAULT_VOLUME_DB when no member counts."""
+        """The zone's figure: the average of its playing members.
+
+        With no member playing in multiroom, the zone is counted as direct mode
+        counts it — the local speaker alone, when it is a member — and only
+        then DEFAULT_VOLUME_DB. Enabling multiroom flips the mode before any
+        room is admitted (the registry holds every client offline in direct
+        mode), so the fallback alone was published in that gap: measured on
+        the unit, a zone at -72.5 dB read -45 for 150 ms on its way back to
+        -72.5. Only the figure: a move still aims at the playing members and
+        moves nothing without one (`zone_average_or_none`).
+        """
         average = self.zone_average_or_none(zone_id, multiroom)
+        if average is None and multiroom:
+            average = self.zone_average_or_none(zone_id, multiroom=False)
         return DEFAULT_VOLUME_DB if average is None else average
 
     def _zone_all_muted(self, zone_id: str, multiroom: bool) -> bool:
@@ -622,13 +634,19 @@ class VolumeStateStore:
             }
 
             # Direct: the local speaker's own level. Multiroom: the average of
-            # the online clients with volume control (a DAC is excluded).
+            # the online clients with volume control (a DAC is excluded) — and,
+            # with none, the direct figure again, never DEFAULT_VOLUME_DB.
+            # Enabling multiroom publishes a state before any room is admitted:
+            # measured on the unit, the figure went -72.5 → -45 → -72.5 within
+            # 150 ms, and every state listener (an AirPlay sender's slider) was
+            # handed the -45 too. The local speaker is the one direct mode just
+            # showed and the first room the enable admits.
             online = [c for c in clients.values() if c.available]
-            if not multiroom:
-                global_volume = self.local_volume_db
+            all_volumes = [c.volume_db for c in online if c.volume_control] if multiroom else []
+            if all_volumes:
+                global_volume = sum(all_volumes) / len(all_volumes)
             else:
-                all_volumes = [c.volume_db for c in online if c.volume_control]
-                global_volume = sum(all_volumes) / len(all_volumes) if all_volumes else DEFAULT_VOLUME_DB
+                global_volume = self.local_volume_db
 
             global_mute = all(c.mute for c in online) if online else False
 

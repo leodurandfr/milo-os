@@ -286,3 +286,49 @@ class TestZoneAverageCalculation:
 
         # Assert: muted client's volume is included
         assert average == pytest.approx(-25.0, rel=1e-6)
+
+
+class TestFigureBeforeAnyRoomIsAdmitted:
+    """Enabling multiroom flips the mode before any room is admitted: the
+    registry holds every client offline in direct mode, so the first multiroom
+    state counts no room at all. Measured on the unit, that state published
+    DEFAULT_VOLUME_DB (-45) for the house and for the local speaker's zone
+    while the speaker sat at -72.5 — a +27.5 dB blip on every screen and on
+    the AirPlay sender's slider, which hears every state."""
+
+    LOCAL, DESK, SOFA = 'local', 'desk', 'sofa'
+
+    @pytest.fixture
+    def store(self):
+        store = VolumeStateStore()
+        registry = world(store)
+        registry.known |= {self.LOCAL, self.DESK, self.SOFA}
+        registry.local.add(self.LOCAL)
+        registry.zone('living', [self.LOCAL, self.SOFA], name='Living room')
+        registry.zone('office', [self.DESK], name='Office')
+        store.ensure_local_client(self.LOCAL, -72.5)
+        store._clients[self.DESK] = StoredLevel(volume_db=-78.0, mute=False)
+        store._clients[self.SOFA] = StoredLevel(volume_db=-48.0, mute=False)
+        return store
+
+    async def test_the_house_reads_the_level_direct_mode_showed(self, store):
+        direct = await store.get_complete_state(multiroom=False)
+        gap = await store.get_complete_state(multiroom=True)
+        assert direct.global_volume_db == -72.5
+        assert gap.global_volume_db == direct.global_volume_db
+
+    async def test_the_local_speakers_zone_reads_its_level(self, store):
+        gap = await store.get_complete_state(multiroom=True)
+        assert gap.zones['living'].average_volume_db == -72.5
+
+    async def test_a_zone_without_the_local_speaker_has_nothing_to_fall_back_on(self, store):
+        gap = await store.get_complete_state(multiroom=True)
+        assert gap.zones['office'].average_volume_db == DEFAULT_VOLUME_DB
+
+    async def test_the_figure_is_the_playing_rooms_once_one_is_admitted(self, store):
+        """The fallback never outlives the gap: one room online and the
+        figure is that room's level, the local speaker's notwithstanding."""
+        world(store).online.add(self.SOFA)
+        state = await store.get_complete_state(multiroom=True)
+        assert state.global_volume_db == -48.0
+        assert state.zones['living'].average_volume_db == -48.0
