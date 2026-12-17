@@ -178,6 +178,7 @@ import { useSnapcastStore } from '@/stores/snapcastStore';
 import { useMacLinkStore } from '@/stores/macLinkStore';
 import { useRadioStore } from '@/stores/radioStore';
 import { useUpdatesStore } from '@/stores/updatesStore';
+import { useSystemStore } from '@/stores/systemStore';
 import { useNavigationStack } from '@/composables/useNavigationStack';
 import { useLeftScreenRefusal } from '@/composables/useLeftScreenRefusal';
 import { useViewTransition } from '@/composables/useViewTransition';
@@ -240,6 +241,7 @@ const snapcastStore = useSnapcastStore();
 const macLinkStore = useMacLinkStore();
 const radioStore = useRadioStore();
 const updatesStore = useUpdatesStore();
+const systemStore = useSystemStore();
 
 // Inject modal refs: the scroller (scroll el) and the navigation height writer.
 const modalContentRef = inject('modalContentRef', null);
@@ -273,15 +275,11 @@ const showPowerMenu = ref(false);
 const POWER_ACTIONS = [
   {
     key: 'restart',
-    endpoint: '/api/system/restart',
-    error: 'Restart request failed',
     icon: 'reboot',
     labels: { idle: 'settings.restart', confirm: 'settings.confirmRestart', running: 'settings.restartInProgress' },
   },
   {
     key: 'shutdown',
-    endpoint: '/api/system/shutdown',
-    error: 'Shutdown request failed',
     icon: 'shutdown',
     labels: { idle: 'settings.shutdown', confirm: 'settings.confirmShutdown', running: 'settings.shutdownInProgress' },
   },
@@ -654,7 +652,8 @@ function togglePowerMenu() {
 
 // First tap arms the button, second sends. Arming one disarms the other: two
 // buttons reading "confirm" at once say nothing about which the next tap fires.
-// On success the unit goes down, so only a failure has to put the button back.
+// On success the unit goes down behind PowerOffView (App.vue), so only a
+// failure has to put the button back.
 async function runPowerAction(action) {
   const state = powerState[action.key];
   if (state.running) return;
@@ -665,12 +664,8 @@ async function runPowerAction(action) {
   }
   state.running = true;
   powerRefusal.value = null;
-  const result = await apiCall.post(action.endpoint, null, {
-    category: 'settings',
-    message: action.error,
-    errorRef: powerRefusal
-  });
-  if (!result.ok) {
+  const ok = await systemStore.requestPower(action.key, { errorRef: powerRefusal });
+  if (!ok) {
     state.running = false;
   }
 }

@@ -508,6 +508,9 @@ const DELTA_ONLY = new Map([
   ['multiroom.transitionError', 'set and cleared with transitionState'],
   ['multiroom.configuringClients', 'this tab\'s own configure request in flight, set by the click '
     + 'and cleared by the event or its timeout; the server offers no read of it'],
+  ['system.powerAction', 'the unit going down, which the server offers no read of: a page that '
+    + 'missed the event is cut off a second later anyway, and the handshake of the backend that '
+    + 'comes back clears it (App.vue processInitialState)'],
   ['equalizer.signalPeak', 'a live meter, overwritten by the next levels event'],
   ['equalizer.outputPeak', 'a live meter, overwritten by the next levels event'],
   ['updates.satellitesAwaitingReturn', 'this tab\'s own poll for a satellite an update restarted, '

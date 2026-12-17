@@ -6,7 +6,8 @@
  * network (mDNS hostname conflict; the backend re-checks every 5 minutes and
  * broadcasts state changes via WebSocket), the audio card hardware.json names
  * when ALSA cannot see it, the files the backend could not read and set
- * aside, and the SSH / account password panel of Réglages › Système.
+ * aside, the SSH / account password panel of Réglages › Système, and the
+ * restart or shutdown the unit is going down for.
  */
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
@@ -52,6 +53,12 @@ export const useSystemStore = defineStore('system', () => {
   // otherwise answer from before the save and keep the factory warning up.
   const ssh = ref({ enabled: false, active: false, passwordIsDefault: true });
   let passwordSave = null;
+
+  // 'restart' or 'shutdown' once the unit was asked to go down, from this page
+  // or another (`system/power_requested`), null otherwise: App.vue draws the
+  // screen it goes down behind. Nothing reads it back from the server — the
+  // backend that comes back clears it with its handshake (clearPowerAction).
+  const powerAction = ref(null);
 
   function applyState(state) {
     if (!state) return;
@@ -192,6 +199,28 @@ export const useSystemStore = defineStore('system', () => {
     }
   }
 
+  // Restart or Shut down, sent. The screen is drawn on the answer as well as
+  // on the event, which this page hears too: a socket already dropping would
+  // otherwise leave the one page that pressed the button on Réglages.
+  async function requestPower(action, { errorRef } = {}) {
+    const result = await apiCall.post(`/api/system/${action}`, null, {
+      category: 'system',
+      message: action === 'restart' ? 'Restart request failed' : 'Shutdown request failed',
+      errorRef,
+    });
+    if (result.ok) powerAction.value = action;
+    return result.ok;
+  }
+
+  function handlePowerEvent(event) {
+    const action = event?.data?.action;
+    if (action === 'restart' || action === 'shutdown') powerAction.value = action;
+  }
+
+  function clearPowerAction() {
+    powerAction.value = null;
+  }
+
   function handleConflictEvent(event) {
     applyState(event?.data);
   }
@@ -221,5 +250,9 @@ export const useSystemStore = defineStore('system', () => {
     setPassword,
     recheckHostname,
     handleConflictEvent,
+    powerAction,
+    requestPower,
+    handlePowerEvent,
+    clearPowerAction,
   };
 });

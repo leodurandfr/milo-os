@@ -16,7 +16,7 @@ from typing import Literal, Optional, TYPE_CHECKING
 from backend.api.models import DevicePasswordRequest, SshRequest, TimezoneRequest
 from backend.api.programs import refuse_while_milo_updates
 from backend.api.route_helpers import api_error_handler
-from backend.core.models.ws_events import SystemTimezoneChanged
+from backend.core.models.ws_events import SystemPowerRequested, SystemTimezoneChanged
 from backend.core.system.identity import OtherMiloUnreachable
 from backend.core.system.localtime import current_timezone
 from backend.core.system.zone_coordinates import (
@@ -122,11 +122,19 @@ def create_system_router(
 ):
     router = APIRouter()
 
+    async def _announce_power(action: Literal["restart", "shutdown"]) -> None:
+        """Every page open on the unit draws the screen it goes down behind —
+        the kiosk's, when a phone pressed the button. Sent before the answer,
+        so the page that asked hears it while its socket still stands."""
+        if state_machine is not None:
+            await state_machine.broadcast(SystemPowerRequested(action=action))
+
     @router.post("/restart")
     async def restart_system(background_tasks: BackgroundTasks):
         """Reboot the Raspberry Pi."""
         refuse_while_milo_updates(update_service, "restart")
         logger.info("System restart requested")
+        await _announce_power("restart")
         # 2s delay lets the HTTP response flush before the box goes down.
         background_tasks.add_task(systemd_manager.power, "reboot", 2.0)
         return {"status": "success"}
@@ -136,6 +144,7 @@ def create_system_router(
         """Shut down the Raspberry Pi."""
         refuse_while_milo_updates(update_service, "shutdown")
         logger.info("System shutdown requested")
+        await _announce_power("shutdown")
         background_tasks.add_task(systemd_manager.power, "poweroff", 2.0)
         return {"status": "success"}
 

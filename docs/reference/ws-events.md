@@ -5,13 +5,14 @@
 
 Every frame on `/ws` is an envelope `{category, type, origin, data, timestamp}`. `data` is the event's payload, described below; `origin` is its `source` field when it has one, else the category; `timestamp` is UTC seconds since the epoch. Besides these events the server sends `{"category": "system", "type": "ping", "timestamp": …}` every 30 seconds, with no `data`.
 
-79 `(category, type)` pairs. **Contracted** marks what Milo-Mac or Milo-iOS relies on: a change to it is listed under *API and integration changes* in the release notes. Everything else is **internal** and may change in any release. See [Integration](../integration.md#stability).
+80 `(category, type)` pairs. **Contracted** marks what Milo-Mac or Milo-iOS relies on: a change to it is listed under *API and integration changes* in the release notes. Everything else is **internal** and may change in any release. See [Integration](../integration.md#stability).
 
 | Event | Stability |
 |---|---|
 | [`system/hostname_conflict_changed`](#systemhostname_conflict_changed) | internal |
 | [`system/timezone_changed`](#systemtimezone_changed) | internal |
 | [`system/notices_changed`](#systemnotices_changed) | internal |
+| [`system/power_requested`](#systempower_requested) | internal |
 | [`system/backend_error`](#systembackend_error) | internal |
 | [`system/initial_state`](#systeminitial_state) | internal |
 | [`source/state`](#sourcestate) | contracted |
@@ -120,6 +121,14 @@ The files Milō could not read and set aside, as far as the owner has not acknow
 | Field | Type |
 |---|---|
 | `notices` | [SetAsideNotice](#setasidenotice)[] |
+
+### system/power_requested
+
+The unit is about to restart (`restart`) or shut down (`shutdown`), as asked by `POST /api/system/restart` or `POST /api/system/shutdown`. It is sent before the request is answered and about two seconds before the unit goes down.
+
+| Field | Type |
+|---|---|
+| `action` | "restart" \| "shutdown" |
 
 ### system/backend_error
 

@@ -113,6 +113,7 @@ const EXEMPT = {
   'assets/styles/design-system.css .theme-ghost': 'A copy of the whole screen at 0,0 that fades out on a theme change; its content carries its own offsets.',
   'components/system/HostnameConflictView.vue .hostname-conflict-view': 'A full-screen ground whose content is centered and at most 90vw wide, far from every edge.',
   'components/system/UpdateInProgressView.vue .update-in-progress-view': 'A full-screen ground whose card is centered and at most 90vw wide; its one edge-held line, the warning, is pinned in SHELLS.',
+  'components/system/PowerOffView.vue .power-off-view': 'A pure-black ground to the panel edge, as the boot splash it hands over to; its logo and its one line are centered on the screen.',
   'components/ui/Logo.vue .logo-container': 'Fixed here, offset elsewhere: .logo-top carries the top (pinned in SHELLS), .logo-center is centered.',
   'components/volume/VolumeOverlay.vue .volume-overlay': 'The veil reaches the panel edge; the only content, the volume plate, is centered on the screen.',
   'views/ComponentsView.vue .gallery__sidebar': 'The /components gallery takes no bezel inset (useScreenInset), as it takes no warm filter.',

@@ -203,7 +203,9 @@
     --color-contrast: var(--gray-950);
     --color-contrast-80: var(--gray-950-a80);
     /* The kiosk's panel asleep: pure black in both themes, the one value at
-       which an LCD lets no light through once the backlight is off. */
+       which an LCD lets no light through once the backlight is off. Also the
+       screen the unit goes down behind, which hands over to the boot splash's
+       black. */
     --color-panel-off: var(--gray-1100);
     /* A contrast surface laid on the ground, a detail page's header: dark in
        light; in dark nothing on the ground is darker, so it stands out the

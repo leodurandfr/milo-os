@@ -72,6 +72,13 @@
       </filter>
     </svg>
 
+    <!-- The unit going down (Restart or Shut down, from this page or another):
+         the app fades out into the panel's own splash. Above everything,
+         modals and banners included — nothing behind it answers any more. -->
+    <Transition name="power-fade">
+      <PowerOffView v-if="systemStore.powerAction" :action="systemStore.powerAction" />
+    </Transition>
+
     <!-- Sleep shield: intercepts touch when screen is off to prevent accidental UI
          interaction, and paints the panel black — with the backlight at 0 an LCD
          still shows its image under room light. It fades in while the backlight
@@ -101,6 +108,7 @@ import NotificationBanner from '@/components/ui/NotificationBanner.vue';
 // Not a lazy chunk: it is on screen while the update swaps dist/, after which
 // a chunk the running bundle never loaded is gone.
 import UpdateInProgressView from '@/components/system/UpdateInProgressView.vue';
+import PowerOffView from '@/components/system/PowerOffView.vue';
 
 const EqualizerModal = defineAsyncComponent(() =>
   import('@/components/equalizer/EqualizerModal.vue')
@@ -271,6 +279,8 @@ function processInitialState(event) {
   // from the background must not get it thrown up); a restarted one reveals
   // it as the boot does.
   if (backendRestarted && isBootComplete.value) revealDockFn?.();
+  // The unit a restart took down is back (a shut-down one, switched on again).
+  if (backendRestarted) systemStore.clearPowerAction();
   if (backendRestarted && import.meta.env.PROD) reloadIfBuildChanged();
 }
 
@@ -383,12 +393,22 @@ const sourceLabel = (id) => {
 // service cannot know: the banner has nothing to say before boot, and the setup
 // wizard runs over an HTTP fallback that needs no WebSocket at all.
 // A socket lost under the update screen is the update's own restart, which the
-// screen already says.
+// screen already says; under the power screen, the unit going down as asked.
 const showConnectionLost = computed(() =>
   showDisconnectedBanner.value
   && isBootComplete.value
   && settingsStore.setupCompleted !== false
   && !updatesStore.miloUpdateScreenPhase
+  && !systemStore.powerAction
+);
+
+// A restart that does not come back. The unit is off for about a minute, and
+// nginx answers 502 for its backend for part of it: the rescue page is not
+// asked for until long past that, and then says, as for any backend gone, that
+// Milō no longer starts. A shutdown has no such end — the unit stays off.
+const RESCUE_PROBE_AFTER_RESTART_MS = 3 * 60 * 1000;
+const isRestartAwaited = computed(() =>
+  showDisconnectedBanner.value && systemStore.powerAction === 'restart'
 );
 
 watch(showDisconnectedBanner, (lost) => {
@@ -401,10 +421,10 @@ watch(showDisconnectedBanner, (lost) => {
 // do. Once nginx answers for it — the unit is up, Milō is not — the app gives
 // way to the static page that says so, which comes back here by itself.
 // Never while a Milō update is on screen: its restarts are the update's own.
-const isBackendUnreachable = () => !isReady.value || showConnectionLost.value;
+const isBackendUnreachable = () => !isReady.value || showConnectionLost.value || isRestartAwaited.value;
 let rescueProbeTimer = null;
 
-function armRescueProbe() {
+function armRescueProbe(delayMs = RESCUE_PROBE_AFTER_MS) {
   timer.clear(rescueProbeTimer);
   rescueProbeTimer = timer.setTimeout(async () => {
     rescueProbeTimer = null;
@@ -420,11 +440,15 @@ function armRescueProbe() {
     } else {
       armRescueProbe();
     }
-  }, RESCUE_PROBE_AFTER_MS);
+  }, delayMs);
 }
 
 watch(showConnectionLost, (lost) => {
   if (lost) armRescueProbe();
+});
+
+watch(isRestartAwaited, (awaited) => {
+  if (awaited) armRescueProbe(RESCUE_PROBE_AFTER_RESTART_MS);
 });
 
 // What a Milō update says once it has left the screen: the dependency set and
@@ -816,6 +840,8 @@ const RAW_EVENTS = [
   ['system', 'hostname_conflict_changed', systemStore.handleConflictEvent],
   // The files set aside, as far as no screen has acknowledged them.
   ['system', 'notices_changed', systemStore.handleNoticesEvent],
+  // Restart or Shut down, sent from any page: the screen it goes down behind.
+  ['system', 'power_requested', systemStore.handlePowerEvent],
   // The timezone's point, which the auto theme reads sunset from.
   ['system', 'timezone_changed', settingsStore.handleTimezoneEvent],
   // Live network status (cable plug/unplug, wifi associate/dissociate), pushed
@@ -1094,6 +1120,22 @@ html.screen-color {
   position: absolute;
   width: 0;
   height: 0;
+}
+
+/* The app fading into the splash the unit goes down behind: slow enough to
+   read as the unit going down, not as a page changing. Gone at once when the
+   unit is back, as the boot screen leaves. */
+.power-fade-enter-active {
+  transition: opacity var(--transition-crossfade);
+}
+
+.power-fade-leave-active {
+  transition: opacity var(--transition-fast-leave);
+}
+
+.power-fade-enter-from,
+.power-fade-leave-to {
+  opacity: 0;
 }
 
 .sleep-shield {

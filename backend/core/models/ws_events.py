@@ -138,6 +138,22 @@ class SystemNoticesChanged(WsEvent):
     notices: List[SetAsideNotice]
 
 
+class SystemPowerRequested(WsEvent):
+    """The unit is about to restart (`restart`) or shut down (`shutdown`), as
+    asked by `POST /api/system/restart` or `POST /api/system/shutdown`. It is
+    sent before the request is answered and about two seconds before the unit
+    goes down.
+
+    App.vue → systemStore.powerAction, which draws the screen the unit goes
+    down behind (PowerOffView) on every page open on it, the kiosk included,
+    whichever screen pressed the button. It has no read: the handshake of the
+    backend that comes back clears it.
+    """
+    CATEGORY = "system"
+    TYPE = "power_requested"
+    action: Literal["restart", "shutdown"]
+
+
 class SystemBackendError(WsEvent):
     """An error the backend logged, forwarded as it was written.
 

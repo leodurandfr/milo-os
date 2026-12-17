@@ -176,6 +176,27 @@ class TestPower:
 
         assert order == ["response", "power"]
 
+    @pytest.mark.parametrize("route", ["restart", "shutdown"])
+    def test_every_page_is_told_before_the_box_goes_down(self, systemd, route):
+        """The kiosk draws the screen the unit goes down behind only if it is
+        told: a phone pressing the button is the only one that knows. Sent
+        before the power action, whose socket would not outlive it.
+        """
+        from backend.core.models.ws_events import SystemPowerRequested
+
+        order = []
+        state_machine = Mock()
+        state_machine.broadcast = AsyncMock(side_effect=lambda event: order.append(event))
+        systemd.power = AsyncMock(side_effect=lambda *args: order.append("power"))
+        app = FastAPI()
+        app.include_router(create_system_router(systemd, state_machine=state_machine), prefix="/api/system")
+
+        TestClient(app).post(f"/api/system/{route}")
+
+        assert len(order) == 2 and order[1] == "power"
+        assert isinstance(order[0], SystemPowerRequested)
+        assert order[0].action == route
+
     def test_restart_and_shutdown_do_not_answer_for_each_other(self, client, systemd):
         """Two routes, two literals, one argument apart — and the wrong one
         leaves a speaker off in a house whose owner asked for a reboot.
