@@ -243,9 +243,8 @@
       "minimumClients": "एक ज़ोन के लिए कम से कम 2 ऑडियो सिस्टम आवश्यक हैं।",
       "createZone": "ज़ोन बनाएं",
       "editZone": "ज़ोन संपादित करें",
-      "deleteZone": "ज़ोन हटाएं",
-      "confirmDeleteZone": "हटाने की पुष्टि करें",
-      "deletingZone": "हटाया जा रहा है…"
+      "deleteZone": "हटाएं",
+      "confirmDeleteZone": "पुष्टि करें"
     },
     "equalizer": {
       "title": "10 बैंड"

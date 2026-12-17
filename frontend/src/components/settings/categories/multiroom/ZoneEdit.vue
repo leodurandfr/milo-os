@@ -49,18 +49,6 @@
         {{ t('equalizer.zones.createZone') }}
       </Button>
     </div>
-
-    <!-- Delete Zone (only when editing existing zone) -->
-    <Button
-      v-if="groupId"
-      :variant="deleteState === 'idle' ? 'brand' : 'important'"
-      size="medium"
-      :disabled="deleteState === 'deleting'"
-      :loading="deleteState === 'deleting'"
-      @click="handleDelete"
-    >
-      {{ deleteLabel }}
-    </Button>
   </SectionStack>
 </template>
 
@@ -230,11 +218,11 @@ async function handleCreate() {
   }
 }
 
-const deleteLabel = computed(() => {
-  if (deleteState.value === 'confirming') return t('equalizer.zones.confirmDeleteZone');
-  if (deleteState.value === 'deleting') return t('equalizer.zones.deletingZone');
-  return t('equalizer.zones.deleteZone');
-});
+// Delete lives in the settings header (SettingsModal's actions slot), which
+// reads these two through a template ref.
+const deleteLabel = computed(() =>
+  t(deleteState.value === 'idle' ? 'equalizer.zones.deleteZone' : 'equalizer.zones.confirmDeleteZone')
+);
 
 async function handleDelete() {
   if (!props.groupId) return;
@@ -254,6 +242,8 @@ async function handleDelete() {
     deleteState.value = 'idle';
   }
 }
+
+defineExpose({ deleteState, deleteLabel, handleDelete });
 </script>
 
 <style scoped>

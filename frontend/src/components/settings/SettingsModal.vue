@@ -19,6 +19,11 @@
           @change="handleIrRemoteToggle" />
         <IconButton v-if="stationActionIcon" :icon="stationActionIcon"
           @click="toggleStationActionMenu" />
+        <Button v-if="showZoneDelete" variant="important" size="small"
+          :disabled="zoneEditRef.deleteState === 'deleting'" :loading="zoneEditRef.deleteState === 'deleting'"
+          @click="zoneEditRef.handleDelete()">
+          {{ zoneEditRef.deleteLabel }}
+        </Button>
       </template>
     </NavigationHeader>
 
@@ -94,7 +99,7 @@
         :toggle-refusal="toggleRefusal" @edit-zone="handleEditZone" @create-zone="handleCreateZone" @edit-client="handleEditClient"
         @configure-system="handleConfigureSystem" />
 
-      <ZoneEdit v-else-if="currentView === 'multiroom-zone-edit'" key="multiroom-zone-edit" class="view-content"
+      <ZoneEdit v-else-if="currentView === 'multiroom-zone-edit'" ref="zoneEditRef" key="multiroom-zone-edit" class="view-content"
         :group-id="zoneGroupId" @back="handleZoneSaved" />
 
       <ClientEdit v-else-if="currentView === 'multiroom-client-edit'" key="multiroom-client-edit" class="view-content"
@@ -187,6 +192,7 @@ import { apiCall } from '@/services/apiCall';
 import NavigationHeader from '@/components/ui/NavigationHeader.vue';
 import Toggle from '@/components/ui/Toggle.vue';
 import IconButton from '@/components/ui/IconButton.vue';
+import Button from '@/components/ui/Button.vue';
 import ListItemButton from '@/components/ui/ListItemButton.vue';
 import SvgIcon from '@/components/ui/SvgIcon.vue';
 import NoticeBox from '@/components/ui/NoticeBox.vue';
@@ -714,12 +720,20 @@ async function handleIrRemoteToggle(enabled) {
 // so its gate used to restate the five conditions below — in two spellings, an
 // inline `currentView === 'x'` next to a `showXToggle` computed embedding the
 // same test. One shape, declared once, and the gate derives from the list.
+// A zone being edited (not created) is deleted from the header; the form under
+// it keeps the two-step state and says a refusal.
+const zoneEditRef = ref(null);
+const showZoneDelete = computed(() =>
+  currentView.value === 'multiroom-zone-edit' && !!zoneGroupId.value && !!zoneEditRef.value
+);
+
 const HEADER_ACTIONS = [
   showPowerToggle,
   showMultiroomToggle,
   showBtRemoteToggle,
   showIrRemoteToggle,
   stationActionIcon,
+  showZoneDelete,
 ];
 
 const hasHeaderActions = computed(() => HEADER_ACTIONS.some(action => action.value));

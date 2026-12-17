@@ -243,9 +243,8 @@
       "minimumClients": "Eine Zone erfordert mindestens 2 Audiosysteme.",
       "createZone": "Zone erstellen",
       "editZone": "Zone bearbeiten",
-      "deleteZone": "Zone löschen",
-      "confirmDeleteZone": "Löschen bestätigen",
-      "deletingZone": "Wird gelöscht…"
+      "deleteZone": "Löschen",
+      "confirmDeleteZone": "Bestätigen"
     },
     "equalizer": {
       "title": "10 Bänder"
