@@ -252,7 +252,6 @@ function unpinWidth(el) {
 
 .header-fade-enter-active {
   transition: opacity var(--transition-in-out);
-  transition-delay: 100ms;
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
 }
@@ -280,7 +279,6 @@ function unpinWidth(el) {
 
 .actions-fade-enter-active {
   transition: opacity var(--transition-in-out);
-  transition-delay: 100ms;
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
 }

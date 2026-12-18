@@ -166,7 +166,7 @@ export function useViewTransition({
       transform: 'translate3d(0, 0, 0)',
       fromOpacity: '0',
       toOpacity: '1',
-      transition: 'opacity var(--transition-in-out) 100ms',
+      transition: 'opacity var(--transition-in-out)',
     });
   }
 

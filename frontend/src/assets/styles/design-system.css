@@ -1292,10 +1292,12 @@
     min-width: 0;
 }
 
-/* The entering state starts once the leaving one is on its way up. */
-.swap-stack > .fade-slide-enter-active {
-    transition-delay: 100ms;
-}
+/* The entering state starts with the leaving one, not 100 ms after it: on the
+   kiosk that wait was most of what a tap felt like (a settings view half shown
+   250-380 ms after the tap, 130-250 ms without it). The two fades overlap in
+   the cell, so nothing blank shows between them. The header's title, its
+   actions (NavigationHeader) and its fade back in (useViewTransition) start
+   at once with it. */
 
 /* A state drawn as a skeleton (.swap-skeleton — every one, held by
    tests/architecture/skeletonReveal) stands where its content will: it fades
@@ -1305,7 +1307,7 @@
 .swap-stack > .swap-skeleton.fade-slide-leave-active,
 .swap-stack:has(> .swap-skeleton.fade-slide-leave-active) > .fade-slide-enter-active {
     /* transform too: a skeleton caught on its own way up settles rather than
-       snapping. The shorthand also clears the enter's 100 ms delay. */
+       snapping. */
     transition: opacity var(--transition-reveal), transform var(--transition-reveal);
 }
 
