@@ -15,8 +15,8 @@
      A relative skip (−15 / +30) is emitted, not sent: the progress bar beside
      the transport owns the playhead that shows a burst's sum at once.
      The steps and the main button sit together as one control, spaced the
-     same with or without toggles; the toggles flank it, as far from the
-     column's edges as from the steps, on both surfaces.
+     same with or without toggles; the toggles flank it — on the card as
+     far from its edges as from the steps, on the plate half as far.
      The `end` slot is what the source adds after the row that is not a command
      (radio's favorite): it takes an end the way a toggle does, held by a spacer
      at the other one, so the main button stays centred. -->
@@ -244,7 +244,8 @@ async function press(control) {
 
 /* With toggles, the row spreads its three items evenly, inset by what a
    step's target holds around its glyph: the toggles then sit as far from the
-   column's edges as from the trio, glyph to glyph. */
+   column's edges as from the trio, glyph to glyph. The plate spreads them
+   its own way (below). */
 .player-transport-row.player-transport--toggles {
   justify-content: space-evenly;
   margin-inline: var(--toggle-inset);
@@ -258,24 +259,84 @@ async function press(control) {
    circles sized for a finger, small enough that five fit the kiosk's column
    at a 115% interface scale (385px) and a 390px phone. IconButton sizes itself
    from its padding, so without these the buttons would collapse to the icon
-   plus 8px. */
+   plus 8px.
+   When the column narrows, room is given up in order, the row's look kept
+   as long as there is room for it: first the space around its items
+   closes, as it always has; then shuffle and repeat give up the half of
+   their target outside their glyph, until the glyph meets the row's edge
+   (their targets reach past it, into the panel's padding); only then does
+   the whole row shrink as one, targets, glyphs and space alike, each the
+   smaller of its own value and its share of that width (~300px at the
+   kiosk's tier, ~256px at the phone's; value / width, in cqi), so it keeps
+   its balance as
+   it narrows. Beside a cover as tall as the panel, a window a little wider
+   than 4:3 leaves the column ~260px, where the row at full size needs
+   ~340px (measured: the trio slid under the toggles). The phone's tier is
+   the kiosk's shape a rung smaller (the icon-scale guardrail holds it), so
+   one glyph share serves both. */
 .player-transport--plate {
-  --toggle-target: 56px;
-  --step-target: 64px;
-  --primary-target: 80px;
-  --step-pad: calc((var(--step-target) - var(--transport-secondary)) / 2);
-  --primary-pad: calc((var(--primary-target) - var(--transport-primary)) / 2);
-  --toggle-inset: var(--step-pad);
-  /* The column, for the trio's opening below. */
+  --toggle-target: min(56px, 18.7cqi);
+  --step-target: min(64px, 21.3cqi);
+  --primary-target: min(80px, 26.7cqi);
+  --fit-primary: min(var(--transport-primary), 18.7cqi);
+  --fit-secondary: min(var(--transport-secondary), 15.8cqi);
+  --fit-toggle: min(var(--transport-toggle), 10.8cqi);
+  --step-pad: calc((var(--step-target) - var(--fit-secondary)) / 2);
+  --primary-pad: calc((var(--primary-target) - var(--fit-primary)) / 2);
+  /* Past the kiosk's 448px column (a wide desktop window), the trio opens by
+     10px per 100px of column: at the kiosk's spacing it reads cramped in a
+     row that wide. The kiosk, the phone and the card never reach it. */
+  --plate-trio-gap: calc(0.45 * var(--fit-secondary) + max(0px, (100cqi - 448px) * 0.1));
+  /* The row's items with no spread between them: the five targets and the
+     trio's two gaps. */
+  --row-content: calc(2 * var(--toggle-target) + 2 * var(--step-target) + var(--primary-target)
+    + 2 * max(0px, var(--plate-trio-gap) - var(--step-pad) - var(--primary-pad)));
+  /* How far an end item reaches past the row: what the row lacks, shared by
+     its two ends, up to the toggle target's half outside its glyph. */
+  --toggle-overhang: clamp(0px, (var(--row-content) - 100cqi) / 2,
+    (var(--toggle-target) - var(--fit-toggle)) / 2);
+  /* The column, which every share above is measured against. */
   container-type: inline-size;
   color: var(--color-text);
 }
 
-/* Past the kiosk's 448px column (a wide desktop window), the trio opens by
-   10px per 100px of column: at the kiosk's spacing it reads cramped in a row
-   that wide. The kiosk, the phone and the card never reach it. */
 .player-transport--plate .player-transport-steps {
-  --trio-gap: calc(0.45 * var(--transport-secondary) + max(0px, (100cqi - 448px) * 0.1));
+  --trio-gap: var(--plate-trio-gap);
+}
+
+/* On the plate the row spans the column with no inset and gives each of its
+   three items an equal share of the space around it: the toggles stand half
+   as far from the column's edges as from the trio. */
+.player-transport--plate .player-transport-row.player-transport--toggles {
+  justify-content: space-around;
+  margin-inline: 0;
+}
+
+/* The row's two ends — a toggle, the spacer standing for one, the source's
+   end button — reach past it once the spread is spent (above). */
+.player-transport--plate .player-transport--toggles > :first-child {
+  margin-inline-start: calc(-1 * var(--toggle-overhang));
+}
+
+.player-transport--plate .player-transport--toggles > :last-child {
+  margin-inline-end: calc(-1 * var(--toggle-overhang));
+}
+
+/* The glyphs at their fitted size (above): the scale's roles, capped. */
+.player-transport--plate .transport-primary {
+  --svg-size: var(--fit-primary);
+  --spinner-size: var(--fit-primary);
+}
+
+.player-transport--plate .transport-secondary {
+  --svg-size: var(--fit-secondary);
+  --spinner-size: var(--fit-secondary);
+}
+
+.player-transport--plate .transport-toggle,
+.player-transport--plate .player-transport-end.player-button--toggle :deep(.icon-button) {
+  --svg-size: var(--fit-toggle);
+  --spinner-size: var(--fit-toggle);
 }
 
 .player-transport--plate .player-button {
@@ -412,9 +473,15 @@ async function press(control) {
   /* The phone's glyphs are a rung smaller: the targets shrink with them,
      still above a finger, so the trio keeps the kiosk's proportions. */
   .player-transport--plate {
-    --toggle-target: 48px;
-    --step-target: 56px;
-    --primary-target: 64px;
+    --toggle-target: min(48px, 18.75cqi);
+    --step-target: min(56px, 21.9cqi);
+    --primary-target: min(64px, 25cqi);
+  }
+
+  /* The phone keeps the row's even spread: across its narrow column the
+     toggles read as part of the row only at an equal distance all round. */
+  .player-transport--plate .player-transport-row.player-transport--toggles {
+    justify-content: space-evenly;
   }
 
   /* Across the phone's whole column it read as a banner rather than a
