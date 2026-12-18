@@ -1,6 +1,6 @@
 <template>
   <div class="message-content"
-    :class="{ 'is-delayed': waiting && !showLoading, 'mc--no-glyph': !icon && !showLoading, 'message-content--on-contrast': variant === 'on-contrast', 'message-content--loading': spinnerOnly }"
+    :class="{ 'is-delayed': waiting && !showLoading, 'mc--no-glyph': !icon && !showLoading, 'message-content--on-contrast': variant === 'on-contrast', 'message-content--loading': spinnerOnly, 'glass-shell': glass && variant !== 'on-contrast' }"
     :role="spinnerOnly ? 'status' : null" :aria-label="spinnerOnly ? t('common.loading') : null">
     <!-- With no line to read, the loading variant names its wait for a screen
          reader itself. -->
@@ -32,6 +32,7 @@ import { computed, ref, watch } from 'vue'
 import { useTimer } from '@/composables/useTimer'
 import { useI18n } from '@/services/i18n'
 import { useIsMobile } from '@/composables/useIsMobile'
+import { useModalGlass } from '@/composables/useModalGlass'
 import LoadingSpinner from '@/components/ui/LoadingSpinner.vue'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
 import Button from '@/components/ui/Button.vue'
@@ -103,6 +104,8 @@ const props = defineProps({
 
 const { t } = useI18n()
 
+const glass = useModalGlass()
+
 const spinnerOnly = computed(() => props.variant === 'loading')
 const waiting = computed(() => props.loading || spinnerOnly.value)
 
@@ -167,6 +170,11 @@ watch(waiting, (isLoading) => {
 /* No leading icon/spinner: the reduced top padding exists to seat the glyph,
    so drop it and balance the card with symmetric vertical padding. A spinner
    with no line under it has nothing to be seated above: same balance. */
+/* Laid straight on a modal's veil: a pane of glass (useModalGlass). */
+.message-content.glass-shell {
+  background: var(--color-shell);
+}
+
 .message-content.mc--no-glyph,
 .message-content.message-content--loading {
   padding-top: var(--space-08);

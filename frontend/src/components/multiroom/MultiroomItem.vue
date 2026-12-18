@@ -1,6 +1,6 @@
 <!-- frontend/src/components/multiroom/MultiroomItem.vue -->
 <template>
-  <div class="multiroom-item" :class="{ 'is-zone': isZone, 'is-expanded': isExpanded }">
+  <div class="multiroom-item" :class="{ 'is-zone': isZone, 'is-expanded': isExpanded, 'glass-shell': glass }">
     <!-- ZONE/CLIENT HEADER ROW (always visible) -->
     <div class="item-header">
       <!-- Icon column: expand button (zones) OR speaker icon (standalone clients) -->
@@ -224,10 +224,12 @@ import { useEqualizerStore } from '@/stores/equalizerStore';
 import { useVolumeThrottle, useVolumeThrottleMap } from '@/composables/useVolumeThrottle';
 import { useTimer } from '@/composables/useTimer';
 import { useI18n } from '@/services/i18n';
+import { useModalGlass } from '@/composables/useModalGlass';
 import { moveZoneTo } from '@/utils/multiroomZone';
 import { COLLAPSE_FOLLOW_MS } from '@/constants/collapse';
 
 const { t } = useI18n();
+const glass = useModalGlass();
 const timer = useTimer();
 const settingsStore = useSettingsStore();
 const equalizerStore = useEqualizerStore();
@@ -629,6 +631,11 @@ function handleClientMuteToggle(clientMacId, muted) {
      and differed from one row to the next. About 13 characters fit; a longer
      name fades out over its last few (below). */
   --name-column: 140px;
+}
+
+/* Laid straight on a modal's veil: a pane of glass (useModalGlass). */
+.multiroom-item.glass-shell {
+  background: var(--color-shell);
 }
 
 /* === ITEM HEADER (zone/client row) === */

@@ -89,7 +89,7 @@
       </ListItemButton>
     </GalleryVariant>
     <GalleryVariant label='variant="glass" / interactive="false" / disabled' stacked>
-      <ListItemButton title="Laid on a modal's glass" variant="glass" action="caret" @click="clicks++" />
+      <ListItemButton title="Laid on a modal's veil" variant="glass" action="caret" @click="clicks++" />
       <ListItemButton title="Read-only row" subtitle="No button semantics, no press" :interactive="false" />
       <ListItemButton title="Disabled" action="toggle" :model-value="false" disabled />
     </GalleryVariant>

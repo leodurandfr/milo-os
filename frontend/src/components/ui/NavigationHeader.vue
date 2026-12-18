@@ -1,6 +1,6 @@
 <!-- frontend/src/components/ui/NavigationHeader.vue -->
 <template>
-  <div class="navigation-header" :class="{ 'has-back': showBack, 'navigation-header--modal': inModal }">
+  <div class="navigation-header" :class="{ 'has-back': showBack, 'navigation-header--modal glass-shell': glass }">
     <!-- Content container with fixed height -->
     <div ref="headerContentRef" class="header-content">
       <Transition name="header-fade" @before-leave="pinWidth" @before-enter="unpinWidth">
@@ -43,7 +43,8 @@
 </template>
 
 <script setup>
-import { ref, onBeforeUpdate, inject } from 'vue';
+import { ref, onBeforeUpdate } from 'vue';
+import { useModalGlass } from '@/composables/useModalGlass';
 import IconButton from './IconButton.vue';
 import AppIcon from './AppIcon.vue';
 
@@ -80,7 +81,7 @@ function handleBack() {
   emit('back');
 }
 
-const inModal = inject('inModal', false);
+const glass = useModalGlass();
 
 // The actions gutter is reserved by the ENTERING view alone (the leaving set is
 // taken out of flow, see .actions-fade-leave-active), so .header-content reaches
@@ -135,12 +136,9 @@ function unpinWidth(el) {
   overflow-anchor: none;
 }
 
-/* In a modal it is dark in both themes, in its sections' gray: it takes the
-   dark scheme, so its title, buttons and glyphs take their dark values with
-   it. */
+/* In a modal it is a pane of glass, as its sections are (useModalGlass). */
 .navigation-header--modal {
-  color-scheme: dark;
-  background: var(--color-surface);
+  background: var(--color-shell);
 }
 
 .navigation-header h2 {

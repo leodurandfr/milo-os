@@ -2,7 +2,7 @@
 <template>
   <component :is="interactive ? 'button' : 'div'" v-bind="interactive ? { type: 'button', disabled } : {}"
     v-press="interactive && action !== 'toggle' && action !== 'radio'"
-    :class="['list-item-button', `list-item-button--${variant}`, { 'action-pressed': actionPressed, 'list-item-button--static': !interactive, [`list-item-button--action-${action}`]: action !== 'none' }]"
+    :class="['list-item-button', `list-item-button--${variant}`, { 'glass-shell': variant === 'glass', 'action-pressed': actionPressed, 'list-item-button--static': !interactive, [`list-item-button--action-${action}`]: action !== 'none' }]"
     @click="handleClick" @pointerdown="handlePointerDown">
     <div v-if="$slots.icon" class="list-item-button__icon" :class="`list-item-button__icon--${iconVariant}`">
       <slot name="icon"></slot>
@@ -192,13 +192,11 @@ function handleClick(event) {
   box-shadow: inset 0 0 0 1px var(--color-border);
 }
 
-/* Glass variant: a row laid straight on a modal's glass (the power menu, a
-   station's actions), not in a section — an opaque surface, like the
-   sections beside it. Not the dock's key (--color-shell-control): the
-   overlay darkens a modal's glass, so in dark that key landed lighter than
-   every row and tile of the modal, the row's own tile included. */
+/* Glass variant: a row laid straight on a modal's veil (the power menu, a
+   station's actions), not in a section — a pane of glass, like the sections
+   beside it, its tile opaque on it. */
 .list-item-button--glass {
-  background: var(--color-surface);
+  background: var(--color-shell);
 }
 
 /* Left icon - base */

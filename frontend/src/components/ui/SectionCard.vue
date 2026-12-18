@@ -1,6 +1,6 @@
 <!-- The card a settings screen or a modal panel is built from: a title (or a header slot), an optional description, content -->
 <template>
-  <section class="section-card">
+  <section class="section-card" :class="{ 'glass-shell': glass }">
     <slot name="header">
       <h2 v-if="title" class="heading-2">{{ title }}</h2>
     </slot>
@@ -10,6 +10,10 @@
 </template>
 
 <script setup>
+import { useModalGlass } from '@/composables/useModalGlass';
+
+const glass = useModalGlass();
+
 defineProps({
   title: {
     type: String,
@@ -30,6 +34,11 @@ defineProps({
   display: flex;
   flex-direction: column;
   gap: var(--space-04);
+}
+
+/* Laid straight on a modal's veil: a pane of glass (useModalGlass). */
+.section-card.glass-shell {
+  background: var(--color-shell);
 }
 
 .section-card__description {

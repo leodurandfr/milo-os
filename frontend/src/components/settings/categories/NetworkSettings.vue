@@ -2,7 +2,7 @@
 <template>
   <SectionStack>
     <!-- Connection status card: Ethernet always, the WiFi row unfolding under it -->
-    <div class="connection-section" :class="{ 'is-expanded': showWifiCard }">
+    <div class="connection-section" :class="{ 'is-expanded': showWifiCard, 'glass-shell': glass }">
       <!-- Ethernet row (always visible, like zone header) -->
       <div class="connection-card connection-card--ethernet">
         <div class="connection-card__name">
@@ -102,6 +102,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onUnmounted, inject } from 'vue';
 import { useI18n } from '@/services/i18n';
+import { useModalGlass } from '@/composables/useModalGlass';
 import { useNetwork, refreshWifiSignal } from '@/composables/useNetwork';
 import { useTimer } from '@/composables/useTimer';
 import { useHeldWhileClosed } from '@/composables/useHeldWhileClosed';
@@ -118,6 +119,7 @@ import SvgIcon from '@/components/ui/SvgIcon.vue';
 import WifiSignal from '@/components/settings/categories/wifi/WifiSignal.vue';
 
 const { t } = useI18n();
+const glass = useModalGlass({ claim: false });
 const timer = useTimer();
 
 const {
@@ -297,6 +299,11 @@ onUnmounted(() => {
   padding: var(--space-05) var(--space-05) 0;
   display: flex;
   flex-direction: column;
+}
+
+/* Laid straight on a modal's veil: a pane of glass (useModalGlass). */
+.connection-section.glass-shell {
+  background: var(--color-shell);
 }
 
 /* Connection rows */

@@ -130,7 +130,7 @@ defineExpose({ selectedZoneName, selectedClientIds });
 
 
 <style scoped>
-/* The one ButtonGroup laid straight on a modal's glass: its translucent track
+/* The one ButtonGroup laid straight on a modal's veil: its translucent track
    would take whatever shows through, so it lies on a surface, as it does in a
    settings section. On the track, not the root, which bleeds to the screen
    edges on mobile. */

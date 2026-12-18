@@ -8,7 +8,7 @@
           :aria-label="t('common.close')" @click="close" />
       </div>
 
-      <div ref="modalShell" class="modal-shell glass-shell">
+      <div ref="modalShell" class="modal-shell solid-scope">
         <!-- Clip carries the animated (spring) height; masks the scroller. -->
         <div ref="modalClip" class="modal-clip">
           <!-- Scroller has an explicit px height (= final target, never animated). -->
@@ -404,7 +404,7 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  background: var(--color-overlay);
+  background: var(--color-overlay-deep);
   backdrop-filter: blur(var(--blur-04));
   -webkit-backdrop-filter: blur(var(--blur-04));
   display: flex;
@@ -416,7 +416,7 @@ onUnmounted(() => {
     calc(var(--space-04) + var(--screen-inset))
     calc(var(--space-05) + var(--screen-inset));
   opacity: 0;
-  /* Every glass inside (the shell, the close button, a glass row) would blur
+  /* Every glass inside (a section, the close button) would blur
      only this veil and paint it twice: in Chromium, light theme, the close
      button read 160/255 with its own blur and 179 without. */
   --glass-backdrop: none;
@@ -429,11 +429,13 @@ onUnmounted(() => {
   max-height: 100%;
 }
 
-/* Shell: chrome (radius, glass stroke, open/close scale+opacity). Does NOT scroll
-   and does NOT carry the animated height — it wraps the clip and tracks its height. */
+/* Shell: no material of its own — the header and the sections laid in it are
+   each glass (useModalGlass), over the deep veil; it is the opaque scope of
+   what lies between them, and carries the open/close scale+opacity. Does NOT
+   scroll and does NOT carry the animated height — it wraps the clip and
+   tracks its height. */
 .modal-shell {
   position: relative;
-  border-radius: var(--radius-08);
   width: 100%;
   max-height: 100%;
   display: flex;
@@ -470,11 +472,12 @@ onUnmounted(() => {
    overflow-y is permanently auto; it is never toggled. */
 .modal-scroller {
   overflow-y: auto;
-  padding: var(--space-04);
+  /* One pixel, so the clip keeps the half-pixel ring of the glass sections
+     at its edges. */
+  padding: 1px;
   display: flex;
   flex-direction: column;
   touch-action: pan-y;
-  border-radius: var(--radius-08);
   transition: none;
 }
 
@@ -507,11 +510,6 @@ onUnmounted(() => {
 
   .modal-wrapper {
     max-width: none;
-  }
-
-  .modal-shell,
-  .modal-scroller {
-    border-radius: var(--radius-07);
   }
 
 }

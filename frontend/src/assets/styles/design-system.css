@@ -17,13 +17,13 @@
    Elevation is the rule the roles follow. In light a surface is white above a
    pale ground and what it holds sinks below it; in dark elevation reads as
    lightness, so the ground is the darkest tone and each layer above it is a
-   step lighter. A modal is a shell of glass — Apple's dock material, the one
-   the dock wears too, light or dark (.glass-shell) — with opaque surfaces laid
-   on it, rows and tiles a step from them as in an iOS grouped list, so what is
-   written on them never depends on what shows through the glass.
+   step lighter. A modal has no shell: over a deep veil, its header and each
+   of its sections is a pane of glass — Apple's dock material, the one the
+   dock wears too, light or dark (.glass-shell) — holding opaque rows and
+   tiles, so what is written on them never depends on what shows through.
 
    A context is a color-scheme, not a role: a region that is dark in both
-   themes (a modal's header) sets color-scheme: dark and everything in it
+   themes (the theme picker's thumbnail) sets color-scheme: dark and everything in it
    takes the dark values, text and controls included. */
 :root {
     /* === PALETTE === */
@@ -167,15 +167,19 @@
        The floating chrome itself is .glass-shell. */
     --color-glass: var(--gray-500-a16);
     --color-glass-strong: var(--gray-500-a32);
-    /* The veil over the screen behind what is laid over it (a modal, the
-       full player pulled down): it dims in both themes, so what is behind
-       recedes rather than fogs. The cost is accepted: a modal's .glass-shell
-       lands darker than the dock on the bare ground. */
+    /* The veil over the screen behind what is laid over it (the volume
+       overlay, the full player pulled down): it dims in both themes, so what
+       is behind recedes rather than fogs. */
     --color-overlay: light-dark(var(--gray-950-a32), var(--gray-950-a72));
+    /* The deeper veil a modal lays, which stands in for a ground: its
+       sections are glass with no shell around them, so what is behind must
+       recede far enough for them to read as one sheet. It darkens in dark
+       and, the other way, lightens in light. */
+    --color-overlay-deep: light-dark(var(--gray-0-a80), var(--gray-950-a80));
     /* That veil on the ground, as the nearest opaque step: the page's
        background while a modal is open (reset.css). */
-    --color-overlay-ground: light-dark(var(--gray-300), var(--gray-970));
-    /* The tone of the .glass-shell material (a modal, the dock): a light
+    --color-overlay-ground: light-dark(var(--gray-0), var(--gray-970));
+    /* The tone of the .glass-shell material (a modal's sections, the dock): a light
        gray in light and a dark one in dark, at the same alpha (50%).
        And what the dock lays on it (a volume key, the overflow toggle, an
        overflow app, the separator), covering enough that the icon or text
@@ -924,7 +928,7 @@
 
 
 /* === GLASSMORPHISM === */
-/* .glass-shell: the material of all floating chrome — a modal, the dock,
+/* .glass-shell: the material of all floating chrome — a modal's sections, the dock,
    the volume bar, the keyboard, the playing bar's card, a glass button: the
    theme's tone laid over a blur of what is behind, a ring outside and a lit
    rim. The tone is a plain veil, so it drains the backdrop's color as much
@@ -938,14 +942,20 @@
    modal overlay sets it): a backdrop-filter stops at the nearest ancestor
    that has one, so the glass would only see that layer's veil and paint it
    a second time under its tone. */
-.glass-shell {
-    /* What is laid on the glass is opaque (a modal's sections and what they
-       hold, its rows on glass, the dock's keys): what is written on it never
-       depends on what shows through, and the overlay under a modal darkens
-       the glass, so the ground's dark steps would sink into it. */
+/* .solid-scope: what is laid on glass, or on a modal's veil, is opaque (what
+   a modal's sections hold, a row laid straight on the veil, the dock's keys):
+   what is written on it never depends on what shows through, and the veil
+   under a modal moves the glass's tone, so the ground's translucent steps
+   would sink into it. Every .glass-shell is one; a modal's content is one
+   with no glass of its own (Modal.vue). */
+.glass-shell,
+.solid-scope {
     --color-surface: light-dark(var(--gray-0), var(--gray-950));
     --color-inset: light-dark(var(--gray-25), var(--gray-920));
     --color-tile: light-dark(var(--gray-0), var(--gray-875));
+}
+
+.glass-shell {
     position: relative;
     isolation: isolate;
     background: var(--color-shell);
