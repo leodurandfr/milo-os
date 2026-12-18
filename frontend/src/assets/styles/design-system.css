@@ -486,6 +486,18 @@
        120 ms it read as cut. Named by its slot (data-leave-token, read by
        swapOut), whose envelope is in BrowserSourceViews. */
     --transition-player-leave: 180ms var(--easeInCubic);
+    /* A view swap (fade-slide in a .swap-stack — every page of a source's
+       navigation and of Settings — and the header's title and actions with
+       it): the leaving view goes at once and fast, the entering one waits a
+       beat. With no wait, the leaving page held most of its opacity under
+       the entering one (an ease-in leave: 88 % at 100 ms) and the two read as
+       one double page; with a 100 ms wait, a tap felt slow on the kiosk (a
+       settings view half shown 250-380 ms after it). Leaving on an ease-out,
+       the page is at 30 % by 50 ms and nearly gone by 80 ms, so the two are
+       never both legible, and the next one is half shown about 200 ms after
+       the tap. */
+    --transition-swap-leave: 150ms var(--easeOutCubic);
+    --swap-enter-delay: 60ms;
     /* A source view coming in: a short fade, and its parts rising into place
        (utils/sourceMotion) on the subtle spring: 4 % of the 32 px rise is ~1 px
        of bounce over 0.7 s (the light spring's ~2.4 px and the snappy one's
@@ -1292,12 +1304,17 @@
     min-width: 0;
 }
 
-/* The entering state starts with the leaving one, not 100 ms after it: on the
-   kiosk that wait was most of what a tap felt like (a settings view half shown
-   250-380 ms after the tap, 130-250 ms without it). The two fades overlap in
-   the cell, so nothing blank shows between them. The header's title, its
-   actions (NavigationHeader) and its fade back in (useViewTransition) start
-   at once with it. */
+/* The leaving view goes fast, the entering one a beat later
+   (--transition-swap-leave, --swap-enter-delay); the header's title, its
+   actions (NavigationHeader) and its fade back in (useViewTransition) keep
+   the same time. */
+.swap-stack > .fade-slide-leave-active {
+    transition: opacity var(--transition-swap-leave), transform var(--transition-swap-leave);
+}
+
+.swap-stack > .fade-slide-enter-active {
+    transition-delay: var(--swap-enter-delay);
+}
 
 /* A state drawn as a skeleton (.swap-skeleton — every one, held by
    tests/architecture/skeletonReveal) stands where its content will: it fades
@@ -1307,7 +1324,7 @@
 .swap-stack > .swap-skeleton.fade-slide-leave-active,
 .swap-stack:has(> .swap-skeleton.fade-slide-leave-active) > .fade-slide-enter-active {
     /* transform too: a skeleton caught on its own way up settles rather than
-       snapping. */
+       snapping. The shorthand also clears the enter's wait. */
     transition: opacity var(--transition-reveal), transform var(--transition-reveal);
 }
 

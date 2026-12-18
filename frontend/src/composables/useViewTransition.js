@@ -166,7 +166,7 @@ export function useViewTransition({
       transform: 'translate3d(0, 0, 0)',
       fromOpacity: '0',
       toOpacity: '1',
-      transition: 'opacity var(--transition-in-out)',
+      transition: 'opacity var(--transition-in-out) var(--swap-enter-delay)',
     });
   }
 
@@ -392,7 +392,7 @@ export function useViewTransition({
             fadeHeader(headerEl, {
               transform: `translate3d(0, ${landed}px, 0)`,
               toOpacity: '0',
-              transition: 'opacity var(--transition-fast-leave)',
+              transition: 'opacity var(--transition-swap-leave)',
             });
             frozenHeaderEl = headerEl;
           } else if (nav.scroll >= nav.headerBottom && landed < nav.headerBottom) {

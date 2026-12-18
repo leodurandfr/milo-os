@@ -245,13 +245,14 @@ function unpinWidth(el) {
 /* Header content cross-fade transition - aligned with fade-slide body transition */
 /* iOS WebKit requires transform to properly animate opacity */
 .header-fade-leave-active {
-  transition: opacity var(--transition-fast-leave);
+  transition: opacity var(--transition-swap-leave);
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
 }
 
 .header-fade-enter-active {
   transition: opacity var(--transition-in-out);
+  transition-delay: var(--swap-enter-delay);
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
 }
@@ -272,13 +273,14 @@ function unpinWidth(el) {
   position: absolute;
   top: 50%;
   right: 0;
-  transition: opacity var(--transition-fast-leave);
+  transition: opacity var(--transition-swap-leave);
   transform: translateY(-50%) translateZ(0);
   -webkit-backface-visibility: hidden;
 }
 
 .actions-fade-enter-active {
   transition: opacity var(--transition-in-out);
+  transition-delay: var(--swap-enter-delay);
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
 }
