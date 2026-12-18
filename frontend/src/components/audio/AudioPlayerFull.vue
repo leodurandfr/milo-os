@@ -175,10 +175,11 @@ const navigation = inject(PLAYER_NAVIGATION, null);
 // from what is reported here. On the kiosk nothing follows the finger: the
 // swipe drops the player the moment it is seen going down — down a little,
 // fast, while it fades out — square-cornered and with no veil, since it is the
-// screen, not a card over it. The kiosk's cover drops it the same way, so its
-// two ways back leave alike; elsewhere the cover takes the leave every view
-// shares, which rises — against a finger going down, hence the kiosk's drop,
-// after which that leave still plays, on a player already gone.
+// screen, not a card over it. A leave that rises would go against a finger
+// going down; that leave still plays after the drop, on a player already gone.
+// The cover takes the leave every view shares, on the kiosk too: its ground and
+// its content fade apart (BrowserSourceViews), which a drop, fading the panel
+// as one, could not show.
 const { isMobile } = useIsMobile();
 const drops = computed(() => isKiosk() && !isMobile.value);
 const pull = usePullToDismiss({
@@ -188,9 +189,7 @@ const pull = usePullToDismiss({
 });
 
 function back() {
-  if (!navigation) return;
-  if (drops.value) pull.drop();
-  else navigation.back();
+  navigation?.back();
 }
 
 // Fully rounded within the first pixels of the pull: the corners are what say

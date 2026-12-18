@@ -6,7 +6,6 @@
 // confirmed downward (LOCK_PX), and the view drops at once — down by DROP_PX
 // while it fades out (`dropping`), on a curve that starts fast — then
 // onDismiss. Waiting for a longer move read as a gesture not answered.
-// `drop()` plays that exit from elsewhere (the kiosk's cover).
 import { computed, ref } from 'vue';
 import { useTimer } from '@/composables/useTimer';
 
@@ -118,7 +117,7 @@ export function usePullToDismiss({ enabled, slide = ref(true), onDismiss }) {
     }, SETTLE_MS);
   }
 
-  // Down and out, then the dismissal — once only, however it was asked.
+  // Down and out, then the dismissal — once only.
   function drop() {
     if (dropping.value || !enabled.value) return;
     dropping.value = true;
@@ -144,7 +143,6 @@ export function usePullToDismiss({ enabled, slide = ref(true), onDismiss }) {
       if (dropping.value) return `${DROP_MS}ms var(--easeOutCubic)`;
       return settling.value ? `${SETTLE_MS}ms var(--easeInOutCubic)` : null;
     }),
-    drop,
     onTouchStart,
     onTouchMove,
     onTouchEnd,
