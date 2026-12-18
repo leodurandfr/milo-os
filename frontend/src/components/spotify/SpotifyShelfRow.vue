@@ -2,7 +2,7 @@
   <!-- One of Spotify's shelves, scrolled sideways as in its app. It runs past
        the column into the page's side space instead of being cut at its edge. -->
   <div class="shelf">
-    <div class="shelf-row" :class="{ 'with-name': withName, 'with-byline': withByline }">
+    <div ref="rowRef" class="shelf-row" :class="{ 'with-name': withName, 'with-byline': withByline }">
       <SpotifyCard v-for="item in items" :key="item.uri" :item="item"
         @click="$emit('select', item)" />
       <SkeletonSpotifyCard v-for="i in placeholders" :key="`placeholder-${i}`" />
@@ -11,9 +11,10 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from '@/services/i18n';
 import { cardLines } from '@/utils/spotifyCard';
+import { useDragScroll } from '@/composables/useDragScroll';
 import SpotifyCard from './cards/SpotifyCard.vue';
 import SkeletonSpotifyCard from './cards/SkeletonSpotifyCard.vue';
 
@@ -34,6 +35,10 @@ const props = defineProps({
 defineEmits(['select']);
 
 const { t } = useI18n();
+
+// A mouse drags the row sideways, as a finger scrolls it.
+const rowRef = ref(null);
+useDragScroll(rowRef);
 // The row is as tall as its tallest card: with a name line and a byline line,
 // if any has one.
 const lines = computed(() => props.items.map((item) => cardLines(item, t)));
@@ -100,6 +105,12 @@ const withByline = computed(() => lines.value.some((line) => line.byline));
   contain-intrinsic-block-size: calc(
     var(--shelf-cover-height) + var(--space-03) + var(--line-height-h4) + var(--space-01) + var(--line-height-body-medium)
   );
+}
+
+/* While a mouse drags the row (useDragScroll): no text picked up on the way. */
+.shelf-row.drag-scrolling {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .shelf-row::-webkit-scrollbar {
