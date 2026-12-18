@@ -105,7 +105,7 @@ const lyricsStore = useLyricsStore();
 
 const lyricsOpen = computed(() => lyricsStore.isOpen);
 const layerEl = ref(null);
-const { covered, onOverlayEntered } = useCover(lyricsOpen, { reveal: layerEl });
+const { covered, onOverlayEntered } = useCover(lyricsOpen, { reveal: layerEl, rise: false });
 provide(UNDER_OVERLAY, lyricsOpen);
 
 const activeSource = computed(() => unifiedStore.systemState.source);

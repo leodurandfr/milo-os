@@ -10,7 +10,7 @@
      expanded out of; the album (the title) and
      artist links are emitted, never followed. -->
 <template>
-  <div class="connect-player" :class="{ 'connect-player--backdrop': isDark, 'connect-player--sheet': !!navigation }" :style="sheetStyle"
+  <div class="connect-player" :class="{ 'connect-player--backdrop': isDark, 'connect-player--sheet': !!navigation, 'connect-player--receded': overlayOpen }" :style="sheetStyle"
     @touchstart="pull.onTouchStart" @touchmove="pull.onTouchMove" @touchend="pull.onTouchEnd"
     @touchcancel="pull.onTouchEnd" @click.capture="pull.onClickCapture">
     <!-- The dark theme's ground: the cover again, blurred edge to edge and
@@ -127,6 +127,7 @@ import { PLAYER_NAVIGATION } from '@/composables/usePlayerExpansion';
 import { useI18n } from '@/services/i18n';
 import { useArtworkTransition } from '@/composables/useArtworkTransition';
 import { usePlayerState } from '@/composables/usePlayerState';
+import { useOverlayOpen } from '@/composables/useOverlayOpen';
 
 import PlayerTopRow from './PlayerTopRow.vue';
 import PlayerBody from './PlayerBody.vue';
@@ -149,6 +150,7 @@ const emit = defineEmits(['title-click', 'secondary-click']);
 
 const { t } = useI18n();
 const { isDark } = useTheme();
+const overlayOpen = useOverlayOpen();
 const slots = useSlots();
 const hasTopRow = computed(() => !!(slots['top-start'] || slots['top-end']));
 
@@ -297,23 +299,36 @@ const { shownArtwork, preloadArtwork, fades, settleFromLoad, settleFromError } =
    the screen edge, where neither can be seen. The fill used to sit on
    .now-playing, which carries the swap's rise — so a source change lifted it and
    opened a strip of page background along the bottom. See .source-motion in
-   design-system.css. */
+   design-system.css.
+   The fill is a layer of its own (::before) rather than the panel's
+   background, so it can fade apart from the content: the sheet over a
+   navigation (BrowserSourceViews) keeps its ground at least as opaque as what
+   it carries, both ways. `isolation` makes the panel the stacking context the
+   fill's and the backdrop's negative z-index sink into, under the content
+   however it is layered. */
 .connect-player {
   width: 100%;
   height: 100%;
   overflow: hidden;
   position: relative;
+  isolation: isolate;
+}
+
+.connect-player::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: var(--color-surface-solid);
+  pointer-events: none;
 }
 
 /* === DARK THEME BACKDROP ===
    Set from useTheme().isDark, never from a theme selector: the blurred cover
    fills the panel, under a veil that keeps the text legible over any cover.
-   `isolation` makes the panel the stacking context the backdrop's negative
-   z-index sinks into, under the content however it is layered. */
-.connect-player--backdrop {
+   It follows the fill in the tree, so it paints over it. */
+.connect-player--backdrop::before {
   background: var(--color-backdrop);
-  isolation: isolate;
 }
 
 .player-backdrop {
@@ -409,6 +424,28 @@ const { shownArtwork, preloadArtwork, fades, settleFromLoad, settleFromError } =
     calc(var(--bottom-edge) + var(--screen-inset))
     calc(var(--space-05) + var(--screen-inset));
   gap: var(--edge);
+}
+
+/* Behind an open modal or Lyrics the player steps back on the modal's own curve, and
+   comes forward as it leaves, as the navigation does (AudioSourceLayout). The
+   content scales, not .connect-player: the panel's fill and the dark theme's
+   backdrop stay welded to the screen edges, so no edge comes inboard. It is
+   `scale`, not `transform`: .now-playing is a .source-motion part, whose rise
+   animates its transform (utils/sourceMotion), and the two compose. */
+.now-playing {
+  transition: scale var(--transition-modal-leave);
+}
+
+.connect-player--receded .now-playing {
+  scale: 0.94;
+  transition: scale var(--transition-modal);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .now-playing,
+  .connect-player--receded .now-playing {
+    transition: none;
+  }
 }
 
 /* The transport as far below the progress bar as it is above the screen's

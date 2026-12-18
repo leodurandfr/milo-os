@@ -32,16 +32,21 @@ export const UNDER_OVERLAY = Symbol('underOverlay');
 
 /**
  * @param {import('vue').Ref<boolean>} overlay - the overlay is shown
- * @param {{ peek?: import('vue').Ref<boolean>, reveal?: import('vue').Ref<HTMLElement|null> }} [options]
+ * @param {{ peek?: import('vue').Ref<boolean>, reveal?: import('vue').Ref<HTMLElement|null>, rise?: boolean }} [options]
  *   `peek`: the view is drawn again under an overlay still in place (the
- *   touch screen's pull down). `reveal`: the view's element, whose marked parts rise
- *   as the overlay leaves — unless it was peeked at, already on screen.
+ *   touch screen's pull down). `reveal`: the view's element, which lets go of
+ *   the focus as the overlay comes, and whose marked parts rise as it leaves —
+ *   unless it was peeked at, already on screen, or `rise` is false. The source
+ *   under Lyrics passes false: it comes forward from its recede alone
+ *   (AudioSourceLayout, AudioPlayerFull), exactly as from under a modal. The
+ *   navigation under its full player keeps the rise: going back to it is a
+ *   move between the source's own views, not the close of something over it.
  * @returns {{ covered: import('vue').ComputedRef<boolean>, onOverlayEntered: () => void }}
  *   `covered` for the view's `.is-covered`; `onOverlayEntered` for the
  *   overlay's Transition `@after-enter`. An overlay already shown when the view
  *   mounts covers it at once: no enter is coming.
  */
-export function useCover(overlay, { peek, reveal } = {}) {
+export function useCover(overlay, { peek, reveal, rise = true } = {}) {
   const entered = ref(overlay.value);
   let peeked = false;
   watch(overlay, (shown) => {
@@ -55,7 +60,7 @@ export function useCover(overlay, { peek, reveal } = {}) {
     const wasCovered = entered.value;
     entered.value = false;
     // After the render that drops `.is-covered`, which riseIn() skips.
-    if (reveal?.value && !peeked && wasCovered) nextTick(() => riseIn(reveal.value));
+    if (rise && reveal?.value && !peeked && wasCovered) nextTick(() => riseIn(reveal.value));
   });
   if (peek) {
     // A pull that springs back leaves nothing on screen; one that dismisses

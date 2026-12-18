@@ -128,7 +128,7 @@ const recedeStyle = computed(() => {
     '--nav-scale': RECEDED_SCALE + (1 - RECEDED_SCALE) * progress,
     // Joined to the column's width transition, so never `none`, which is
     // valid only alone.
-    '--nav-scale-transition': timing ? `transform ${timing}` : 'transform 0s'
+    '--nav-scale-transition': timing ? `scale ${timing}` : 'scale 0s'
   };
 });
 
@@ -224,7 +224,8 @@ async function openInNavigation(event, payload) {
 
 /* The player leaves on its own token (data-leave-token, read by swapOut): the
    whole screen going, which the views' 120 ms made abrupt. This is that leave's
-   envelope. */
+   envelope: Vue times the swap off it, so it is the longest of the fades
+   below. */
 .browser-source > .browser-player.audio-content-leave-active {
   transition: opacity var(--transition-player-leave), transform var(--transition-player-leave);
 }
@@ -236,18 +237,78 @@ async function openInNavigation(event, payload) {
   transition: opacity var(--transition-fast), transform var(--transition-source-rise);
 }
 
-/* Under the player, the navigation's content steps back on the modal's curve,
-   its gradient staying put (AudioSourceLayout, which comes forward again on its
-   own transition once the class is gone); a pull sets the scale and its timing
-   inline (recedeStyle). */
+/* The sheet does not fade as one: its ground (the fill and the dark theme's
+   backdrop) and its content (.now-playing) each fade on their own, the ground
+   ahead of the content coming in and behind it going out, so it is never
+   fainter than what it carries. Faded as one, the dark ground over the dark
+   navigation read as gone while the bright cover and lines were still half
+   there. The panel itself stays opaque. A pull that drops the player sets the
+   panel's opacity inline, which still outranks this. */
+.browser-source > .browser-player.audio-content-enter-from,
+.browser-source > .browser-player.audio-content-leave-to {
+  opacity: 1;
+}
+
+.browser-source > .browser-player.audio-content-enter-from::before,
+.browser-source > .browser-player.audio-content-leave-to::before,
+.browser-player.audio-content-enter-from :deep(.player-backdrop),
+.browser-player.audio-content-leave-to :deep(.player-backdrop),
+.browser-player.audio-content-enter-from :deep(.now-playing),
+.browser-player.audio-content-leave-to :deep(.now-playing) {
+  opacity: 0;
+}
+
+.browser-source > .browser-player.audio-content-enter-active::before,
+.browser-player.audio-content-enter-active :deep(.player-backdrop) {
+  transition: opacity var(--transition-fast);
+}
+
+/* Coming in, the content waits for its ground: it starts once the ground is
+   nearly opaque (over 90 % at 120 ms on its 200 ms ease-out), so the cover and
+   the lines appear on the panel, never over the navigation. The rise inside
+   (.source-motion) is not held: it is a transform, and runs under the fade. */
+.browser-player.audio-content-enter-active :deep(.now-playing) {
+  transition: opacity var(--transition-source-enter) 120ms, scale var(--transition-modal-leave);
+}
+
+.browser-source > .browser-player.audio-content-leave-active::before,
+.browser-player.audio-content-leave-active :deep(.player-backdrop) {
+  transition: opacity var(--transition-player-leave);
+}
+
+.browser-player.audio-content-leave-active :deep(.now-playing) {
+  transition: opacity var(--transition-source-leave), scale var(--transition-modal-leave);
+}
+
+/* Under the player, the navigation's content and its player card step back on
+   the modal's curve, as one, its gradient staying put (AudioSourceLayout, which
+   sets their common origin and brings them forward again on its own transition
+   once the class is gone); a pull sets the scale and its timing inline
+   (recedeStyle). */
 .browser-nav--receded :deep(.audio-source-layout > .content-container) {
-  transform: scale(var(--nav-scale, 0.94));
-  transition: width var(--transition-player-slide), var(--nav-scale-transition, transform var(--transition-modal));
+  scale: var(--nav-scale, 0.94);
+  transition: width var(--transition-player-slide), var(--nav-scale-transition, scale var(--transition-modal));
+}
+
+.browser-nav--receded :deep(.audio-source-layout > .player-wrapper) {
+  scale: var(--nav-scale, 0.94);
+  transition:
+    width var(--transition-player-slide),
+    padding-left var(--transition-player-slide),
+    opacity var(--transition-player-slide),
+    var(--nav-scale-transition, scale var(--transition-modal));
 }
 
 @media (prefers-reduced-motion: reduce) {
   .browser-nav--receded :deep(.audio-source-layout > .content-container) {
     transition: width var(--transition-player-slide);
+  }
+
+  .browser-nav--receded :deep(.audio-source-layout > .player-wrapper) {
+    transition:
+      width var(--transition-player-slide),
+      padding-left var(--transition-player-slide),
+      opacity var(--transition-player-slide);
   }
 }
 

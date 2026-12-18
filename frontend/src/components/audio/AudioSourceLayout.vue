@@ -14,9 +14,9 @@
       />
     </div>
 
-    <!-- Steps back while a modal is open, as iOS draws a sheet: the content
-         only, never the gradient behind it, whose edges would show. -->
-    <div class="audio-source-layout" :class="{ 'audio-source-layout--receded': anyModalOpen }" ref="layoutRef">
+    <!-- Steps back while a modal or Lyrics is open, as iOS draws a sheet: the
+         content only, never the gradient behind it, whose edges would show. -->
+    <div class="audio-source-layout" :class="{ 'audio-source-layout--receded': overlayOpen }" ref="layoutRef">
       <!-- Content area: scrollable views. What the source swap rises
            (source-motion) is its header, then its page 40 ms later, then the
            player beside them (.player-wrapper, 80 ms): one spring, staggered
@@ -75,6 +75,7 @@
            wrapper is display: contents and the player is teleported out of it
            (BrowserSourceViews' bar layer). -->
       <div
+        ref="playerRef"
         :class="['player-wrapper source-motion', { 'has-player': showPlayer }]"
         data-rise-delay="80"
       >
@@ -101,11 +102,11 @@
 </template>
 
 <script setup>
-import { ref, computed, onBeforeUpdate, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onBeforeUpdate, onMounted, onBeforeUnmount } from 'vue'
 import NavigationHeader from '@/components/ui/NavigationHeader.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
-import { anyModalOpen } from '@/composables/useModalPresence'
+import { useOverlayOpen } from '@/composables/useOverlayOpen'
 import { useViewTransition } from '@/composables/useViewTransition'
 import { whenPageReady } from '@/composables/useNavigationStack'
 import { useScrollToTop } from '@/composables/useScrollToTop'
@@ -116,7 +117,9 @@ const { t } = useI18n()
 const layoutRef = ref(null)
 const headerRef = ref(null)
 const contentRef = ref(null)
+const playerRef = ref(null)
 const gradientRef = ref(null)
+const overlayOpen = useOverlayOpen()
 
 // The scroll container, for the callers that save and restore a scroll position
 // across navigation. Exposed by name because the root element is the frame, not
@@ -244,28 +247,77 @@ function syncGradientToScroll() {
   el.style.transform = `translate3d(0, ${-offset}px, 0)`
 }
 
-// The column recedes about the middle of what is on screen, wherever the page
-// is scrolled to (.audio-source-layout--receded). Set on the column alone, so a
-// scroll restyles one element, never the subtree a custom property would.
-function syncRecedeOrigin() {
+// The column and the player card beside it recede as one, about the middle of
+// what is on screen, wherever the page is scrolled to
+// (.audio-source-layout--receded). Each scales on its own element, so each is
+// given that one point in its own box: about its own center, the card drew in
+// towards itself while the column drew in towards the screen, and the gap
+// between them opened. Offsets, not rects: a rect would read the scale already
+// applied. The card is sticky and as tall as the screen, so the middle of the
+// screen is its own middle, vertically.
+//
+// Only the column's vertical origin follows the scroll; everything else moves
+// with the player's slide alone (the two are centered together), so it is
+// measured then — once a slide has ended, on a resize, and as an overlay opens —
+// and a scroll costs what it did before: two reads that need no layout of
+// their own, and one write to one element, never the subtree a custom property
+// would restyle.
+let contentOriginX = 0
+let contentTop = 0
+
+function syncContentOrigin() {
   const layout = layoutRef.value
   const content = contentRef.value
   if (!layout || !content) return
-  content.style.transformOrigin = `50% ${layout.scrollTop + layout.clientHeight / 2}px`
+  content.style.transformOrigin = `${contentOriginX}px ${layout.scrollTop + layout.clientHeight / 2 - contentTop}px`
 }
+
+function measureRecedeOrigin() {
+  const layout = layoutRef.value
+  const content = contentRef.value
+  if (!layout || !content) return
+  // Every read before any write, so none of them waits on a restyle.
+  const x = layout.clientWidth / 2
+  contentOriginX = x - content.offsetLeft
+  contentTop = content.offsetTop
+  const player = playerRef.value
+  const playerOriginX = player ? x - player.offsetLeft : 0
+  syncContentOrigin()
+  if (player) player.style.transformOrigin = `${playerOriginX}px 50%`
+}
+
+function onWidthSettled(event) {
+  if (event.propertyName === 'width' && (event.target === contentRef.value || event.target === playerRef.value)) {
+    measureRecedeOrigin()
+  }
+}
+
+let resizeObserver = null
+
+watch(overlayOpen, (open) => {
+  if (open) measureRecedeOrigin()
+}, { flush: 'pre' })
 
 function syncToScroll() {
   syncGradientToScroll()
-  syncRecedeOrigin()
+  syncContentOrigin()
 }
 
 onMounted(() => {
   layoutRef.value?.addEventListener('scroll', syncToScroll, { passive: true })
-  syncToScroll()
+  layoutRef.value?.addEventListener('transitionend', onWidthSettled)
+  if (layoutRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(measureRecedeOrigin)
+    resizeObserver.observe(layoutRef.value)
+  }
+  syncGradientToScroll()
+  measureRecedeOrigin()
 })
 
 onBeforeUnmount(() => {
   layoutRef.value?.removeEventListener('scroll', syncToScroll)
+  layoutRef.value?.removeEventListener('transitionend', onWidthSettled)
+  resizeObserver?.disconnect()
 })
 
 // Gradient fade on navigation when scroll position crosses the visibility boundary
@@ -469,19 +521,23 @@ const mobilePlayerPadding = computed(() => `${props.playerMobileHeight}px`)
   gap: var(--space-06);
   flex-shrink: 0;
   touch-action: pan-y;
-  transition: width var(--transition-player-slide), transform var(--transition-modal-leave);
+  transition: width var(--transition-player-slide), scale var(--transition-modal-leave);
 }
 
-/* Behind an open modal the content steps back on the modal's own curve, and
-   comes forward as it leaves; under the full player too (BrowserSourceViews).
-   The column scales, not the scroller: the scroller's own edges would show,
-   cutting the page short of the screen's bottom. It scales about the middle
-   of what is on screen (syncToScroll sets the origin), so content from past
-   the fold comes into view rather than an edge. none at rest, not a scale of
-   1: a transform makes the column the containing block of what is fixed in it. */
+/* Behind an open modal or Lyrics the content steps back on the modal's own
+   curve, and comes forward as it leaves; under the full player too
+   (BrowserSourceViews). The column scales, not the scroller: the scroller's own
+   edges would show, cutting the page short of the screen's bottom. It scales,
+   with the player card, about the middle of what is on screen
+   (measureRecedeOrigin sets the origin), so content from past the fold comes into
+   view rather than an edge. `scale`, not `transform`: the card is a
+   .source-motion part, whose rise animates its transform as Lyrics leave
+   (utils/sourceMotion), and the two compose; the column takes the same
+   property so the two move as one. none at rest, not a scale of 1: a scale
+   makes the column the containing block of what is fixed in it. */
 .audio-source-layout--receded > .content-container {
-  transform: scale(0.94);
-  transition: width var(--transition-player-slide), transform var(--transition-modal);
+  scale: 0.94;
+  transition: width var(--transition-player-slide), scale var(--transition-modal);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -544,19 +600,19 @@ const mobilePlayerPadding = computed(() => `${props.playerMobileHeight}px`)
     width var(--transition-player-slide),
     padding-left var(--transition-player-slide),
     opacity var(--transition-player-slide),
-    transform var(--transition-modal-leave);
+    scale var(--transition-modal-leave);
   pointer-events: none;
 }
 
 /* The player card beside the column recedes with it (.content-container),
-   about its own center: it is sticky, so that center is on screen. */
+   about the same point, so the two draw in as one page. */
 .audio-source-layout--receded > .player-wrapper {
-  transform: scale(0.94);
+  scale: 0.94;
   transition:
     width var(--transition-player-slide),
     padding-left var(--transition-player-slide),
     opacity var(--transition-player-slide),
-    transform var(--transition-modal);
+    scale var(--transition-modal);
 }
 
 @media (prefers-reduced-motion: reduce) {

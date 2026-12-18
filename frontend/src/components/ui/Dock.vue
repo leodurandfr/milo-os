@@ -105,7 +105,7 @@ import AppIcon from '@/components/ui/AppIcon.vue';
 import SvgIcon from '@/components/ui/SvgIcon.vue';
 import { ALL_AUDIO_SOURCES, AUDIO_SOURCE_LABEL_KEYS } from '@/constants/audioSources';
 import { DOCK_FEATURE_LABEL_KEYS } from '@/constants/dockFeatures';
-import { anyModalOpen } from '@/composables/useModalPresence';
+import { useOverlayOpen } from '@/composables/useOverlayOpen';
 import { isMiloIosApp } from '@/utils/iosApp';
 import { isKiosk } from '@/utils/kiosk';
 import { isPhone } from '@/utils/phone';
@@ -252,7 +252,7 @@ const resetHideTimer = () => isVisible.value && startHideTimer();
 // own playback bar — see useDockDrag's .lyrics-view exclusion). Read as state,
 // not from the DOM: a closing overlay keeps its .modal-overlay through its
 // leave animation, and the dock coming back when it closes must not be refused.
-const overlayOpen = computed(() => anyModalOpen.value || lyricsStore.isOpen);
+const overlayOpen = useOverlayOpen();
 
 const showDock = () => {
   // Refused while an overlay is open — this covers every reveal path: swipe,
