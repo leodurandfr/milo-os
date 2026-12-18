@@ -5,7 +5,8 @@
     <NavigationHeader ref="navHeaderRef" :title="headerTitle" icon="settings" :show-back="canGoBack" :actions-key="currentView"
       @back="back">
       <template v-if="hasHeaderActions" #actions>
-        <button v-if="showPowerToggle" v-press class="power-toggle" @click="togglePowerMenu">
+        <button v-if="showPowerToggle" ref="powerToggleRef" v-press class="power-toggle"
+          :aria-expanded="showPowerMenu" @click="togglePowerMenu">
           <SvgIcon name="power" size="large" color="var(--color-text)"
             class="power-toggle__icon" :class="{ 'power-toggle__icon--hidden': showPowerMenu }" />
           <SvgIcon name="caretUp" size="large" color="var(--color-text)"
@@ -27,31 +28,30 @@
       </template>
     </NavigationHeader>
 
+    <!-- Power menu: drops from the power button, over the content under it. -->
+    <div class="power-menu-anchor">
+      <Transition name="power-menu">
+        <div v-if="showPowerMenu" ref="powerMenuRef" class="power-menu glass-menu" role="menu">
+          <button v-for="action in POWER_ACTIONS" :key="action.key" v-press type="button" role="menuitem"
+            class="power-menu__item" @click="runPowerAction(action)">
+            <span class="power-menu__icon" v-html="SETTINGS_ICONS[action.icon]"></span>
+            <span class="power-text-crossfade text-body-medium">
+              <span class="power-text" :class="{ 'power-text--active': !powerState[action.key].confirming && !powerState[action.key].running }">{{ t(action.labels.idle) }}</span>
+              <span class="power-text" :class="{ 'power-text--active': powerState[action.key].confirming && !powerState[action.key].running }">{{ t(action.labels.confirm) }}</span>
+              <span class="power-text power-text--light" :class="{ 'power-text--active': powerState[action.key].running }">{{ t(action.labels.running) }}</span>
+            </span>
+          </button>
+          <NoticeBox v-if="powerRefusal !== null" class="power-menu__refusal" :detail="powerRefusal">
+            {{ t('settings.actionFailed') }}
+          </NoticeBox>
+        </div>
+      </Transition>
+    </div>
+
     <!-- Content area (wrapper provides positioning context for cross-fade overlay) -->
     <div class="swap-stack">
     <Transition name="fade-slide" @before-leave="onBeforeLeave" @enter="onEnter" @after-leave="onAfterLeave">
       <div v-if="currentView === 'home'" key="home" class="view-content home-view">
-        <div class="power-menu-region"
-          :class="{ 'power-menu-region--open': showPowerMenu, 'power-menu-region--refused': powerRefusal !== null }"
-          :inert="!showPowerMenu">
-            <div class="power-menu-items">
-              <ListItemButton v-for="action in POWER_ACTIONS" :key="action.key" variant="glass" @click="runPowerAction(action)">
-                <template #icon>
-                  <span class="settings-tile" v-html="SETTINGS_ICONS[action.icon]"></span>
-                </template>
-                <template #title="{ headingClass }">
-                  <span class="power-text-crossfade" :class="headingClass">
-                    <span class="power-text" :class="{ 'power-text--active': !powerState[action.key].confirming && !powerState[action.key].running }">{{ t(action.labels.idle) }}</span>
-                    <span class="power-text" :class="{ 'power-text--active': powerState[action.key].confirming && !powerState[action.key].running }">{{ t(action.labels.confirm) }}</span>
-                    <span class="power-text power-text--light" :class="{ 'power-text--active': powerState[action.key].running }">{{ t(action.labels.running) }}</span>
-                  </span>
-                </template>
-              </ListItemButton>
-              <NoticeBox v-if="powerRefusal !== null" class="power-menu-refusal" :detail="powerRefusal">
-                {{ t('settings.actionFailed') }}
-              </NoticeBox>
-            </div>
-        </div>
         <SectionCard class="home-card">
           <div v-for="section in visibleSections" :key="section.key" class="home-group">
             <span class="text-body-medium settings-home-section-title">{{ t(section.titleKey) }}</span>
@@ -275,6 +275,21 @@ const zoneGroupId = ref(null);
 const macIdToEdit = ref(null);
 const hotspotToAdopt = ref(null);
 const showPowerMenu = ref(false);
+const powerMenuRef = ref(null);
+const powerToggleRef = ref(null);
+
+// A press anywhere but the menu and its button closes the menu, as a dropdown
+// does. Bound in the capture phase only while open: a control that stops its
+// own pointerdown (a slider thumb) still closes it.
+function dismissPowerMenuOutside(event) {
+  if (powerMenuRef.value?.contains(event.target) || powerToggleRef.value?.contains(event.target)) return;
+  showPowerMenu.value = false;
+}
+watch(showPowerMenu, (open) => {
+  const method = open ? 'addEventListener' : 'removeEventListener';
+  document[method]('pointerdown', dismissPowerMenuOutside, true);
+});
+onBeforeUnmount(() => document.removeEventListener('pointerdown', dismissPowerMenuOutside, true));
 
 // The two power actions differ by endpoint, icon and labels only — the arm-then-
 // send behaviour and its three-way label cross-fade are one mechanism.
@@ -295,7 +310,7 @@ const powerState = reactive(
   Object.fromEntries(POWER_ACTIONS.map(a => [a.key, { confirming: false, running: false }]))
 );
 
-// The server's detail when Restart or Shut down was refused, said in the drawer.
+// The server's detail when Restart or Shut down was refused, said in the menu.
 const powerRefusal = ref(null);
 
 function resetPowerActions() {
@@ -650,9 +665,8 @@ const showPowerToggle = computed(() => currentView.value === 'home');
 
 function togglePowerMenu() {
   showPowerMenu.value = !showPowerMenu.value;
-  // Disarmed as the drawer opens, not as it closes: a "confirm" label would
-  // cross-fade back while the drawer folds. Closed, the region is inert, so an
-  // armed button out of sight cannot be reached.
+  // Disarmed as the menu opens, not as it closes: a "confirm" label would
+  // cross-fade back while the menu fades out.
   if (showPowerMenu.value) resetPowerActions();
 }
 
@@ -812,41 +826,93 @@ onMounted(async () => {
   opacity: 0;
 }
 
-/* Power menu region (height animation without overflow clipping) */
-.power-menu-region {
-  max-height: 0;
-  overflow: visible;
-  transition: max-height var(--transition-fast);
+/* Power menu: a menu dropping from the power button (.glass-menu, the
+   material of Dropdown's), floated over the view under it so opening it moves
+   nothing. The anchor is a zero-height line under the header; its negative
+   margin takes back the gap the column puts after it. */
+.power-menu-anchor {
+  position: relative;
+  z-index: 2;
+  height: 0;
+  margin-bottom: calc(-1 * var(--space-03));
 }
 
-.power-menu-region--open {
-  max-height: 70px;
-}
-
-/* A refused Restart or Shut down is said under the two buttons, across both
-   columns; the drawer drops its cap to hold it, the server's detail opened
-   at whatever length (a cap would draw it over the card below). */
-.power-menu-region--open.power-menu-region--refused {
-  max-height: none;
-}
-
-.power-menu-refusal {
-  grid-column: 1 / -1;
-}
-
-.power-menu-items {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.power-menu {
+  position: absolute;
+  top: calc(-1 * var(--space-02));
+  right: var(--space-03);
+  min-width: 240px;
+  max-width: calc(100% - 2 * var(--space-03));
+  padding: var(--space-02);
+  border-radius: var(--radius-05);
+  display: flex;
+  flex-direction: column;
   gap: var(--space-01);
-  opacity: 0;
-  transform: translateY(-100%);
-  transition: opacity var(--transition-medium), transform var(--transition-medium);
+  transform-origin: top right;
 }
 
-.power-menu-region--open .power-menu-items {
-  opacity: 1;
-  transform: translateY(0);
-  padding-bottom: var(--space-02);
+.power-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-03);
+  min-height: 48px;
+  padding: var(--space-02) var(--space-04) var(--space-02) var(--space-02);
+  background: none;
+  border: none;
+  border-radius: var(--radius-03);
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), var(--transition-press);
+}
+
+.power-menu__item:active {
+  background: var(--color-fill-faint);
+}
+
+@media (hover: hover) {
+  .power-menu__item:hover {
+    background: var(--color-fill-faint);
+  }
+}
+
+/* The settings tile, smaller: the glyph fills it, as in a row's icon slot. */
+.power-menu__icon {
+  display: flex;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-02);
+  overflow: hidden;
+  background: var(--color-tile);
+  color: var(--color-text-secondary);
+}
+
+.power-menu__icon :deep(svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+.power-menu__refusal {
+  margin-top: var(--space-01);
+}
+
+/* Open: fades in and settles from the button on the spring; close: fades
+   back without one (Dropdown's motion). */
+.power-menu-enter-active {
+  transition: opacity var(--transition-fast), transform var(--transition-spring-light);
+}
+
+.power-menu-leave-active {
+  transition: opacity 150ms var(--easeInCubic), transform 150ms var(--easeInCubic);
+}
+
+.power-menu-enter-from,
+.power-menu-leave-to {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.96);
 }
 
 /* Power button text crossfade */
@@ -954,14 +1020,6 @@ onMounted(async () => {
   .power-toggle {
     width: 40px;
     height: 40px;
-  }
-
-  .power-menu-region--open {
-    max-height: 130px;
-  }
-
-  .power-menu-items {
-    grid-template-columns: 1fr;
   }
 }
 </style>
