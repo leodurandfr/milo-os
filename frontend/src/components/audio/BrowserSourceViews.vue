@@ -7,7 +7,8 @@
 <template>
   <div class="browser-source">
     <div ref="navEl" class="browser-view browser-nav"
-      :class="{ 'browser-nav--under': playerOnScreen, 'is-covered': covered }">
+      :class="{ 'browser-nav--under': playerOnScreen, 'browser-nav--receded': playerShown, 'is-covered': covered }"
+      :style="recedeStyle">
       <!-- bar: the one thing the source binds on its AudioPlayer
            (v-bind="bar") — when it shows, what expands it, what releases the
            source's latch once it has left. -->
@@ -116,6 +117,21 @@ const veilStyle = computed(() => {
   return { opacity: 1 - progress, transition: timing ? `opacity ${timing}` : 'none' };
 });
 
+// The navigation steps back under the player as a page does under a modal
+// (AudioSourceLayout), and comes forward with the pull, at its pace: from the
+// recede at rest to its full size once the player is out.
+const RECEDED_SCALE = 0.94;
+const recedeStyle = computed(() => {
+  if (!pullState.value) return null;
+  const { progress, timing } = pullState.value;
+  return {
+    '--nav-scale': RECEDED_SCALE + (1 - RECEDED_SCALE) * progress,
+    // Joined to the column's width transition, so never `none`, which is
+    // valid only alone.
+    '--nav-scale-transition': timing ? `transform ${timing}` : 'transform 0s'
+  };
+});
+
 provide(PLAYER_NAVIGATION, {
   back: collapse,
   pull: (state) => { pullState.value = state; },
@@ -218,6 +234,21 @@ async function openInNavigation(event, payload) {
    transform only declares the envelope of the rise inside (.source-motion). */
 .browser-source > .browser-player.audio-content-enter-active {
   transition: opacity var(--transition-fast), transform var(--transition-source-rise);
+}
+
+/* Under the player, the navigation's content steps back on the modal's curve,
+   its gradient staying put (AudioSourceLayout, which comes forward again on its
+   own transition once the class is gone); a pull sets the scale and its timing
+   inline (recedeStyle). */
+.browser-nav--receded :deep(.audio-source-layout > .content-container) {
+  transform: scale(var(--nav-scale, 0.94));
+  transition: width var(--transition-player-slide), var(--nav-scale-transition, transform var(--transition-modal));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-nav--receded :deep(.audio-source-layout > .content-container) {
+    transition: width var(--transition-player-slide);
+  }
 }
 
 /* The navigation's own box, which the source's layout fills. */

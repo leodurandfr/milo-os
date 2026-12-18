@@ -7,7 +7,8 @@
       `icon-button--${variant}`,
       `icon-button--${size}`,
       { 'icon-button--loading': loading },
-      GLASS.includes(variant) ? 'icon-button--glass-plate glass-shell' : ''
+      GLASS.includes(variant) ? 'icon-button--glass-plate glass-shell' : '',
+      variant === 'glass-pane' ? 'icon-button--glass-plate glass-pane' : ''
     ]"
     :disabled="disabled"
     @click="handleClick"
@@ -41,7 +42,7 @@ const props = defineProps({
   variant: {
     type: String,
     default: 'control',
-    validator: (value) => ['control', 'tinted', 'on-contrast', 'glass', 'glass-on-contrast', 'brand', 'ghost'].includes(value)
+    validator: (value) => ['control', 'tinted', 'on-contrast', 'glass', 'glass-on-contrast', 'glass-pane', 'brand', 'ghost'].includes(value)
   },
   size: {
     type: String,
@@ -72,6 +73,9 @@ const INKS = {
   tinted: 'var(--color-brand)',
   'on-contrast': 'var(--color-text-on-contrast)',
   glass: 'var(--color-text)',
+  // The settings' glass (.glass-pane): a modal's close, so it reads as one
+  // of the panes beside it rather than as the dock's chrome.
+  'glass-pane': 'var(--color-text)',
   'glass-on-contrast': 'var(--color-text-on-contrast)',
   brand: 'var(--color-text-on-brand)',
   // A ghost has no plate: it takes the ink of whatever it is drawn on.

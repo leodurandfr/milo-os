@@ -1,6 +1,6 @@
 <!-- frontend/src/components/multiroom/MultiroomItem.vue -->
 <template>
-  <div class="multiroom-item" :class="{ 'is-zone': isZone, 'is-expanded': isExpanded, 'glass-shell': glass }">
+  <div class="multiroom-item" :class="{ 'is-zone': isZone, 'is-expanded': isExpanded, 'glass-pane': glass }">
     <!-- ZONE/CLIENT HEADER ROW (always visible) -->
     <div class="item-header">
       <!-- Icon column: expand button (zones) OR speaker icon (standalone clients) -->
@@ -634,8 +634,8 @@ function handleClientMuteToggle(clientMacId, muted) {
 }
 
 /* Laid straight on a modal's veil: a pane of glass (useModalGlass). */
-.multiroom-item.glass-shell {
-  background: var(--color-shell);
+.multiroom-item.glass-pane {
+  background: var(--color-pane);
 }
 
 /* === ITEM HEADER (zone/client row) === */

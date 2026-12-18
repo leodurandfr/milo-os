@@ -14,7 +14,9 @@
       />
     </div>
 
-    <div class="audio-source-layout" ref="layoutRef">
+    <!-- Steps back while a modal is open, as iOS draws a sheet: the content
+         only, never the gradient behind it, whose edges would show. -->
+    <div class="audio-source-layout" :class="{ 'audio-source-layout--receded': anyModalOpen }" ref="layoutRef">
       <!-- Content area: scrollable views. What the source swap rises
            (source-motion) is its header, then its page 40 ms later, then the
            player beside them (.player-wrapper, 80 ms): one spring, staggered
@@ -103,6 +105,7 @@ import { ref, computed, onBeforeUpdate, onMounted, onBeforeUnmount } from 'vue'
 import NavigationHeader from '@/components/ui/NavigationHeader.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
+import { anyModalOpen } from '@/composables/useModalPresence'
 import { useViewTransition } from '@/composables/useViewTransition'
 import { whenPageReady } from '@/composables/useNavigationStack'
 import { useScrollToTop } from '@/composables/useScrollToTop'
@@ -218,7 +221,7 @@ const { prepareNavigation, onBeforeLeave: baseOnBeforeLeave, onEnter, onAfterLea
   scrollElRef: layoutRef,
   pendingScrollRestore: pendingScrollRef,
   onScrollRestored: () => {
-    syncGradientToScroll()
+    syncToScroll()
     emit('scroll-restored')
   },
   headerRef,
@@ -241,13 +244,28 @@ function syncGradientToScroll() {
   el.style.transform = `translate3d(0, ${-offset}px, 0)`
 }
 
-onMounted(() => {
-  layoutRef.value?.addEventListener('scroll', syncGradientToScroll, { passive: true })
+// The column recedes about the middle of what is on screen, wherever the page
+// is scrolled to (.audio-source-layout--receded). Set on the column alone, so a
+// scroll restyles one element, never the subtree a custom property would.
+function syncRecedeOrigin() {
+  const layout = layoutRef.value
+  const content = contentRef.value
+  if (!layout || !content) return
+  content.style.transformOrigin = `50% ${layout.scrollTop + layout.clientHeight / 2}px`
+}
+
+function syncToScroll() {
   syncGradientToScroll()
+  syncRecedeOrigin()
+}
+
+onMounted(() => {
+  layoutRef.value?.addEventListener('scroll', syncToScroll, { passive: true })
+  syncToScroll()
 })
 
 onBeforeUnmount(() => {
-  layoutRef.value?.removeEventListener('scroll', syncGradientToScroll)
+  layoutRef.value?.removeEventListener('scroll', syncToScroll)
 })
 
 // Gradient fade on navigation when scroll position crosses the visibility boundary
@@ -451,7 +469,26 @@ const mobilePlayerPadding = computed(() => `${props.playerMobileHeight}px`)
   gap: var(--space-06);
   flex-shrink: 0;
   touch-action: pan-y;
-  transition: width var(--transition-player-slide);
+  transition: width var(--transition-player-slide), transform var(--transition-modal-leave);
+}
+
+/* Behind an open modal the content steps back on the modal's own curve, and
+   comes forward as it leaves; under the full player too (BrowserSourceViews).
+   The column scales, not the scroller: the scroller's own edges would show,
+   cutting the page short of the screen's bottom. It scales about the middle
+   of what is on screen (syncToScroll sets the origin), so content from past
+   the fold comes into view rather than an edge. none at rest, not a scale of
+   1: a transform makes the column the containing block of what is fixed in it. */
+.audio-source-layout--receded > .content-container {
+  transform: scale(0.94);
+  transition: width var(--transition-player-slide), transform var(--transition-modal);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content-container,
+  .audio-source-layout--receded > .content-container {
+    transition: width var(--transition-player-slide);
+  }
 }
 
 /* The page under the header, which the source swap rises (.source-motion,
@@ -506,8 +543,30 @@ const mobilePlayerPadding = computed(() => `${props.playerMobileHeight}px`)
   transition:
     width var(--transition-player-slide),
     padding-left var(--transition-player-slide),
-    opacity var(--transition-player-slide);
+    opacity var(--transition-player-slide),
+    transform var(--transition-modal-leave);
   pointer-events: none;
+}
+
+/* The player card beside the column recedes with it (.content-container),
+   about its own center: it is sticky, so that center is on screen. */
+.audio-source-layout--receded > .player-wrapper {
+  transform: scale(0.94);
+  transition:
+    width var(--transition-player-slide),
+    padding-left var(--transition-player-slide),
+    opacity var(--transition-player-slide),
+    transform var(--transition-modal);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-wrapper,
+  .audio-source-layout--receded > .player-wrapper {
+    transition:
+      width var(--transition-player-slide),
+      padding-left var(--transition-player-slide),
+      opacity var(--transition-player-slide);
+  }
 }
 
 .player-wrapper.has-player {

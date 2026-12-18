@@ -303,9 +303,10 @@ const PAGES = [
       {
         title: 'GLASSMORPHISM',
         kind: 'glass',
-        note: 'Applied as a class: the theme\'s glass tone over a blur, a ring outside and a lit rim drawn above the content. On a contrast surface the glass is a color-scheme: dark scope, which gives it the dark tone and rim in both themes. Drawn here over the same backdrop as the blur steps.',
+        note: 'Applied as a class. .glass-shell is floating chrome (the dock, the volume HUD, a glass button): the theme\'s glass tone over a blur, a ring and a drop outside, and a lit rim drawn above the content; on a contrast surface it is a color-scheme: dark scope, which gives it the dark tone and rim in both themes. .glass-pane is a settings panel on a modal\'s flat veil: a tone a step off the page, a hairline ring and a softer rim, with no blur of its own and no drop. Drawn here over the same backdrop as the blur steps.',
         variants: [
-          { label: '.glass-shell', classes: 'glass-shell' }
+          { label: '.glass-shell', classes: 'glass-shell' },
+          { label: '.glass-pane', classes: 'glass-pane' }
         ]
       }
     ]

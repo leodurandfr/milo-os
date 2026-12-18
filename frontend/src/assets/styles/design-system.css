@@ -18,9 +18,9 @@
    pale ground and what it holds sinks below it; in dark elevation reads as
    lightness, so the ground is the darkest tone and each layer above it is a
    step lighter. A modal has no shell: over a deep veil, its header and each
-   of its sections is a pane of glass — Apple's dock material, the one the
-   dock wears too, light or dark (.glass-shell) — holding opaque rows and
-   tiles, so what is written on them never depends on what shows through.
+   of its sections is a pane of glass (.glass-pane, the settings' material,
+   flatter than the dock's .glass-shell), holding opaque rows and tiles, so
+   what is written on them never depends on what shows through.
 
    A context is a color-scheme, not a role: a region that is dark in both
    themes (the theme picker's thumbnail) sets color-scheme: dark and everything in it
@@ -45,11 +45,13 @@
     --gray-1000: #0b0b0b;
     --gray-1100: #000000;
     /* Tints. */
+    --gray-0-a8: color-mix(in srgb, var(--gray-0) 8%, transparent);
     --gray-0-a12: color-mix(in srgb, var(--gray-0) 12%, transparent);
     --gray-0-a16: color-mix(in srgb, var(--gray-0) 16%, transparent);
     --gray-0-a32: color-mix(in srgb, var(--gray-0) 32%, transparent);
     --gray-0-a50: color-mix(in srgb, var(--gray-0) 50%, transparent);
     --gray-0-a80: color-mix(in srgb, var(--gray-0) 80%, transparent);
+    --gray-25-a80: color-mix(in srgb, var(--gray-25) 80%, transparent);
     --gray-100-a3: color-mix(in srgb, var(--gray-100) 3%, transparent);
     --gray-100-a4: color-mix(in srgb, var(--gray-100) 4%, transparent);
     --gray-100-a5: color-mix(in srgb, var(--gray-100) 5%, transparent);
@@ -57,6 +59,7 @@
     --gray-100-a10: color-mix(in srgb, var(--gray-100) 10%, transparent);
     --gray-100-a14: color-mix(in srgb, var(--gray-100) 14%, transparent);
     --gray-100-a80: color-mix(in srgb, var(--gray-100) 80%, transparent);
+    --gray-100-a85: color-mix(in srgb, var(--gray-100) 85%, transparent);
     --gray-200-a50: color-mix(in srgb, var(--gray-200) 50%, transparent);
     --gray-500-a16: color-mix(in srgb, var(--gray-500) 16%, transparent);
     --gray-500-a32: color-mix(in srgb, var(--gray-500) 32%, transparent);
@@ -73,6 +76,7 @@
     --gray-1000-a25: color-mix(in srgb, var(--gray-1000) 25%, transparent);
     --gray-1000-a45: color-mix(in srgb, var(--gray-1000) 45%, transparent);
     --gray-1000-a55: color-mix(in srgb, var(--gray-1000) 55%, transparent);
+    --gray-1000-a95: color-mix(in srgb, var(--gray-1000) 95%, transparent);
 
     /* === BRAND === */
     --color-brand: #ff6428;
@@ -173,13 +177,37 @@
     --color-overlay: light-dark(var(--gray-950-a32), var(--gray-950-a72));
     /* The deeper veil a modal lays, which stands in for a ground: its
        sections are glass with no shell around them, so what is behind must
-       recede far enough for them to read as one sheet. It darkens in dark
-       and, the other way, lightens in light. */
-    --color-overlay-deep: light-dark(var(--gray-0-a80), var(--gray-950-a80));
+       recede far enough to read as a flat page, the screen barely showing.
+       It darkens in dark, to the darkest gray, and lightens in light, to a
+       light gray rather than white, so the glass can stand clearly lighter
+       than it, as iOS's does on its grouped gray. Denser in dark: a bright
+       cover shows through a near-black veil far more than a light page does
+       through a light one, so the two alphas are set to read alike. */
+    --color-overlay-deep: light-dark(var(--gray-100-a85), var(--gray-1000-a95));
     /* That veil on the ground, as the nearest opaque step: the page's
        background while a modal is open (reset.css). */
-    --color-overlay-ground: light-dark(var(--gray-0), var(--gray-970));
-    /* The tone of the .glass-shell material (a modal's sections, the dock): a light
+    --color-overlay-ground: light-dark(var(--gray-100), var(--gray-1000));
+    /* The tone of the .glass-pane material (a modal's header and sections,
+       on that veil): lighter than the flat page it stands on, in both themes
+       — near white on the light gray, as iOS's glass is, and a step up from
+       the near-black. */
+    --color-pane: light-dark(var(--gray-0-a80), var(--gray-100-a5));
+    /* Its lit rim: white outright in light, where the pane is itself near
+       white and a softer rim would not show; in dark, half the shell's, since
+       a settings page stacks many panes and the shell's rim, set for one
+       control on a busy screen, drew a line round each. */
+    --color-pane-rim: light-dark(var(--gray-0), var(--gray-0-a8));
+    /* Its hairline ring: barely a shade in light, where the rim does the
+       work of the edge; in dark, the shell's. */
+    --color-pane-ring: light-dark(var(--gray-950-a6), var(--gray-1000-a25));
+    /* The pane as it reads on the veil, at 80 %: for one that content
+       scrolls under (a modal's close, on a phone). Its blur alone cannot be
+       relied on there — WebKit redraws a blur nested in the veil's a frame
+       behind a scroll, so the bare 5 % pane let text show sharp and
+       flickered — so the tone covers most of it, and the blur only softens
+       what still shows, as iOS's floating buttons do. */
+    --color-pane-float: light-dark(var(--gray-25-a80), var(--gray-950-a80));
+    /* The tone of the .glass-shell material (the dock, the close button): a light
        gray in light and a dark one in dark, at the same alpha (50%).
        And what the dock lays on it (a volume key, the overflow toggle, an
        overflow app, the separator), covering enough that the icon or text
@@ -415,11 +443,6 @@
     --shadow-glass-shell:
         0 0 0 0.5px rgba(0, 0, 0, 0.2),
         0 8px 15px rgba(0, 0, 0, 0.02);
-    --shadow-glass-rim:
-        inset 0 1.25px 0.25px var(--color-shell-rim),
-        inset 0 -1.25px 0.25px var(--color-shell-rim),
-        inset 0 10px 10px -10px var(--color-shell-rim),
-        inset 0 -10px 10px -10px var(--color-shell-rim);
     /* The same lit rim on an app icon, as Figma's Glass Effect draws it there:
        the hairlines alone, fainter at the bottom, with no glow. */
     --shadow-app-icon-rim:
@@ -443,6 +466,8 @@
     --easeOutCubic: cubic-bezier(0.33, 1, 0.68, 1);
     --easeInCubic: cubic-bezier(0.32, 0, 0.67, 0);
     --easeInOutCubic: cubic-bezier(0.65, 0, 0.35, 1);
+    /* iOS's sheet curve: a quick start that settles long, with no overshoot. */
+    --easeSheet: cubic-bezier(0.32, 0.72, 0, 1);
 
     /* === TRANSITIONS === */
     --transition-fast: 200ms var(--easeOutCubic);
@@ -471,6 +496,12 @@
     --transition-source-rise: var(--transition-spring-subtle);
 
     --transition-in-out: 250ms cubic-bezier(0.5, 0, 0.1, 1);
+    /* A modal coming in (Modal.vue): its panes, its close and its veil on
+       one long, settling curve. No spring, since the panes are large and an
+       overshoot reads as a wobble of the whole screen. Leaving is shorter,
+       and decelerates too, so it never snaps away. */
+    --transition-modal: 600ms var(--easeSheet);
+    --transition-modal-leave: 320ms var(--easeOutCubic);
     /* The content column making room for the desktop player, and the player
        leaving: no spring, since the column's width lays the page out at every
        frame and an overshoot doubled that, and short, in step with a source
@@ -928,13 +959,18 @@
 
 
 /* === GLASSMORPHISM === */
-/* .glass-shell: the material of all floating chrome — a modal's sections, the dock,
-   the volume bar, the keyboard, the playing bar's card, a glass button: the
-   theme's tone laid over a blur of what is behind, a ring outside and a lit
-   rim. The tone is a plain veil, so it drains the backdrop's color as much
-   as it covers it, and nothing gives it back — the blur is not saturated.
-   Apple's dock keeps the color by blending its gray in luminosity mode, but
-   mix-blend-mode cannot reach the backdrop of an element that blurs it.
+/* Two materials. .glass-shell is floating chrome, over a busy screen: the
+   dock, the volume bar and HUD, the keyboard, the playing bar's card, a
+   glass button (a modal's close). .glass-pane is a settings page's panel,
+   over a modal's flat veil: its header and its sections. The shell stands
+   out (a blur, a drop, a bright rim); the pane only steps off the page. */
+
+/* .glass-shell: the theme's tone laid over a blur of what is behind, a ring
+   outside and a lit rim. The tone is a plain veil, so it drains the
+   backdrop's color as much as it covers it, and nothing gives it back — the
+   blur is not saturated. Apple's dock keeps the color by blending its gray in
+   luminosity mode, but mix-blend-mode cannot reach the backdrop of an element
+   that blurs it.
    On a contrast surface (the lyrics, a dark ground) the glass is a
    color-scheme: dark scope, so its tone and its rim are the dark ones in
    both themes.
@@ -942,17 +978,41 @@
    modal overlay sets it): a backdrop-filter stops at the nearest ancestor
    that has one, so the glass would only see that layer's veil and paint it
    a second time under its tone. */
-/* .solid-scope: what is laid on glass, or on a modal's veil, is opaque (what
-   a modal's sections hold, a row laid straight on the veil, the dock's keys):
-   what is written on it never depends on what shows through, and the veil
-   under a modal moves the glass's tone, so the ground's translucent steps
-   would sink into it. Every .glass-shell is one; a modal's content is one
-   with no glass of its own (Modal.vue). */
-.glass-shell,
-.solid-scope {
+/* What is laid on glass is opaque (the dock's keys, what a pane holds, a
+   row laid straight on a modal's veil): what is written on it never depends
+   on what shows through. */
+.glass-shell {
     --color-surface: light-dark(var(--gray-0), var(--gray-950));
     --color-inset: light-dark(var(--gray-25), var(--gray-920));
     --color-tile: light-dark(var(--gray-0), var(--gray-875));
+}
+
+/* .solid-scope: a modal's content (Modal.vue), which has no material of its
+   own, takes the pane's opaque scope for what lies between its panes. A pane
+   holds its rows a full step off it, and each row's tile is the pane's own
+   tone again, in both themes: gray rows on the near-white pane in light,
+   their tiles white; rows a step lighter than the dark pane, their tiles
+   back down to it. */
+.glass-pane,
+.solid-scope {
+    --color-surface: light-dark(var(--gray-0), var(--gray-950));
+    --color-inset: light-dark(var(--gray-50), var(--gray-875));
+    --color-tile: light-dark(var(--gray-0), var(--gray-950));
+}
+
+/* The lit rims along the top and bottom inner edges, drawn by ::after over
+   what the glass holds. */
+:root {
+    --shadow-glass-rim:
+        inset 0 1.25px 0.25px var(--color-shell-rim),
+        inset 0 -1.25px 0.25px var(--color-shell-rim),
+        inset 0 10px 10px -10px var(--color-shell-rim),
+        inset 0 -10px 10px -10px var(--color-shell-rim);
+    --shadow-pane-rim:
+        inset 0 1.25px 0.25px var(--color-pane-rim),
+        inset 0 -1.25px 0.25px var(--color-pane-rim),
+        inset 0 10px 10px -10px var(--color-pane-rim),
+        inset 0 -10px 10px -10px var(--color-pane-rim);
 }
 
 .glass-shell {
@@ -964,11 +1024,25 @@
     box-shadow: var(--shadow-glass-shell);
 }
 
+/* .glass-pane: no blur of its own (the veil under it blurs the screen) and
+   no drop, in either theme — a page of them is flat, as a grouped list is:
+   the tone, a hairline ring, and the rim. One that floats over content
+   (the settings' power menu) sets --pane-backdrop to blur what is under it. */
+.glass-pane {
+    position: relative;
+    isolation: isolate;
+    background: var(--color-pane);
+    backdrop-filter: var(--pane-backdrop, none);
+    -webkit-backdrop-filter: var(--pane-backdrop, none);
+    box-shadow: 0 0 0 0.5px var(--color-pane-ring);
+}
+
 /* An inset shadow paints under the element's children, so content scrolling
    inside the glass would cover its rim: the rim is a layer above them. The
    glass is a stacking context (isolation, which holds even where the
    backdrop-filter is off), so this z-index never reaches past it. */
-.glass-shell::after {
+.glass-shell::after,
+.glass-pane::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -976,6 +1050,10 @@
     box-shadow: var(--shadow-glass-rim);
     pointer-events: none;
     z-index: 1000;
+}
+
+.glass-pane::after {
+    box-shadow: var(--shadow-pane-rim);
 }
 
 /* .glass-menu: the material of a menu that drops from a control (Dropdown),
@@ -1065,14 +1143,14 @@
    .press-reach and --press-reach). Under the element's content (z-index -1), so
    a nested control keeps its own target; transparent, so nothing is drawn.
    will-change keeps the element the pseudo's containing block and stacking
-   context for the few ms the reach outlives the transform. A glass plate's
-   ::after is its rim, so there the reach is the ::before. */
+   context for the few ms the reach outlives the transform. A glass's ::after
+   is its rim, so there the reach is the ::before. */
 .interactive-press.press-reach {
     will-change: transform;
 }
 
-.interactive-press.press-reach:not(.glass-shell)::after,
-.interactive-press.press-reach.glass-shell::before {
+.interactive-press.press-reach:not(.glass-shell, .glass-pane)::after,
+.interactive-press.press-reach:is(.glass-shell, .glass-pane)::before {
     content: '';
     position: absolute;
     inset: calc(var(--press-reach, 4px) * -1);

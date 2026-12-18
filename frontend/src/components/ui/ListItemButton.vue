@@ -2,7 +2,7 @@
 <template>
   <component :is="interactive ? 'button' : 'div'" v-bind="interactive ? { type: 'button', disabled } : {}"
     v-press="interactive && action !== 'toggle' && action !== 'radio'"
-    :class="['list-item-button', `list-item-button--${variant}`, { 'glass-shell': variant === 'glass', 'action-pressed': actionPressed, 'list-item-button--static': !interactive, [`list-item-button--action-${action}`]: action !== 'none' }]"
+    :class="['list-item-button', `list-item-button--${variant}`, { 'glass-pane': variant === 'glass', 'action-pressed': actionPressed, 'list-item-button--static': !interactive, [`list-item-button--action-${action}`]: action !== 'none' }]"
     @click="handleClick" @pointerdown="handlePointerDown">
     <div v-if="$slots.icon" class="list-item-button__icon" :class="`list-item-button__icon--${iconVariant}`">
       <slot name="icon"></slot>
@@ -196,7 +196,7 @@ function handleClick(event) {
    station's actions), not in a section — a pane of glass, like the sections
    beside it, its tile opaque on it. */
 .list-item-button--glass {
-  background: var(--color-shell);
+  background: var(--color-pane);
 }
 
 /* Left icon - base */

@@ -1,6 +1,6 @@
 <!-- frontend/src/components/ui/NavigationHeader.vue -->
 <template>
-  <div class="navigation-header" :class="{ 'has-back': showBack, 'navigation-header--modal glass-shell': glass }">
+  <div class="navigation-header" :class="{ 'has-back': showBack, 'navigation-header--modal glass-pane': glass }">
     <!-- Content container with fixed height -->
     <div ref="headerContentRef" class="header-content">
       <Transition name="header-fade" @before-leave="pinWidth" @before-enter="unpinWidth">
@@ -138,7 +138,7 @@ function unpinWidth(el) {
 
 /* In a modal it is a pane of glass, as its sections are (useModalGlass). */
 .navigation-header--modal {
-  background: var(--color-shell);
+  background: var(--color-pane);
 }
 
 .navigation-header h2 {

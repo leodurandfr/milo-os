@@ -2,7 +2,7 @@
 <template>
   <SectionStack>
     <!-- Connection status card: Ethernet always, the WiFi row unfolding under it -->
-    <div class="connection-section" :class="{ 'is-expanded': showWifiCard, 'glass-shell': glass }">
+    <div class="connection-section" :class="{ 'is-expanded': showWifiCard, 'glass-pane': glass }">
       <!-- Ethernet row (always visible, like zone header) -->
       <div class="connection-card connection-card--ethernet">
         <div class="connection-card__name">
@@ -302,8 +302,8 @@ onUnmounted(() => {
 }
 
 /* Laid straight on a modal's veil: a pane of glass (useModalGlass). */
-.connection-section.glass-shell {
-  background: var(--color-shell);
+.connection-section.glass-pane {
+  background: var(--color-pane);
 }
 
 /* Connection rows */

@@ -1,6 +1,6 @@
 <template>
   <div class="message-content"
-    :class="{ 'is-delayed': waiting && !showLoading, 'mc--no-glyph': !icon && !showLoading, 'message-content--on-contrast': variant === 'on-contrast', 'message-content--loading': spinnerOnly, 'glass-shell': glass && variant !== 'on-contrast' }"
+    :class="{ 'is-delayed': waiting && !showLoading, 'mc--no-glyph': !icon && !showLoading, 'message-content--on-contrast': variant === 'on-contrast', 'message-content--loading': spinnerOnly, 'glass-pane': glass && variant !== 'on-contrast' }"
     :role="spinnerOnly ? 'status' : null" :aria-label="spinnerOnly ? t('common.loading') : null">
     <!-- With no line to read, the loading variant names its wait for a screen
          reader itself. -->
@@ -171,8 +171,8 @@ watch(waiting, (isLoading) => {
    so drop it and balance the card with symmetric vertical padding. A spinner
    with no line under it has nothing to be seated above: same balance. */
 /* Laid straight on a modal's veil: a pane of glass (useModalGlass). */
-.message-content.glass-shell {
-  background: var(--color-shell);
+.message-content.glass-pane {
+  background: var(--color-pane);
 }
 
 .message-content.mc--no-glyph,

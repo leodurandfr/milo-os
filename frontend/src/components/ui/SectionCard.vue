@@ -1,6 +1,6 @@
 <!-- The card a settings screen or a modal panel is built from: a title (or a header slot), an optional description, content -->
 <template>
-  <section class="section-card" :class="{ 'glass-shell': glass }">
+  <section class="section-card" :class="{ 'glass-pane': glass }">
     <slot name="header">
       <h2 v-if="title" class="heading-2">{{ title }}</h2>
     </slot>
@@ -37,8 +37,8 @@ defineProps({
 }
 
 /* Laid straight on a modal's veil: a pane of glass (useModalGlass). */
-.section-card.glass-shell {
-  background: var(--color-shell);
+.section-card.glass-pane {
+  background: var(--color-pane);
 }
 
 .section-card__description {

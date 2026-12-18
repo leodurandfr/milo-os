@@ -2,9 +2,9 @@
 <template>
   <div v-if="isVisible" ref="modalOverlay" class="modal-overlay"
     @pointerdown.capture="backdrop.onPointerdown" @click="backdrop.onClick">
-    <div class="modal-wrapper">
+    <div ref="modalWrapper" class="modal-wrapper">
       <div ref="closeButtonWrapper" class="close-btn-wrapper">
-        <IconButton ref="closeButton" icon="close" variant="glass" size="large"
+        <IconButton ref="closeButton" icon="close" variant="glass-pane" size="large"
           :aria-label="t('common.close')" @click="close" />
       </div>
 
@@ -51,6 +51,7 @@ const modalOverlay = ref(null);
 const closeButton = ref(null);
 const closeButtonWrapper = ref(null);
 const contentInner = ref(null);
+const modalWrapper = ref(null);
 
 // Animated height: observe contentInner, write clip + scroller through one writer.
 const { setTargetHeight, resetFirstResize, endFirstResize, requestHeightDelta, springClipDelta } = useAnimatedHeight(contentInner, {
@@ -63,16 +64,11 @@ const { setTargetHeight, resetFirstResize, endFirstResize, requestHeightDelta, s
     const style = getComputedStyle(modalScroller.value);
     return parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
   },
-  getMaxHeight: () => {
-    if (!modalOverlay.value) return Infinity;
-    const style = getComputedStyle(modalOverlay.value);
-    const paddingTop = parseFloat(style.paddingTop);
-    const paddingBottom = parseFloat(style.paddingBottom);
-    // Cosmetic breathing room at the viewport edge; no longer load-bearing for
-    // scroll correctness (the scroller's explicit height keeps maxScroll exact).
-    const bounceMargin = 24;
-    return modalOverlay.value.clientHeight - paddingTop - paddingBottom - bounceMargin;
-  }
+  // The clip reaches the screen's edges (its negative margins), so a long
+  // content scrolls out of sight at the top and bottom of the screen rather
+  // than being cut at the modal's: it may be as tall as the overlay itself,
+  // the overlay's padding becoming the scroller's (getExtraHeight).
+  getMaxHeight: () => (modalOverlay.value ? modalOverlay.value.clientHeight : Infinity)
 });
 
 const isVisible = ref(false);
@@ -84,6 +80,24 @@ const isAnimating = ref(false);
 const { insetPx } = useScreenInset();
 watch(insetPx, () => {
   if (isVisible.value) setTargetHeight();
+});
+
+// Nor does the screen's own size: the clip may be as tall as the overlay
+// (getMaxHeight), so a window resized or a phone turned or its browser bar
+// folding away must clamp it again, or the modal keeps the old screen's
+// height. The first callback, on observe, finds the height already set.
+let overlayResize = null;
+watch(modalOverlay, (el) => {
+  overlayResize?.disconnect();
+  overlayResize = null;
+  if (!el) return;
+  let first = true;
+  overlayResize = new ResizeObserver(() => {
+    if (first) { first = false; return; }
+    // Immediate: the clip follows the screen, it does not spring to it.
+    setTargetHeight(null, { immediate: true });
+  });
+  overlayResize.observe(el);
 });
 
 // The scroller is the single scroll container + the scrollElRef for navigation.
@@ -159,32 +173,46 @@ function resetInactivityTimer() {
   }, 120000); // 120 seconds before auto-close
 }
 
+// The page and the modal are never both seen for long: the veil covers the
+// page quickly, before the modal has faded in, and on the way out the modal
+// fades first, before the veil lets the page through again. Only the motion
+// (the modal rising, the page stepping back) keeps its long curve.
 const ANIMATION_TIMINGS = {
   // Opening delays
   overlayDelay: 0,
-  containerDelay: 80,
-  closeButtonDelay: 500,
+  containerDelay: 60,
+  closeButtonDelay: 160,
 
   // Opening durations
-  overlayDuration: 350,
-  closeButtonDuration: 350,
+  overlayDuration: 220,
+  // --transition-modal, which the shell and the close button move on.
+  containerDuration: 600,
+  containerFadeDuration: 240,
+  closeButtonDuration: 300,
 
   // Closing delays
-  closeOverlayDelay: 0,
+  closeOverlayDelay: 100,
   closeContainerDelay: 0,
   closeButtonDelayOut: 0,
 
   // Closing durations
-  closeOverlayDuration: 250,
-  closeContainerDuration: 180,
-  closeButtonDurationOut: 150
+  closeOverlayDuration: 220,
+  // --transition-modal-leave.
+  closeContainerDuration: 320,
+  closeContainerFadeDuration: 140,
+  closeButtonDurationOut: 140
 };
 
 function close() {
   emit('close');
 }
 
-const backdrop = useBackdropDismiss(close);
+// The veil shows through the modal's own boxes too — the room above, below
+// and beside its sections, which no shell covers any more.
+const backdrop = useBackdropDismiss(close, (event) => [
+  modalOverlay.value, modalWrapper.value, modalShell.value, modalClip.value,
+  modalScroller.value, contentInner.value
+].includes(event.target));
 
 // === ANIMATIONS ===
 async function openModal() {
@@ -205,7 +233,7 @@ async function openModal() {
   // Initial shell state (invisible and scaled down)
   modalShell.value.style.transition = 'none';
   modalShell.value.style.opacity = '0';
-  modalShell.value.style.transform = 'scale(0.95)';
+  modalShell.value.style.transform = 'translateY(12px) scale(0.98)';
 
   // Initial close button state (invisible and higher position)
   closeButtonWrapper.value.style.transition = 'none';
@@ -226,20 +254,21 @@ async function openModal() {
   }, ANIMATION_TIMINGS.overlayDelay);
   animationTimeouts.push(overlayTimeout);
 
-  // Shell enter animation (scale via --transition-spring, opacity via ease-out).
-  // Height is owned by the clip (its own CSS spring), never by the shell.
+  // Shell enter animation: rises and grows into place on the sheet curve,
+  // fading in over most of it. Height is owned by the clip (its own CSS
+  // spring), never by the shell.
   const containerTimeout = timer.setTimeout(() => {
     if (!modalShell.value) return;
-    modalShell.value.style.transition = 'transform var(--transition-spring-snappy), opacity 300ms var(--easeOutCubic)';
+    modalShell.value.style.transition = `transform var(--transition-modal), opacity ${ANIMATION_TIMINGS.containerFadeDuration}ms var(--easeOutCubic)`;
     modalShell.value.style.opacity = '1';
-    modalShell.value.style.transform = 'scale(1)';
+    modalShell.value.style.transform = 'none';
   }, ANIMATION_TIMINGS.containerDelay);
   animationTimeouts.push(containerTimeout);
 
   // Delayed close button animation (wrapper slides, button fades independently)
   const closeButtonTimeout = timer.setTimeout(() => {
     if (!closeButtonWrapper.value || !closeButton.value) return;
-    closeButtonWrapper.value.style.transition = 'transform var(--transition-spring-snappy)';
+    closeButtonWrapper.value.style.transition = 'transform var(--transition-modal)';
     closeButtonWrapper.value.classList.add('visible');
     // Inline, this replaces .interactive-press's transition, so it carries the
     // press curve too — without it the tap scale snaps instead of easing.
@@ -251,7 +280,7 @@ async function openModal() {
   // Wait for the end of the animation
   const totalDuration = Math.max(
     ANIMATION_TIMINGS.closeButtonDelay + ANIMATION_TIMINGS.closeButtonDuration,
-    ANIMATION_TIMINGS.containerDelay + 860,
+    ANIMATION_TIMINGS.containerDelay + ANIMATION_TIMINGS.containerDuration,
     ANIMATION_TIMINGS.overlayDelay + ANIMATION_TIMINGS.overlayDuration
   );
 
@@ -286,9 +315,9 @@ async function closeModal() {
 
   const containerCloseTimeout = timer.setTimeout(() => {
     if (!modalShell.value) return;
-    modalShell.value.style.transition = `transform ${ANIMATION_TIMINGS.closeContainerDuration}ms var(--easeOutCubic), opacity ${ANIMATION_TIMINGS.closeContainerDuration}ms var(--easeOutCubic)`;
+    modalShell.value.style.transition = `transform var(--transition-modal-leave), opacity ${ANIMATION_TIMINGS.closeContainerFadeDuration}ms var(--easeOutCubic)`;
     modalShell.value.style.opacity = '0';
-    modalShell.value.style.transform = 'scale(0.98)';
+    modalShell.value.style.transform = 'translateY(8px) scale(0.98)';
   }, ANIMATION_TIMINGS.closeContainerDelay);
   animationTimeouts.push(containerCloseTimeout);
 
@@ -385,6 +414,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  overlayResize?.disconnect();
   document.removeEventListener('keydown', handleKeydown);
   if (holdsScrollLock) toggleBodyScroll(false);
   // Pending animation timeouts and the inactivity timer are auto-cleared by useTimer.
@@ -411,10 +441,19 @@ onUnmounted(() => {
   align-items: flex-start;
   justify-content: center;
   z-index: 5000;
+  /* Named, because the clip reaches past them to the screen's edges and the
+     scroller takes them back as its own padding. */
+  --modal-pad-top: calc(var(--space-07) + var(--screen-inset));
+  /* As much room below the last pane, once scrolled to the end, as above
+     the first: the same value, so the two stay equal on every screen. */
+  --modal-pad-bottom: var(--modal-pad-top);
+  /* Room for the panes' half-pixel ring (.glass-pane, which has no drop),
+     which the scroller would otherwise cut at its sides and end. */
+  --modal-bleed: 1px;
   padding:
-    calc(var(--space-07) + var(--screen-inset))
+    var(--modal-pad-top)
     calc(var(--space-04) + var(--screen-inset))
-    calc(var(--space-05) + var(--screen-inset));
+    var(--modal-pad-bottom);
   opacity: 0;
   /* Every glass inside (a section, the close button) would blur
      only this veil and paint it twice: in Chromium, light theme, the close
@@ -436,33 +475,44 @@ onUnmounted(() => {
    tracks its height. */
 .modal-shell {
   position: relative;
+  /* Its content's layers (the settings' raised header) stay among
+     themselves, under the close button, now that the shell rests with no
+     transform to contain them. */
+  isolation: isolate;
   width: 100%;
-  max-height: 100%;
   display: flex;
   flex-direction: column;
   opacity: 0;
-  overflow: hidden;
 }
 
 /* Clip: carries the animated (spring) height and masks the scroller beneath it.
-   May overshoot harmlessly — it only over-reveals/over-masks a few px. */
+   May overshoot harmlessly — it only over-reveals/over-masks a few px.
+   It reaches past the shell to the screen's top and bottom edges, so what
+   scrolls is cut there, not at the modal's first and last section. */
 .modal-clip {
   flex: 0 0 auto;
-  max-height: 100%;
+  margin: calc(-1 * var(--modal-pad-top)) calc(-1 * var(--modal-bleed)) calc(-1 * var(--modal-pad-bottom));
   overflow: hidden;
   transition: height var(--transition-spring-light);
 }
 
 .close-btn-wrapper {
   position: absolute;
-  top: 0;
+  /* Above the clip, which now covers the room it sits in on mobile. */
+  z-index: 1;
+  /* Centered on the header beside it: the header's top (the scroller's
+     extra pixel) and its height (NavigationHeader's min-height). */
+  top: 1px;
+  height: 72px;
+  display: flex;
+  align-items: center;
   right: calc(-1 * var(--space-04) - 60px);
-  transform: translateY(-24px);
+  transform: translateY(-12px);
   visibility: hidden;
 }
 
 .close-btn-wrapper.visible {
-  transform: translateY(0);
+  transform: none;
   visibility: visible;
 }
 
@@ -472,9 +522,13 @@ onUnmounted(() => {
    overflow-y is permanently auto; it is never toggled. */
 .modal-scroller {
   overflow-y: auto;
-  /* One pixel, so the clip keeps the half-pixel ring of the glass sections
-     at its edges. */
-  padding: 1px;
+  /* The overlay's padding, given back where the clip reached past it, and
+     the bleed at the sides and the end, so the panes' ring is drawn whole
+     rather than cut by the scroller. */
+  padding:
+    calc(var(--modal-pad-top) + 1px)
+    var(--modal-bleed)
+    calc(var(--modal-pad-bottom) + var(--modal-bleed));
   display: flex;
   flex-direction: column;
   touch-action: pan-y;
@@ -492,20 +546,39 @@ onUnmounted(() => {
     display: none;
   }
 
+  /* Here it floats over the content, which scrolls up under it: centered by
+     a full-width row, which lets taps through beside the button. */
   .close-btn-wrapper {
     top: calc(-1 * var(--space-03) - 52px);
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%) translateY(-24px);
+    height: auto;
+    left: 0;
+    right: 0;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  .close-btn-wrapper > * {
+    pointer-events: auto;
+  }
+
+  /* Mostly covering, in the tone a pane takes on the veil, over a blur of
+     what scrolls under it (--color-pane-float says why both). */
+  .close-btn-wrapper {
+    --pane-backdrop: blur(var(--blur-03));
+  }
+
+  .close-btn-wrapper .glass-pane {
+    background: var(--color-pane-float);
   }
 
   .close-btn-wrapper.visible {
-    transform: translateX(-50%) translateY(0);
+    transform: none;
   }
 
   .modal-overlay {
     align-items: flex-start;
-    padding: calc(76px + env(safe-area-inset-top, 0px) - min(env(safe-area-inset-top, 0px), var(--space-03))) var(--space-02) var(--space-02) var(--space-02);
+    --modal-pad-top: calc(76px + env(safe-area-inset-top, 0px) - min(env(safe-area-inset-top, 0px), var(--space-03)));
+    padding: var(--modal-pad-top) var(--space-02) var(--modal-pad-bottom) var(--space-02);
   }
 
   .modal-wrapper {
@@ -520,7 +593,7 @@ onUnmounted(() => {
    (Android) where it was. LyricsView's close button follows. */
 @media (max-aspect-ratio: 4/3) and (max-width: 1023px) and (display-mode: standalone) {
   .modal-overlay {
-    padding-top: calc(76px + env(safe-area-inset-top, 0px) - min(env(safe-area-inset-top, 0px), var(--space-03)) + min(env(safe-area-inset-top, 0px), var(--space-05-fixed)));
+    --modal-pad-top: calc(76px + env(safe-area-inset-top, 0px) - min(env(safe-area-inset-top, 0px), var(--space-03)) + min(env(safe-area-inset-top, 0px), var(--space-05-fixed)));
   }
 }
 </style>
