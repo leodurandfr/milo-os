@@ -477,9 +477,9 @@ const handleAppClick = (appId, index) => {
   } else {
     const action = ALL_ADDITIONAL_ACTIONS.value.find(a => a.id === appId);
     if (action && action.handler) {
+      // Opens an overlay; the overlayOpen watcher hides the dock and brings it
+      // back once the overlay closes.
       action.handler();
-      // A feature action opens a modal — the dock must not linger behind it.
-      hideDock();
     }
   }
 };
@@ -505,9 +505,9 @@ const handleAdditionalAppClick = (appId) => {
   } else {
     const action = ALL_ADDITIONAL_ACTIONS.value.find(a => a.id === appId);
     if (action && action.handler) {
+      // Opens an overlay; the overlayOpen watcher hides the dock and brings it
+      // back once the overlay closes.
       action.handler();
-      // A feature action opens a modal — the dock must not linger behind it.
-      hideDock();
     }
   }
 
@@ -583,14 +583,23 @@ watch(() => unifiedStore.systemState.source, (newSource) => {
 watch([allEnabledApps, isMobile, volumeShown],
   () => nextTick(updateDockMetrics));
 
-// An overlay opening never leaves the dock lingering under it — the dock's own
-// actions hide it, but one opened from elsewhere (a status card's CTA, a
-// playlist modal, the volume panel from a remote) would not; hideDock() runs
-// its normal slide-away rather than an abrupt cut. With no source the dock
-// comes back once the last overlay has closed.
+// An overlay opening never leaves the dock lingering under it, whoever opened
+// it (a dock action, a status card's CTA, a playlist modal, the volume panel
+// from a remote); hideDock() runs its normal slide-away rather than an abrupt
+// cut. Once the last overlay has closed the dock comes back if it was showing
+// when the first one opened — so a dock action is followed by the next one
+// without a swipe —, and with no source in any case.
+let restoreAfterOverlay = false;
 watch(overlayOpen, (open) => {
-  if (open) hideDock();
-  else revealIfIdle();
+  if (open) {
+    restoreAfterOverlay = isVisible.value;
+    hideDock();
+  } else if (restoreAfterOverlay) {
+    restoreAfterOverlay = false;
+    showDock();
+  } else {
+    revealIfIdle();
+  }
 });
 
 onMounted(() => {
