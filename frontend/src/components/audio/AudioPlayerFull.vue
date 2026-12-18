@@ -173,19 +173,17 @@ const navigation = inject(PLAYER_NAVIGATION, null);
 // rounding as it goes, and slides out or back; the navigation draws itself
 // under it, behind a veil that clears as the pull goes on (BrowserSourceViews),
 // from what is reported here. On the kiosk nothing follows the finger: the
-// swipe drops the player the moment it is seen going down — down a little,
-// fast, while it fades out — square-cornered and with no veil, since it is the
-// screen, not a card over it. A leave that rises would go against a finger
-// going down; that leave still plays after the drop, on a player already gone.
-// The cover takes the leave every view shares, on the kiosk too: its ground and
-// its content fade apart (BrowserSourceViews), which a drop, fading the panel
-// as one, could not show.
+// swipe is answered the moment it is seen going down, by the leave the cover
+// takes too — its ground and its content fading apart (BrowserSourceViews) —
+// but heading down rather than up, since a leave that rises would go against
+// the finger (navigation.drop).
 const { isMobile } = useIsMobile();
 const drops = computed(() => isKiosk() && !isMobile.value);
 const pull = usePullToDismiss({
   enabled: computed(() => !!navigation && (isMobile.value || drops.value)),
   slide: isMobile,
-  onDismiss: () => navigation.back()
+  onDismiss: () => navigation.back(),
+  onSwipe: () => navigation.drop()
 });
 
 function back() {
@@ -207,16 +205,12 @@ const sheetStyle = computed(() => {
     transform: `translateY(${pull.offset.value}px)`,
     borderTopLeftRadius: radius,
     borderTopRightRadius: radius,
-    opacity: pull.dropping.value ? 0 : null,
-    transition: timing ? `transform ${timing}, border-radius ${timing}, opacity ${timing}` : 'none'
+    transition: timing ? `transform ${timing}, border-radius ${timing}` : 'none'
   };
 });
 
 watch(
-  // The kiosk's navigation is drawn under the player unveiled (progress 1).
-  () => (pull.active.value
-    ? { progress: isMobile.value ? pull.progress.value : 1, timing: pull.timing.value }
-    : null),
+  () => (pull.active.value ? { progress: pull.progress.value, timing: pull.timing.value } : null),
   (state) => navigation?.pull(state)
 );
 

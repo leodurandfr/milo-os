@@ -3,9 +3,9 @@
 // the view follows the finger down from its first pixel, and on release either
 // slides out of the screen (onDismiss) or springs back. Without it (the kiosk)
 // nothing follows the finger: the move is taken as a swipe the moment it is
-// confirmed downward (LOCK_PX), and the view drops at once — down by DROP_PX
-// while it fades out (`dropping`), on a curve that starts fast — then
-// onDismiss. Waiting for a longer move read as a gesture not answered.
+// confirmed downward (LOCK_PX), and onSwipe is called at once — the view's own
+// leave plays the exit. Waiting for a longer move read as a gesture not
+// answered.
 import { computed, ref } from 'vue';
 import { useTimer } from '@/composables/useTimer';
 
@@ -14,8 +14,6 @@ const DISMISS_FRACTION = 0.25;
 const FLICK_PX = 40;
 const FLICK_PX_PER_MS = 0.5;
 const SETTLE_MS = 300;
-const DROP_PX = 96;
-const DROP_MS = 220;
 // A browser still fires a click after a drag that ended on a button.
 const CLICK_GUARD_MS = 400;
 
@@ -37,16 +35,17 @@ export function pullOutcome({ dy, durationMs, height }) {
  * @param {{
  *   enabled: import('vue').Ref<boolean>,
  *   slide?: import('vue').Ref<boolean>,
- *   onDismiss: () => void
- * }} options
+ *   onDismiss: () => void,
+ *   onSwipe?: () => void
+ * }} options - onDismiss once a slide has carried the view out; onSwipe for
+ *   a swipe without slide (onDismiss when not given).
  */
-export function usePullToDismiss({ enabled, slide = ref(true), onDismiss }) {
+export function usePullToDismiss({ enabled, slide = ref(true), onDismiss, onSwipe = onDismiss }) {
   const timer = useTimer();
   const offset = ref(0);
   const dragging = ref(false);
   const settling = ref(false);
   const height = ref(1);
-  const dropping = ref(false);
 
   let tracking = false;
   let startX = 0;
@@ -57,7 +56,7 @@ export function usePullToDismiss({ enabled, slide = ref(true), onDismiss }) {
   let sliding = true;
 
   function onTouchStart(e) {
-    if (!enabled.value || settling.value || dropping.value || e.defaultPrevented) return;
+    if (!enabled.value || settling.value || e.defaultPrevented) return;
     const touch = e.touches[0];
     startX = touch.clientX;
     startY = touch.clientY;
@@ -80,7 +79,7 @@ export function usePullToDismiss({ enabled, slide = ref(true), onDismiss }) {
           if (e.cancelable) e.preventDefault();
           tracking = false;
           endedAt = Date.now();
-          drop();
+          onSwipe();
           return;
         }
         dragging.value = true;
@@ -117,15 +116,6 @@ export function usePullToDismiss({ enabled, slide = ref(true), onDismiss }) {
     }, SETTLE_MS);
   }
 
-  // Down and out, then the dismissal — once only.
-  function drop() {
-    if (dropping.value || !enabled.value) return;
-    dropping.value = true;
-    offset.value = DROP_PX;
-    // Left faded where it went: the leave that follows has nothing to show.
-    timer.setTimeout(onDismiss, DROP_MS);
-  }
-
   function onClickCapture(e) {
     if (Date.now() - endedAt < CLICK_GUARD_MS) {
       e.stopPropagation();
@@ -135,14 +125,9 @@ export function usePullToDismiss({ enabled, slide = ref(true), onDismiss }) {
 
   return {
     offset,
-    // A dropping view uncovers what is under it whole, however little it moved.
-    progress: computed(() => (dropping.value ? 1 : Math.min(1, offset.value / height.value))),
-    dropping,
-    active: computed(() => dragging.value || settling.value || dropping.value),
-    timing: computed(() => {
-      if (dropping.value) return `${DROP_MS}ms var(--easeOutCubic)`;
-      return settling.value ? `${SETTLE_MS}ms var(--easeInOutCubic)` : null;
-    }),
+    progress: computed(() => Math.min(1, offset.value / height.value)),
+    active: computed(() => dragging.value || settling.value),
+    timing: computed(() => (settling.value ? `${SETTLE_MS}ms var(--easeInOutCubic)` : null)),
     onTouchStart,
     onTouchMove,
     onTouchEnd,

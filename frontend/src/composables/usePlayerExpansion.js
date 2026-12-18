@@ -103,12 +103,13 @@ export function useExpandedView(source) {
 
 /**
  * Provided by BrowserSourceViews to the players it mounts: the way back to the
- * navigation (the full player's cover and pull down), the pull down under way
+ * navigation (the full player's cover and pull down), the same way back
+ * leaving down (`drop`, the kiosk's swipe), the pull down under way
  * (`pull({ progress, timing } | null)`, so the navigation draws itself under the
  * player), whether the title (the album) has a page to open there, and the
  * artist line's names (`{ name, link }`). A full player with nothing provided
  * has none of it — it is the only view of its source.
- * `{ back, pull, canOpenAlbum, artists }`, the last two as refs.
+ * `{ back, drop, pull, canOpenAlbum, artists }`, the last two as refs.
  */
 export const PLAYER_NAVIGATION = Symbol('playerNavigation');
 

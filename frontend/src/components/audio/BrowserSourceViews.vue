@@ -23,10 +23,13 @@
          dark as a modal's at rest, clear once the player is out. -->
     <div v-if="pullState" class="browser-view browser-veil" aria-hidden="true" :style="veilStyle" />
 
+    <!-- A drop (the kiosk's swipe) leaves down on the same token, where every
+         other way back rises (swapOut reads data-leave-to). -->
     <Transition name="audio-content" @enter="swapIn" @leave="swapOut" @after-enter="onOverlayEntered"
-      @after-leave="playerOnScreen = false">
+      @after-leave="onPlayerLeft">
       <AudioPlayerFull v-if="playerShown" class="browser-view browser-player" :source="source"
         data-leave-token="--transition-player-leave"
+        :data-leave-to="leavingDown ? '--source-drop-to' : undefined"
         @title-click="openInNavigation('title-click')"
         @secondary-click="openInNavigation('secondary-click', $event)">
         <template v-if="$slots['transport-end']" #transport-end="slotProps">
@@ -132,8 +135,23 @@ const recedeStyle = computed(() => {
   };
 });
 
+// The kiosk's swipe: the same leave as back, heading down. Set and drawn
+// before the player is unmounted, since a leaving element is never patched.
+const leavingDown = ref(false);
+async function drop() {
+  leavingDown.value = true;
+  await nextTick();
+  collapse();
+}
+
+function onPlayerLeft() {
+  playerOnScreen.value = false;
+  leavingDown.value = false;
+}
+
 provide(PLAYER_NAVIGATION, {
   back: collapse,
+  drop,
   pull: (state) => { pullState.value = state; },
   canOpenAlbum: computed(() => props.canOpenAlbum),
   artists: computed(() => props.artists)

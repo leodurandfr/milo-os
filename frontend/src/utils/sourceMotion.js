@@ -156,14 +156,16 @@ function riseWhenRendered(root, from, timing) {
 }
 
 // The rise a view leaves on, unless it names its own token (`data-leave-token`):
-// the full player leaving for its navigation.
+// the full player leaving for its navigation. And where it heads, unless it
+// names its own end (`data-leave-to`): the full player dropping, down.
 const LEAVE = '--transition-source-leave';
+const LEAVE_TO = '--source-rise-to';
 
 /** @leave of the `audio-content` swap: the parts leaving rise away, held there until gone. */
 export function swapOut(root) {
   leaving.add(root);
   const timing = transitionTiming(root.dataset?.leaveToken ?? LEAVE);
-  const to = end('--source-rise-to');
+  const to = end(root.dataset?.leaveTo ?? LEAVE_TO);
   if (!timing || !to) return;
   const held = animate(heading(root, to), { ...timing, fill: 'forwards' }, true);
   requestAnimationFrame(() => requestAnimationFrame(() => playHeld(held)));
