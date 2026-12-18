@@ -31,6 +31,10 @@ WAKE_FADE_S = 0.15
 # One backlight write per step at most: a shell (plus milo-brightness-7 on the
 # 7" panel, whose 11 levels give it fewer steps than this anyway).
 FADE_STEP_S = 0.05
+# How often a physical control retries a panel that refused its last write:
+# each try is a shell, and a turn of the knob asks every millisecond. The kiosk
+# pings on a touch at the same pace at most.
+CONTROL_RETRY_S = 2.0
 # The eye reads luminance roughly as its 1/2.2 power, so the duty cycle is the
 # perceived brightness raised to 2.2 — without it a linear duty-cycle ramp
 # looks like a slow dim that drops out at the end.
@@ -155,8 +159,10 @@ class ScreenController:
         self._refusal_reported = False
         self.running = False
         # The wake a physical control started, not done yet: the next detent
-        # spawns no second one.
+        # spawns no second one. And when it started, so a panel that refuses
+        # writes is retried at the kiosk's pace, not at the knob's.
         self._control_wake: Optional[asyncio.Task] = None
+        self._control_wake_at = float("-inf")
         # A session is live on the selected source: the screen stays awake.
         self.session_live = False
         # Set by a scale change made on the kiosk itself, taken once by the
@@ -418,7 +424,13 @@ class ScreenController:
         return True
 
     async def _fade_to_sleep(self, duration_s: float) -> bool:
-        """Dim the panel to dark along an ease-in cubic; True once it is dark."""
+        """Dim the panel to dark along an ease-in cubic; True once it is dark.
+
+        A wake still rising ends at its next step: the two would otherwise
+        write the panel up and down in turn (a turn of the knob just before
+        the IR remote's MENU long-press).
+        """
+        self._fade_generation += 1
         self._fading = True
         try:
             start_level = self._map_brightness_value(self.brightness_on)
@@ -524,13 +536,23 @@ class ScreenController:
         every millisecond and the remotes' readers must keep their device read,
         so the wake's fade runs as its own task. One at a time: every detent of
         a turn lands here, a millisecond apart, before the rise's first write
-        has made the panel lit.
+        has made the panel lit. Nothing once the controller is cleaned up: the
+        remotes and the knob are torn down after it, and a wake spawned then
+        would write the backlight as the backend exits.
         """
-        self.last_activity_time = monotonic()
+        if not self.running:
+            return
+        now = monotonic()
+        self.last_activity_time = now
         if self.screen_on and not self._fading and not self._refusal_reported:
+            return
+        # A panel refusing writes is retried, lit or dark, at the pace of the
+        # kiosk's touch pings: each wake would fail at its first write.
+        if self._refusal_reported and now - self._control_wake_at < CONTROL_RETRY_S:
             return
         if self._control_wake is not None and not self._control_wake.done():
             return
+        self._control_wake_at = now
         self._control_wake = self._bg.spawn(self._wake(), label="wake_on_control")
 
     async def _wake(self) -> None:

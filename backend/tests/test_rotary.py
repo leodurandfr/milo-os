@@ -230,6 +230,8 @@ class TestContactBounce:
         rot.clock.now += RotaryVolumeController.DEBOUNCE_TIME / 2
         assert _edge(rot, clk=0, dt=1) is True, "a bounce still counts as activity"
         assert rot.deltas == [STEP_DB], "but it must not move the volume again"
+        # Nor wake the screen: a noisy line would keep it lit for good.
+        assert rot.controller.screen_controller.on_local_control.call_count == 1
 
     def test_an_edge_past_the_window_is_a_step_again(self, rot):
         rot.controller.last_clk = 0

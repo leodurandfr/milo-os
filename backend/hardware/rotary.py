@@ -91,7 +91,10 @@ class RotaryVolumeController:
                 now = monotonic()
                 if rotated or pressed:
                     last_activity = now
-                    # The knob is on the unit: whoever turns it is in front of the screen.
+                if pressed:
+                    # The knob is on the unit: whoever uses it is in front of
+                    # the screen. A turn wakes it from _check_rotation, on a
+                    # step only, so a bounce or a noisy line never does.
                     self.screen_controller.on_local_control()
                 idle = now - last_activity > self.ACTIVE_WINDOW_S
                 await asyncio.sleep(self.IDLE_POLL_S if idle else self.ACTIVE_POLL_S)
@@ -113,6 +116,7 @@ class RotaryVolumeController:
             step = self.volume_service.volume_config.step_rotary_db
 
             self._volume.accumulate(step if dt_state != clk_state else -step)
+            self.screen_controller.on_local_control()
 
             self._last_adjustment_time = current_time
 

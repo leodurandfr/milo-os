@@ -499,9 +499,20 @@ class TestAPhysicalControl:
     readers that cannot wait for the panel: the rotary reads its GPIO every
     millisecond, and every detent of a turn reaches the screen."""
 
+    @pytest.fixture(autouse=True)
+    def running(self, controller):
+        controller.running = True
+
     @staticmethod
     def _written(shell):
         return [call.args[0] for call in shell.call_args_list]
+
+    @staticmethod
+    def _wakes_in_flight():
+        return [
+            task for task in asyncio.all_tasks()
+            if task.get_name().endswith("wake_on_control") and not task.done()
+        ]
 
     async def test_on_a_lit_panel_it_writes_nothing_and_restarts_the_countdown(self, controller):
         controller.screen_on = True
@@ -581,6 +592,85 @@ class TestAPhysicalControl:
 
         assert self._written(shell)[-1] == controller.screen_on_cmd
         assert controller.sleeping is False
+
+    async def test_a_burst_of_detents_on_a_dark_panel_starts_one_wake(self, controller):
+        """The detents of a turn arrive a millisecond apart, before the first
+        write lights the panel: one task, not one per detent."""
+        controller.screen_on = False
+        with patch("asyncio.create_subprocess_shell", return_value=_make_proc()), \
+                patch("asyncio.sleep", new=AsyncMock()):
+            for _ in range(20):
+                controller.on_local_control()
+            assert len(self._wakes_in_flight()) == 1
+            await controller._control_wake
+
+    async def test_a_panel_that_refuses_is_retried_at_the_kiosks_pace(self, controller):
+        """Each wake on a refusing panel is one refused shell: at the knob's
+        pace, a turn of a second ran some fifty of them."""
+        clock = [1000.0]
+        controller.screen_on = False
+        with patch("backend.hardware.screen.monotonic", side_effect=lambda: clock[0]), \
+                patch("asyncio.create_subprocess_shell",
+                      return_value=_make_proc(returncode=1)) as shell, \
+                patch("asyncio.sleep", new=AsyncMock()):
+            for _ in range(50):
+                controller.on_local_control()
+                if controller._control_wake is not None:
+                    await controller._control_wake
+                clock[0] += 0.02
+            assert shell.call_count == 1, "one second of turning, one try"
+
+            clock[0] += 2.0
+            controller.on_local_control()
+            await controller._control_wake
+            assert shell.call_count == 2, "past the pace, the panel is tried again"
+
+    async def test_after_cleanup_nothing_is_woken(self, controller):
+        """The knob and the remotes are torn down after the screen: a press
+        then must not write the backlight as the backend exits."""
+        controller.screen_on = False
+        await controller.cleanup()
+        with patch("asyncio.create_subprocess_shell", return_value=_make_proc()) as shell, \
+                patch("asyncio.sleep", new=AsyncMock()):
+            controller.on_local_control()
+            spawned = self._wakes_in_flight()
+            for task in spawned:
+                await task
+        assert spawned == []
+        shell.assert_not_called()
+
+    async def test_a_sleep_asked_during_the_rise_ends_it(self, controller):
+        """A turn of the knob just before the IR remote's MENU long-press:
+        the rise and the fade to sleep wrote the panel up and down in turn."""
+        controller.screen_on = False
+        real_sleep = asyncio.sleep
+        sleeps = []
+
+        async def menu_held_during_the_rise(_delay):
+            # Once the rise's first step lit the panel: force_sleep leaves a
+            # dark one alone.
+            if controller.screen_on and not sleeps:
+                sleeps.append(asyncio.ensure_future(controller.force_sleep()))
+            await real_sleep(0)
+
+        with patch("asyncio.create_subprocess_shell", return_value=_make_proc()) as shell, \
+                patch("asyncio.sleep", new=AsyncMock(side_effect=menu_held_during_the_rise)):
+            controller.on_local_control()
+            await controller._control_wake
+            await sleeps[0]
+
+        levels = [
+            0 if cmd == controller.screen_off_cmd else int(re.search(r"-b (\d+)", cmd).group(1))
+            for cmd in self._written(shell)
+        ]
+        # The fade to sleep opens at the full level and only goes down: a write
+        # at or above the one before it is the rise, still writing.
+        sleep = levels[levels.index(controller._map_brightness_value(controller.brightness_on)):]
+        assert all(later < earlier for earlier, later in zip(sleep, sleep[1:])), (
+            f"the rise wrote again once the fade to sleep had begun: {levels}"
+        )
+        assert levels[-1] == 0
+        assert controller.sleeping is True
 
 
 class TestInitializeReportsThePanel:
