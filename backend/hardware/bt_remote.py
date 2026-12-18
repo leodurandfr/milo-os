@@ -85,8 +85,10 @@ class BtRemoteController:
     """
 
     def __init__(self, volume_service, state_machine, settings_service, *,
-                 systemd_manager, bluetooth_service):
+                 systemd_manager, bluetooth_service, screen_controller):
         self.volume_service = volume_service
+        # A key of the remote lights the screen, as a touch does.
+        self.screen_controller = screen_controller
         self.state_machine = state_machine
         self.settings_service = settings_service
         # The Bluetooth source stops bluetoothd on its way out whenever the
@@ -983,6 +985,7 @@ class BtRemoteController:
                     continue
 
                 logger.debug("BT HID key: code=%d -> action=%s", event.code, action)
+                self.screen_controller.on_local_control()
 
                 if action == "click":
                     await self._dispatcher.on_click()

@@ -322,6 +322,11 @@ class IrRemoteController:
                 async for event in device.async_read_loop():
                     if event.type != evdev.ecodes.EV_KEY:
                         continue
+                    # Any key but MENU lights the screen, as a touch does. MENU
+                    # waits for its resolution: held, it puts the screen to
+                    # sleep, and a wake on its press would light it first.
+                    if event.value in (1, 2) and event.code != evdev.ecodes.KEY_HOMEPAGE:
+                        self.screen_controller.on_local_control()
                     if event.value == 1 and event.code in transport_keys:
                         try:
                             transport.put_nowait(event.code)
@@ -417,12 +422,15 @@ class IrRemoteController:
                 # Sleep first so the screen-off feedback is immediate; the
                 # source transition (slower — stops systemd units) runs
                 # after. Transitioning to NONE never wakes the screen
-                # because the wake path only fires when a session opens.
+                # because the wake path only fires when a session opens, and
+                # a held MENU is the one key that does not count as a wake.
                 await self.screen_controller.force_sleep()
                 await self.state_machine.transition_to_source(AudioSource.NONE)
             elif count >= 2:
+                self.screen_controller.on_local_control()
                 await self.state_machine.transition_to_source(AudioSource.NONE)
             elif count == 1:
+                self.screen_controller.on_local_control()
                 next_source = await self._next_audio_source_in_dock_order()
                 if next_source is not None:
                     await self.state_machine.transition_to_source(next_source)

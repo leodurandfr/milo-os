@@ -32,8 +32,9 @@ class RotaryVolumeController:
     IDLE_POLL_S = 0.016  # ~16ms at rest (detent pulses at hand speed last longer, so the first edge is still caught)
     ACTIVE_WINDOW_S = 2.0  # keep fast polling this long after the last activity
 
-    def __init__(self, volume_service, state_machine, clk_pin=22, dt_pin=27, sw_pin=23):
+    def __init__(self, volume_service, state_machine, screen_controller, clk_pin=22, dt_pin=27, sw_pin=23):
         self.volume_service = volume_service
+        self.screen_controller = screen_controller
         self.CLK = clk_pin
         self.DT = dt_pin
         self.SW = sw_pin
@@ -90,6 +91,8 @@ class RotaryVolumeController:
                 now = monotonic()
                 if rotated or pressed:
                     last_activity = now
+                    # The knob is on the unit: whoever turns it is in front of the screen.
+                    self.screen_controller.on_local_control()
                 idle = now - last_activity > self.ACTIVE_WINDOW_S
                 await asyncio.sleep(self.IDLE_POLL_S if idle else self.ACTIVE_POLL_S)
             except Exception as e:

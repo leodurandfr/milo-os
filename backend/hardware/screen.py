@@ -154,6 +154,9 @@ class ScreenController:
         # every ERROR reaches the UI as a banner.
         self._refusal_reported = False
         self.running = False
+        # The wake a physical control started, not done yet: the next detent
+        # spawns no second one.
+        self._control_wake: Optional[asyncio.Task] = None
         # A session is live on the selected source: the screen stays awake.
         self.session_live = False
         # Set by a scale change made on the kiosk itself, taken once by the
@@ -509,6 +512,26 @@ class ScreenController:
         light the panel unless it is lit already."""
         self.last_activity_time = monotonic()
         await self._wake()
+
+    def on_local_control(self) -> None:
+        """A physical control of the unit was used — the rotary encoder, the IR
+        remote, the Bluetooth remote: restart the countdown, and light the
+        panel unless it is lit already, as a touch does. Only someone in the
+        room can turn the knob or aim a remote; a phone's or a Mac's slider
+        never comes this way, as a remote browser's touch wakes nothing.
+
+        Synchronous, and never waits for the panel: the rotary reads its GPIO
+        every millisecond and the remotes' readers must keep their device read,
+        so the wake's fade runs as its own task. One at a time: every detent of
+        a turn lands here, a millisecond apart, before the rise's first write
+        has made the panel lit.
+        """
+        self.last_activity_time = monotonic()
+        if self.screen_on and not self._fading and not self._refusal_reported:
+            return
+        if self._control_wake is not None and not self._control_wake.done():
+            return
+        self._control_wake = self._bg.spawn(self._wake(), label="wake_on_control")
 
     async def _wake(self) -> None:
         """Light the panel, announcing it only when it was dark and took it.

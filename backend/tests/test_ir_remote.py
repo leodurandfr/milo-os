@@ -284,6 +284,27 @@ class TestMenuHold:
         )
 
     @pytest.mark.asyncio
+    async def test_a_hold_puts_the_screen_to_sleep_without_lighting_it(self):
+        controller = _menu_controller(["spotify", "radio"], AudioSource.SPOTIFY)
+        controller._register_menu_click()
+        await asyncio.sleep(MENU_CLICK_WINDOW + 0.1)
+        controller.screen_controller.force_sleep.assert_awaited_once()
+        controller.screen_controller.on_local_control.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("taps", [1, 2])
+    async def test_a_tap_lights_the_screen(self, taps):
+        """A tap switches the source (or to none): the screen lights to show
+        where the unit went, as for any other key."""
+        controller = _menu_controller(["spotify", "radio"], AudioSource.SPOTIFY)
+        for _ in range(taps):
+            controller._register_menu_click()
+            controller._menu_pressed = False
+        await asyncio.sleep(MENU_CLICK_WINDOW + 0.1)
+        controller.screen_controller.on_local_control.assert_called_once_with()
+        controller.screen_controller.force_sleep.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_release_before_window_fires_cycle_not_sleep(self):
         controller = _menu_controller(
             ["spotify", "radio"], AudioSource.SPOTIFY
@@ -572,6 +593,29 @@ class TestRuntimeEventFilter:
             _event(evdev.ecodes.EV_KEY, evdev.ecodes.KEY_PLAYPAUSE, 1),
         ], until=lambda: command.await_count == 1)
         command.assert_awaited_once_with("playpause", {})
+
+    @pytest.mark.asyncio
+    async def test_a_volume_key_and_its_autorepeat_each_light_the_screen(self):
+        """The remote is aimed from inside the room: the screen lights as for a
+        touch, and stays lit while VOL is held."""
+        controller = _runtime_controller()
+        await self._drive(controller, [
+            _event(evdev.ecodes.EV_KEY, evdev.ecodes.KEY_VOLUMEUP, 1),
+            _event(evdev.ecodes.EV_KEY, evdev.ecodes.KEY_VOLUMEUP, 2),
+            _event(evdev.ecodes.EV_KEY, evdev.ecodes.KEY_VOLUMEUP, 0),
+        ])
+        assert controller.screen_controller.on_local_control.call_count == 2
+
+    @pytest.mark.asyncio
+    async def test_a_menu_press_does_not_light_the_screen_before_it_resolves(self):
+        """Held, MENU puts the screen to sleep: a wake on its press would light
+        the panel first, and a wake still rising makes force_sleep a no-op."""
+        controller = _runtime_controller()
+        await self._drive(controller, [
+            _event(evdev.ecodes.EV_KEY, evdev.ecodes.KEY_HOMEPAGE, 1),
+        ])
+        controller.screen_controller.on_local_control.assert_not_called()
+        controller._cancel_menu_click_timer()
 
     @pytest.mark.asyncio
     async def test_a_press_the_source_refuses_is_logged_as_the_ir_remotes(self, caplog):

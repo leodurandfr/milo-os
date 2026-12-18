@@ -55,6 +55,7 @@ def _create_rotary_controller():
     return _import("backend.hardware.rotary", "RotaryVolumeController")(
         volume_service=get_service("volume_service"),
         state_machine=get_service("audio_state_machine"),
+        screen_controller=get_service("screen_controller"),
         clk_pin=clk, dt_pin=dt, sw_pin=sw
     )
 
@@ -149,7 +150,8 @@ def _create_service(name: str) -> Any:
             state_machine=get_service("audio_state_machine"),
             settings_service=get_service("settings_service"),
             systemd_manager=get_service("systemd_manager"),
-            bluetooth_service=get_service("bluetooth_source").bluetooth_service
+            bluetooth_service=get_service("bluetooth_source").bluetooth_service,
+            screen_controller=get_service("screen_controller")
         ),
         "ir_remote_controller": lambda: _import("backend.hardware.ir_remote", "IrRemoteController")(
             volume_service=get_service("volume_service"),

@@ -192,6 +192,7 @@ def bt(monkeypatch):
     controller = bt_remote_module.BtRemoteController(
         volume_service, state_machine, settings,
         systemd_manager=systemd, bluetooth_service="bluetooth.service",
+        screen_controller=MagicMock(),
     )
     bluez._controller = controller
 
@@ -695,7 +696,23 @@ async def test_a_volume_key_reaches_the_volume_service(bt, keycode, expected_db)
 
 
 @pytest.mark.asyncio
+async def test_a_mapped_key_lights_the_screen(bt):
+    """A remote is pressed from inside the room: the screen must light as it
+    does for a touch, or the volume it changed is drawn on a dark panel."""
+    bt.controller.running = True
+    device = await connect_remote(bt)
+
+    await device.events.put(key_event(115))
+    await asyncio.sleep(0.05)
+
+    bt.controller.screen_controller.on_local_control.assert_called_once_with()
+    await bt.controller._stop_scanning()
+
+
+@pytest.mark.asyncio
 async def test_an_unmapped_keycode_is_ignored(bt):
+    """Ignored whole: no volume, and no wake from a key that does nothing
+    (another HID device of the same name, a key the map leaves out)."""
     bt.controller.running = True
     device = await connect_remote(bt)
 
@@ -703,6 +720,7 @@ async def test_an_unmapped_keycode_is_ignored(bt):
     await asyncio.sleep(0.05)
 
     bt.volume_service.adjust_volume_db.assert_not_awaited()
+    bt.controller.screen_controller.on_local_control.assert_not_called()
     await bt.controller._stop_scanning()
 
 

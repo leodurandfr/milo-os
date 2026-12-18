@@ -494,6 +494,95 @@ class TestTheFadeToSleep:
         shell.assert_not_called()
 
 
+class TestAPhysicalControl:
+    """The knob and the two remotes light the screen as a touch does, from
+    readers that cannot wait for the panel: the rotary reads its GPIO every
+    millisecond, and every detent of a turn reaches the screen."""
+
+    @staticmethod
+    def _written(shell):
+        return [call.args[0] for call in shell.call_args_list]
+
+    async def test_on_a_lit_panel_it_writes_nothing_and_restarts_the_countdown(self, controller):
+        controller.screen_on = True
+        controller.last_activity_time = monotonic() - 60
+        with patch("asyncio.create_subprocess_shell", return_value=_make_proc()) as shell:
+            controller.on_local_control()
+            await asyncio.sleep(0)
+        shell.assert_not_called()
+        controller.state_machine.broadcast.assert_not_awaited()
+        assert monotonic() - controller.last_activity_time < 5
+
+    async def test_on_a_dark_panel_it_lights_it_without_making_the_caller_wait(self, controller):
+        controller.screen_on = False
+        with patch("asyncio.create_subprocess_shell", return_value=_make_proc()) as shell, \
+                patch("asyncio.sleep", new=AsyncMock()):
+            assert controller.on_local_control() is None
+            shell.assert_not_called()
+            await controller._control_wake
+        assert self._written(shell)[-1] == controller.screen_on_cmd
+        assert controller.sleeping is False
+
+    async def test_a_turn_lights_the_panel_in_one_rise(self, controller):
+        """Every detent of the turn arrives during the rise it started: the
+        panel must still climb as for one touch, announced once, rather than
+        jump to its level or flicker between several rises."""
+        controller.screen_on = False
+        with patch("asyncio.create_subprocess_shell", return_value=_make_proc()) as shell, \
+                patch("asyncio.sleep", new=AsyncMock()):
+            await controller.on_touch_detected()
+        one_rise = self._written(shell)
+        assert len(one_rise) > 1
+
+        controller.screen_on = False
+        controller._fade_level = 0
+        controller.state_machine.broadcast.reset_mock()
+
+        real_sleep = asyncio.sleep
+        wakes = set()
+
+        async def detent_at_every_step(_delay):
+            # A turn of a few detents, one per step: unbounded, wakes that
+            # restart one another would never end.
+            if len(wakes) < 6:
+                controller.on_local_control()
+                wakes.add(controller._control_wake)
+            # A step's sleep lets every other task run, a wake just spawned too.
+            await real_sleep(0)
+
+        with patch("asyncio.create_subprocess_shell", return_value=_make_proc()) as shell, \
+                patch("asyncio.sleep", new=AsyncMock(side_effect=detent_at_every_step)):
+            controller.on_local_control()
+            controller.on_local_control()
+            wakes.add(controller._control_wake)
+            while not all(wake.done() for wake in wakes):
+                await asyncio.gather(*wakes)
+        assert self._written(shell) == one_rise
+        assert controller.state_machine.broadcast.await_count == 1
+
+    async def test_during_the_fade_to_sleep_it_lights_the_panel_back(self, controller):
+        controller.screen_on = True
+        steps = []
+        wakes = []
+        real_sleep = asyncio.sleep
+
+        async def turned_midway(_delay):
+            steps.append(_delay)
+            if len(steps) == 4:
+                controller.on_local_control()
+                wakes.append(controller._control_wake)
+                # The fade sleeps between its steps: the wake runs meanwhile.
+                await real_sleep(0)
+
+        with patch("asyncio.create_subprocess_shell", return_value=_make_proc()) as shell, \
+                patch("asyncio.sleep", new=AsyncMock(side_effect=turned_midway)):
+            assert await controller._fade_to_sleep(2.5) is False
+            await wakes[0]
+
+        assert self._written(shell)[-1] == controller.screen_on_cmd
+        assert controller.sleeping is False
+
+
 class TestInitializeReportsThePanel:
     """`initialize` used to answer True over a dropped `_screen_cmd`.
 

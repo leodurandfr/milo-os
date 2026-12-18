@@ -17,7 +17,7 @@ a unit, which is exactly why the decode has to be pinned here.
 """
 import asyncio
 import types
-from unittest.mock import AsyncMock
+from unittest.mock import Mock, AsyncMock
 
 import pytest
 
@@ -134,7 +134,7 @@ def rot(gpio, clock, monkeypatch):
     )
     controller = RotaryVolumeController(
         volume_service, state_machine=types.SimpleNamespace(),
-        clk_pin=CLK, dt_pin=DT, sw_pin=SW,
+        screen_controller=Mock(), clk_pin=CLK, dt_pin=DT, sw_pin=SW,
     )
     deltas = []
     monkeypatch.setattr(controller._volume, "accumulate", deltas.append)
@@ -480,6 +480,28 @@ class TestTheAdaptivePollingLoop:
             RotaryVolumeController.ACTIVE_POLL_S,
         ]
 
+    async def test_a_turn_or_a_press_lights_the_screen_and_a_still_knob_does_not(
+        self, rot, monkeypatch
+    ):
+        """The knob is on the unit: whoever uses it is in front of the screen,
+        which must not stay dark over the volume bar the turn draws. A knob at
+        rest must not keep the screen awake for good."""
+        wakes = rot.controller.screen_controller.on_local_control
+        rot.controller.last_clk = 0
+        rot.gpio.levels[CLK] = 0
+
+        def turn_then_press(tick):
+            if tick == 2:
+                rot.gpio.levels[CLK] = 1
+            if tick == 4:
+                rot.gpio.levels[SW] = 0
+
+        await self._run(rot, monkeypatch, ticks=1, advance=0.5)
+        assert wakes.call_count == 0
+
+        await self._run(rot, monkeypatch, ticks=5, advance=0.5, between=turn_then_press)
+        assert wakes.call_count == 2, "one edge, then one press"
+
     async def test_a_failing_read_does_not_kill_the_loop(self, rot, monkeypatch, caplog):
         """One bad read must not leave the knob dead until the next reboot."""
         rot.gpio.read_error = OSError("transient")
@@ -505,7 +527,7 @@ async def test_a_press_the_source_refuses_is_logged_as_the_rotarys(caplog):
     )
     controller = RotaryVolumeController(
         types.SimpleNamespace(), state_machine=state_machine,
-        clk_pin=CLK, dt_pin=DT, sw_pin=SW,
+        screen_controller=Mock(), clk_pin=CLK, dt_pin=DT, sw_pin=SW,
     )
 
     await controller._dispatcher.dispatch_play_pause()
@@ -528,7 +550,7 @@ async def test_a_turn_of_the_knob_asks_the_screens_for_the_bar(gpio, clock):
     )
     controller = RotaryVolumeController(
         volume_service, state_machine=types.SimpleNamespace(),
-        clk_pin=CLK, dt_pin=DT, sw_pin=SW,
+        screen_controller=Mock(), clk_pin=CLK, dt_pin=DT, sw_pin=SW,
     )
     controller.last_clk = 0
     gpio.levels[CLK] = 1
