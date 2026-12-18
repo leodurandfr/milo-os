@@ -533,6 +533,14 @@ onUnmounted(() => {
   flex-direction: column;
   touch-action: pan-y;
   transition: none;
+  /* Scrolled on the compositor. Left to itself, Chromium kept this scroller
+     on the main thread (a transparent scroller, for its text's subpixel
+     antialiasing) and repainted the page at every frame of a scroll, the
+     panes' rims and all. Measured on the kiosk, a wheel gesture down a long
+     settings page: Updates lost 36-43 frames of ~92, Multiroom 16-21 of ~64,
+     Web radio 7-13 of ~81, Display 5-7 of ~86 — and none on any of them
+     since. */
+  will-change: scroll-position;
 }
 
 .modal-content-inner {
