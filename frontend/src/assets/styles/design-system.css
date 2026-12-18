@@ -1467,5 +1467,5 @@
     --source-rise-from: translateY(var(--space-06)) scale(0.98);
     --source-rise-to: translateY(calc(-1 * var(--space-06))) scale(0.98);
     /* The full player dropped by the kiosk's swipe: down, after the finger. */
-    --source-drop-to: translateY(var(--space-09));
+    --source-drop-to: translateY(calc(2 * var(--space-09)));
 }
