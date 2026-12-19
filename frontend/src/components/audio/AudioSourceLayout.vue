@@ -42,7 +42,6 @@
           :icon="headerIcon"
           :actions-key="headerActionsKey"
           :title-muted="headerTitleMuted"
-          pane
           @back="$emit('header-back')"
         >
           <template #actions>

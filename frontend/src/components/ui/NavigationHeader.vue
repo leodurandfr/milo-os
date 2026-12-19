@@ -1,6 +1,6 @@
 <!-- frontend/src/components/ui/NavigationHeader.vue -->
 <template>
-  <div class="navigation-header" :class="{ 'has-back': showBack, 'navigation-header--pane glass-pane': glass || pane }">
+  <div class="navigation-header" :class="{ 'has-back': showBack, 'navigation-header--modal glass-pane': glass }">
     <!-- Content container with fixed height -->
     <div ref="headerContentRef" class="header-content">
       <Transition name="header-fade" @before-leave="pinWidth" @before-enter="unpinWidth">
@@ -72,12 +72,6 @@ const props = defineProps({
   titleMuted: {
     type: Boolean,
     default: false
-  },
-  // A pane of glass outside a modal too (a source's page), with no blur:
-  // what is behind it shows through its tone, as on a modal's veil.
-  pane: {
-    type: Boolean,
-    default: false
   }
 });
 
@@ -142,9 +136,8 @@ function unpinWidth(el) {
   overflow-anchor: none;
 }
 
-/* In a modal it is a pane of glass, as its sections are (useModalGlass),
-   and so it is where its caller asks for one (pane). */
-.navigation-header--pane {
+/* In a modal it is a pane of glass, as its sections are (useModalGlass). */
+.navigation-header--modal {
   background: var(--color-pane);
 }
 
