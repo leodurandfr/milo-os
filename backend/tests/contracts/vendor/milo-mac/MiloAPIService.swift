@@ -500,6 +500,12 @@ final class MiloAPIService: Sendable {
         return "http://\(hostToUse):\(port)"
     }
 
+    /// Milō's web interface, at the address the app already talks to (the resolved IPv4 when
+    /// there is one), for `WebInterfaceWindowPresenter`.
+    var webInterfaceURL: URL? {
+        URL(string: baseURL + "/")
+    }
+
     /// Builds the URL using the IPv4 address when available
     private func buildURL(path: String) -> URL? {
         URL(string: baseURL + path)
