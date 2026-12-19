@@ -14,6 +14,7 @@ export const getEventX = (e) => e.type.includes('touch') || e.pointerType === 't
 /**
  * Dock drag/gesture composable — handles all pointer events for:
  * - Main dock show/hide via vertical swipe (velocity-adaptive threshold)
+ * - Scroll-away: the page scrolled by hand under the open dock
  * - Additional-apps panel swipe-to-close
  * - Click-outside detection
  * - Gesture movement tracking (shared with volume hold)
@@ -28,6 +29,7 @@ export const getEventX = (e) => e.type.includes('touch') || e.pointerType === 't
  * @param {Function} options.onShow - called when swipe-up opens the dock
  * @param {Function} options.onHide - called when swipe-down closes the dock
  * @param {Function} options.onTapOutside - called on every click outside the dock and the overlays, whether the dock is open or not
+ * @param {Function} options.onScrollAway - called when a hand scrolls the page under the open dock
  * @param {Function} options.onCloseAdditionalApps - called when additional panel swiped down
  * @param {Function} options.onVolumeHoldEnd - called when movement exceeds threshold, and on every pointerup
  * @param {Function} options.onHoldCancel - called on every pointercancel: the browser took the pointer, so the press is abandoned
@@ -43,12 +45,19 @@ export function useDockDrag({
   onShow,
   onHide,
   onTapOutside,
+  onScrollAway,
   onCloseAdditionalApps,
   onVolumeHoldEnd,
   onHoldCancel,
   onResetHideTimer,
 }) {
   const MOVE_THRESHOLD = 10;
+  // How far around the open dock a swipe down still closes it.
+  const NEAR_DOCK_MARGIN_PX = 24;
+  // How far a hand scrolls the page before the open dock gets out of the way —
+  // under the swipe's own 30 px, so a pull started in the margin, which
+  // scrolls the page as it goes, ends the same way whichever comes first.
+  const SCROLL_AWAY_PX = 24;
 
   // Reactive state (used in template bindings)
   const isDragging = ref(false);
@@ -147,11 +156,63 @@ export function useDockDrag({
     return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
   };
 
+  // Is the gesture within reach of the open dock? Its box grown by
+  // NEAR_DOCK_MARGIN_PX on the sides and above, and down to the bottom edge —
+  // the gap the dock rides above (--dock-raise) is where a swipe down starts
+  // most often, and nothing else answers a touch there.
+  const pointNearDock = (e) => {
+    const el = dock.value;
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    const x = getEventX(e);
+    const y = getEventY(e);
+    return x >= rect.left - NEAR_DOCK_MARGIN_PX && x <= rect.right + NEAR_DOCK_MARGIN_PX
+      && y >= rect.top - NEAR_DOCK_MARGIN_PX;
+  };
+
+  // === Scroll away ===
+  // The page scrolled by a hand while the dock is open puts the dock away, as a
+  // browser's toolbar does: the scroll is never held for it. Only a scroll that
+  // follows a touch or a wheel outside the dock counts — a programmatic one
+  // (a list brought into view, the player bar's carousel) is not the user's.
+  // Measured per scroller, from where it stood at its first scroll event since
+  // the hand came down.
+  let scrollArmed = false;
+  let scrollOrigins = new WeakMap();
+
+  // Armed once per hand: a trackpad sends a stream of wheel events, and each
+  // re-arming would move the origins along with the scroll. The next touch or
+  // click disarms it first (onDocumentDragStart).
+  const armScrollAway = (e) => {
+    if (scrollArmed || !isVisible.value) return;
+    if (dockContainer.value?.contains(e.target)) return;
+    scrollArmed = true;
+    scrollOrigins = new WeakMap();
+  };
+
+  const onPageScroll = (e) => {
+    if (!scrollArmed || !isVisible.value) return;
+    const el = e.target === document ? document.scrollingElement : e.target;
+    if (!el || dockContainer.value?.contains(el)) return;
+    const origin = scrollOrigins.get(el);
+    if (!origin) {
+      scrollOrigins.set(el, { top: el.scrollTop, left: el.scrollLeft });
+      return;
+    }
+    const moved = Math.max(Math.abs(el.scrollTop - origin.top), Math.abs(el.scrollLeft - origin.left));
+    if (moved >= SCROLL_AWAY_PX) {
+      scrollArmed = false;
+      onScrollAway();
+    }
+  };
+
   // Document-level gesture start. No preventDefault / stopPropagation, so a plain
   // tap flows through to whatever is underneath; only a touch starting in the
-  // band, Dock hidden, has its scroll held until the finger lifts (holdScroll).
+  // band (outside the dock itself) has its scroll held until the finger lifts
+  // (holdScroll).
   const onDocumentDragStart = (e) => {
     suppressNextClick = false;
+    scrollArmed = false;
     // Document-level detection sees through z-index stacking, so ignore gestures
     // over an open modal (z 5000, above the dock) — otherwise a swipe inside one
     // would open the dock behind it and hijack the modal's own scroll. Mirrors
@@ -160,11 +221,26 @@ export function useDockDrag({
     // so it gets the same exclusion.
     if (e.target.closest('.modal-overlay, .modal-shell, .modal-scroller, .lyrics-view')) return;
 
+    armScrollAway(e);
+
     if (isVisible.value) {
-      // Dock open: allow a swipe-down-to-close begun on the dock itself (not the
-      // overflow panel, which runs its own gesture stream).
-      if (dock.value && dock.value.contains(e.target)) {
+      // Dock open: a swipe down closes it from three places — the dock itself,
+      // the band that opened it (so the gesture closes where it opened), and a
+      // margin around the dock reaching down to the glass, where a thumb aiming
+      // under the dock lands. Never from the overflow panel, which runs its
+      // own gesture stream.
+      if (e.target.closest('.additional-apps-panel')) return;
+      const onDock = !!dock.value?.contains(e.target);
+      const inBand = !onDock && pointInBand(e);
+      if (onDock || inBand || pointNearDock(e)) {
         onDragStart(e);
+        // The band holds the page still, as it does when it opens the dock;
+        // the margin does not: it is the page's, and a scroll begun there
+        // hides the dock anyway (onPageScroll).
+        if (inBand) {
+          startedInBand = true;
+          if (e.type === 'touchstart') holdScroll();
+        }
       }
       return;
     }
@@ -313,6 +389,10 @@ export function useDockDrag({
     document.addEventListener('touchmove', onDragMove, { passive: true });
     if (dragZone.value) unmarkBand = markTouchRegion(dragZone.value);
     document.addEventListener('touchend', onDragEnd);
+    document.addEventListener('wheel', armScrollAway, { passive: true });
+    // Capture: a scroll event does not bubble, and the page's scrollers are
+    // its elements as often as the document.
+    document.addEventListener('scroll', onPageScroll, { capture: true, passive: true });
     document.addEventListener('click', onDocumentClickCapture, true);
     document.addEventListener('click', onClickOutside);
     document.addEventListener('pointerup', onVolumeHoldEnd);
@@ -328,6 +408,8 @@ export function useDockDrag({
     document.removeEventListener('mouseup', onDragEnd);
     document.removeEventListener('touchmove', onDragMove);
     document.removeEventListener('touchend', onDragEnd);
+    document.removeEventListener('wheel', armScrollAway);
+    document.removeEventListener('scroll', onPageScroll, { capture: true });
     document.removeEventListener('click', onDocumentClickCapture, true);
     document.removeEventListener('click', onClickOutside);
     document.removeEventListener('pointerup', onVolumeHoldEnd);

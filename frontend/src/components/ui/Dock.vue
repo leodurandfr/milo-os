@@ -323,6 +323,9 @@ const drag = useDockDrag({
   onShow: showDock,
   onHide: hideDock,
   onTapOutside,
+  // The page scrolled under the open dock puts it away, as a tap outside does
+  // — and, like a tap, never with no source, where the dock is the way in.
+  onScrollAway: () => { if (!isIdle()) hideDock(); },
   onCloseAdditionalApps: () => closeAdditionalApps(),
   // Ends both the volume hold and the app hold — routed through drag's
   // movement-cancel and document pointerup so a swipe/scroll can't leave the

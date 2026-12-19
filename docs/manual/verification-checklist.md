@@ -103,6 +103,7 @@ clean run. Three verification passes recorded it as evidence before anyone notic
 | Schema versions | No file set aside: `journalctl -u milo-backend --since -10min \| grep "could not be read"` is empty and `ls /var/lib/milo/*.bad /var/lib/milo/spotify/*.bad` lists nothing new (an unreadable file is renamed `<name>.<stamp>.bad` and its section starts from the defaults — the unit no longer restart-loops on it) | smoke |
 | Dock | Every source enabled in Settings > Dock appears, in the configured order; disabled ones absent | targeted |
 | Dock with nothing playing | With no source active, the dock opens by itself and stays: a tap on the logo or anywhere outside it leaves it up, and it never hides after 10 s. A swipe down hides it and shows the pill, and a tap anywhere then brings it back. Opening Settings or the Equalizer from the dock hides it, and closing them brings it back with no touch. With a source playing, a tap outside hides the dock as before | targeted |
+| Dock swipe down | With a source playing and the dock open: a swipe down started on the dock, in the gap between it and the bottom edge, or just beside it hides it. A swipe down from the bottom band moves no page under it, and one beside the dock scrolls the page and hides the dock. Scrolling the page anywhere by hand hides the open dock (with no source, it stays). The overflow panel still scrolls and closes with its own swipe | targeted |
 
 ## Shared player and state machine
 
