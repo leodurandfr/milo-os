@@ -334,6 +334,12 @@
     --top-edge: var(--space-05-fixed);
     --top-line: var(--top-edge);
 
+    /* How far an iOS home-screen web app keeps its top chrome below the
+       status bar, clear of the blur iOS draws there: 0 everywhere else, and
+       set once (STANDALONE CLEARANCE, below) for the top line, a modal's top
+       and the lyrics' close button alike. */
+    --standalone-clearance: 0px;
+
 
 
     /* === CONTROLS === */
@@ -671,14 +677,13 @@
            back to the inset, then to the fixed floor. That is --top-edge, where
            the volume HUD sits; the page's first element takes 12px more air
            (--top-line): on the edge alone, the header sat tight against the
-           status bar (owner's eye, 2026-12-19). A home-screen web app takes
-           the same line as Milo-iOS's web view: it once started a whole
-           --space-05-fixed below the status bar, ~20px lower than the app. */
-        --top-edge: max(
+           status bar (owner's eye, 2026-12-19). A home-screen web app adds
+           its clearance (below). */
+        --top-edge: calc(max(
             var(--space-05-fixed),
             env(safe-area-inset-top, 0px),
             calc(2 * env(safe-area-inset-top, 0px) - 59px)
-        );
+        ) + var(--standalone-clearance));
         --top-line: calc(var(--top-edge) + var(--space-03));
 
 
@@ -719,6 +724,21 @@
 
         --font-size-mono-small: 12px;
         --line-height-mono-small: 16px;
+    }
+}
+
+
+
+/* === STANDALONE CLEARANCE ===
+   A home-screen web app on iOS draws under the status bar (black-translucent),
+   and iOS blurs the top of the page there — at scroll 0 too, and past the
+   status bar's own height. Nothing in CSS turns that blur off while the page
+   runs under the status bar, so what sits at the top is kept below it.
+   Milo-iOS's web view has no such blur and keeps the tighter line. The min()
+   leaves a web app with no status bar inset (an Android one) where it was. */
+@media (max-aspect-ratio: 4/3) and (max-width: 1023px) and (display-mode: standalone) {
+    :root {
+        --standalone-clearance: min(env(safe-area-inset-top, 0px), var(--space-05-fixed));
     }
 }
 

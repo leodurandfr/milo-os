@@ -585,7 +585,7 @@ onUnmounted(() => {
 
   .modal-overlay {
     align-items: flex-start;
-    --modal-pad-top: calc(76px + env(safe-area-inset-top, 0px) - min(env(safe-area-inset-top, 0px), var(--space-03)));
+    --modal-pad-top: calc(76px + env(safe-area-inset-top, 0px) - min(env(safe-area-inset-top, 0px), var(--space-03)) + var(--standalone-clearance));
     /* Not the top's: that one makes room for the close button floating over
        it, which the bottom has none of. Scrolled to the end, the last pane
        stops just above the home indicator rather than a whole button's height

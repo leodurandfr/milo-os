@@ -319,7 +319,7 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown));
    overlay of its own to carry that padding. */
 @media (max-aspect-ratio: 4/3) and (max-width: 1023px) {
   .lyrics-view-close {
-    top: calc(76px + env(safe-area-inset-top, 0px) - min(env(safe-area-inset-top, 0px), var(--space-03)) - var(--space-03) - 52px);
+    top: calc(76px + env(safe-area-inset-top, 0px) - min(env(safe-area-inset-top, 0px), var(--space-03)) + var(--standalone-clearance) - var(--space-03) - 52px);
     left: 50%;
     right: auto;
     transform: translateX(-50%) translateY(-24px);
