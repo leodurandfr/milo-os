@@ -14,25 +14,24 @@
     >
       <div class="thumb-frame">
         <div class="thumb">
-          <!-- Auto is both pictures, the dark one clipped on the diagonal -->
+          <!-- Auto is both pictures side by side, each its own half, as macOS draws
+               its automatic appearance -->
           <div
             v-for="look in looks(option.value)"
             :key="look"
             class="mock"
-            :class="[`mock--${look}`, { 'mock--split': option.value === 'auto' && look === 'dark' }]"
+            :class="[`mock--${look}`, { 'mock--duo': option.value === 'auto' }]"
             aria-hidden="true"
           >
-            <!-- A corner of the screen: its ground, a settings card and the
-                 dock's glass, all repainted by the theme -->
-            <div class="mock-panel">
-              <div class="mock-bar mock-bar--title"></div>
-              <div class="mock-row">
-                <div class="mock-bar mock-bar--label"></div>
-                <div class="mock-toggle"><div class="mock-knob"></div></div>
-              </div>
-              <div class="mock-row">
+            <!-- Milō's own screen in miniature: a player card floating on the
+                 ground, and the dock's glass under it, all repainted by the theme -->
+            <div class="mock-player">
+              <img :src="cover" alt="" class="mock-cover" draggable="false" />
+              <div class="mock-lines">
+                <div class="mock-bar mock-bar--title"></div>
                 <div class="mock-bar mock-bar--secondary"></div>
               </div>
+              <div class="mock-progress"><div class="mock-progress-fill"></div></div>
             </div>
             <div class="mock-dock">
               <img v-for="icon in dockIcons" :key="icon" :src="icon" alt="" class="mock-app" draggable="false" />
@@ -49,8 +48,10 @@
 
 <script setup>
 import radioIcon from '@/assets/app-icons/radio.svg';
+import spotifyIcon from '@/assets/app-icons/spotify.svg';
 import musicLibraryIcon from '@/assets/app-icons/music-library.svg';
 import podcastIcon from '@/assets/app-icons/podcast.svg';
+import cover from '@/assets/images/theme-cover.jpg';
 
 defineProps({
   modelValue: { type: String, default: null },
@@ -60,7 +61,7 @@ defineProps({
 
 const emit = defineEmits(['change']);
 
-const dockIcons = [radioIcon, musicLibraryIcon, podcastIcon];
+const dockIcons = [spotifyIcon, radioIcon, musicLibraryIcon, podcastIcon];
 
 function looks(value) {
   return value === 'auto' ? ['light', 'dark'] : [value];
@@ -90,10 +91,11 @@ function select(value) {
   cursor: pointer;
 }
 
+/* The ring sits apart from the picture, as Apple draws a selected appearance. */
 .thumb-frame {
   width: 100%;
   padding: 3px;
-  border-radius: calc(var(--radius-02) + 3px);
+  border-radius: calc(var(--radius-03) + 3px);
   box-shadow: 0 0 0 2px transparent;
   transition: box-shadow var(--transition-fast);
 }
@@ -107,7 +109,7 @@ function select(value) {
 .thumb {
   position: relative;
   aspect-ratio: 16 / 10;
-  border-radius: var(--radius-02);
+  border-radius: var(--radius-03);
   overflow: hidden;
   container-type: inline-size;
 }
@@ -137,94 +139,109 @@ function select(value) {
   color-scheme: dark;
 }
 
-.mock--split {
-  clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%);
+/* Auto: each picture in its own half, the card and the dock starting near
+   its left edge and running off its right one. */
+.mock--duo {
+  right: auto;
+  width: 50%;
 }
 
-/* A section card running off the right and bottom edges. */
-.mock-panel {
+.mock--duo.mock--dark {
+  left: 50%;
+}
+
+.mock--duo .mock-player {
+  left: 6cqw;
+  right: auto;
+  width: 64cqw;
+}
+
+.mock--duo .mock-dock {
+  left: 6cqw;
+  transform: none;
+}
+
+/* The player card: a cover, two lines and a progress bar. */
+.mock-player {
   position: absolute;
-  top: 9cqw;
-  left: 44cqw;
-  width: 66cqw;
-  height: 62cqw;
-  padding: 6cqw;
-  border-radius: 5cqw;
+  top: 7cqw;
+  left: 15cqw;
+  right: 15cqw;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 4cqw;
+  row-gap: 4cqw;
+  padding: 4.5cqw;
+  border-radius: 5.5cqw;
   background: var(--color-surface);
+  box-shadow: 0 0 0 0.5px var(--color-border), var(--shadow-thumb);
+}
+
+.mock-cover {
+  width: 14cqw;
+  height: 14cqw;
+  border-radius: 2.6cqw;
+  object-fit: cover;
+}
+
+.mock-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2.2cqw;
 }
 
 .mock-bar {
-  height: 3cqw;
+  height: 2cqw;
   border-radius: var(--radius-full);
   background: var(--color-text);
 }
 
 .mock-bar--title {
-  width: 24cqw;
-  height: 3.8cqw;
-}
-
-.mock-bar--label {
-  width: 17cqw;
+  width: 80%;
 }
 
 .mock-bar--secondary {
-  width: 15cqw;
+  width: 55%;
+  height: 1.6cqw;
   background: var(--color-text-tertiary);
 }
 
-.mock-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 44cqw;
-  height: 14cqw;
-  margin-top: 3cqw;
-  padding: 0 3.5cqw;
-  border-radius: 3cqw;
-  background: var(--color-inset);
-}
-
-.mock-bar--title + .mock-row {
-  margin-top: 5cqw;
-}
-
-.mock-toggle {
-  position: relative;
-  width: 14cqw;
-  height: 8.4cqw;
+.mock-progress {
+  grid-column: 1 / -1;
+  height: 1.2cqw;
   border-radius: var(--radius-full);
-  background: var(--color-brand);
+  background: var(--color-fill-soft);
+  overflow: hidden;
 }
 
-.mock-knob {
-  position: absolute;
-  top: 0.9cqw;
-  right: 0.9cqw;
-  width: 6.6cqw;
-  height: 6.6cqw;
-  border-radius: var(--radius-full);
-  background: var(--color-thumb);
+.mock-progress-fill {
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-text);
 }
 
-/* The dock's glass running off the left edge. */
+/* The dock's glass, centered at the foot of the screen. */
 .mock-dock {
   position: absolute;
-  left: -15cqw;
-  bottom: 5cqw;
+  left: 50%;
+  bottom: 6cqw;
+  transform: translateX(-50%);
   display: flex;
-  gap: 3cqw;
-  padding: 3cqw;
-  border-radius: var(--radius-full);
+  gap: 2cqw;
+  padding: 2cqw;
+  border-radius: 4.5cqw;
   background: var(--color-shell);
+  box-shadow: var(--shadow-glass-shell);
   backdrop-filter: blur(3cqw);
   -webkit-backdrop-filter: blur(3cqw);
 }
 
 .mock-app {
-  width: 15cqw;
-  height: 15cqw;
-  border-radius: 3.5cqw;
+  width: 9.5cqw;
+  height: 9.5cqw;
+  border-radius: 2.4cqw;
 }
 
 /* heading-4 sets a shorter line than text-body-medium: the taller line holds both,
@@ -248,6 +265,14 @@ function select(value) {
 
   .theme-option {
     width: 96px;
+  }
+
+  .thumb {
+    border-radius: var(--radius-02);
+  }
+
+  .thumb-frame {
+    border-radius: calc(var(--radius-02) + 3px);
   }
 }
 </style>
