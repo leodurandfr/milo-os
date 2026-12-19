@@ -328,8 +328,11 @@
     --screen-inset: 0px;
 
     /* Where a mobile screen's first element starts — read only by the mobile
-       layout, which declares it (TOP LINE, below); the floor elsewhere. */
-    --top-line: var(--space-05-fixed);
+       layout, which declares it (TOP LINE, below); the floor elsewhere.
+       --top-edge is the same line without the header's extra air: what the
+       volume HUD hangs from, closer to the status bar than the page. */
+    --top-edge: var(--space-05-fixed);
+    --top-line: var(--top-edge);
 
 
 
@@ -665,12 +668,18 @@
            exposed to CSS, but iOS sets the safe area at its bottom + 11pt and
            its top at the safe area - 48pt (59 -> 11..48, 62 -> 14..51), so the
            symmetric line is 2 * inset - 59px. A notch or no inset at all falls
-           back to the inset, then to the fixed floor. */
-        --top-line: max(
+           back to the inset, then to the fixed floor. That is --top-edge, where
+           the volume HUD sits; the page's first element takes 12px more air
+           (--top-line): on the edge alone, the header sat tight against the
+           status bar (owner's eye, 2026-12-19). A home-screen web app takes
+           the same line as Milo-iOS's web view: it once started a whole
+           --space-05-fixed below the status bar, ~20px lower than the app. */
+        --top-edge: max(
             var(--space-05-fixed),
             env(safe-area-inset-top, 0px),
             calc(2 * env(safe-area-inset-top, 0px) - 59px)
         );
+        --top-line: calc(var(--top-edge) + var(--space-03));
 
 
 
@@ -710,15 +719,6 @@
 
         --font-size-mono-small: 12px;
         --line-height-mono-small: 16px;
-    }
-}
-
-/* A home-screen web app draws under the status bar, where iOS lays its own
-   blurred scroll edge: the top line starts that far below the status bar, as
-   it did when iOS kept the status bar out of the page. */
-@media (max-aspect-ratio: 4/3) and (max-width: 1023px) and (display-mode: standalone) {
-    :root {
-        --top-line: calc(env(safe-area-inset-top, 0px) + var(--space-05-fixed));
     }
 }
 

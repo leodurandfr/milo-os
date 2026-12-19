@@ -1,5 +1,13 @@
 <!-- frontend/src/components/ui/VolumeBar.vue -->
 <template>
+  <!-- Phone only (hidden by CSS elsewhere): the content under the HUD blurs,
+       strongest at the screen's edge and fading out below the bar, so the bar
+       never reads as laid over a sharp header. -->
+  <div class="volume-bar-scrim" :class="{ visible: unifiedStore.showVolumeBar }" aria-hidden="true">
+    <div class="volume-bar-scrim__layer volume-bar-scrim__layer--soft"></div>
+    <div class="volume-bar-scrim__layer volume-bar-scrim__layer--mid"></div>
+    <div class="volume-bar-scrim__layer volume-bar-scrim__layer--strong"></div>
+  </div>
   <div
     class="volume-bar glass-shell"
     :class="[`volume-bar--${variant}`, { visible: unifiedStore.showVolumeBar }]"
@@ -140,16 +148,82 @@ const volumeFillStyle = computed(() => ({
   color-scheme: light;
 }
 
+/* The progressive blur: three layers, each blurring a little more over a
+   shorter reach, so the blur thins out downwards instead of stopping at an
+   edge (one masked layer fades its opacity, not its radius, and shows the
+   sharp page through a half-transparent blur). Opacity-only, like every
+   blurred layer here: the iOS compositor shimmers on a transformed one. */
+.volume-bar-scrim {
+  display: none;
+}
+
 @media (max-aspect-ratio: 4/3) and (max-width: 1023px) {
-  /* Lands exactly on AudioSourceLayout's navigation header: same side inset,
-     same top, and the same 64px height. */
+  .volume-bar-scrim {
+    /* Where the bar ends: the top edge plus its 64px (16px of plate twice
+       around the 32px slider). The blur reaches one --space-08 past it. */
+    --scrim-bar-bottom: calc(var(--top-edge) + 64px);
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(var(--scrim-bar-bottom) + var(--space-08));
+    z-index: 7999;
+    pointer-events: none;
+  }
+
+  .volume-bar-scrim__layer {
+    position: absolute;
+    inset: 0;
+    backdrop-filter: blur(var(--scrim-blur));
+    -webkit-backdrop-filter: blur(var(--scrim-blur));
+    -webkit-mask-image: linear-gradient(to bottom, black var(--scrim-solid), transparent var(--scrim-clear));
+    mask-image: linear-gradient(to bottom, black var(--scrim-solid), transparent var(--scrim-clear));
+    /* The fade is each layer's own, never the scrim's: WebKit blurs nothing
+       behind an ancestor whose opacity is below 1 (it becomes the backdrop's
+       root), so a fading parent showed no blur at all, then all of it at once
+       when it reached 1. Eased in and out, so the first frames stay light.
+       Hidden at rest, not just transparent: a backdrop filter at opacity 0
+       can still be sampled on every scroll frame. Visibility transitions over
+       the same span, and a visibility transition keeps the element visible
+       for as long as either end is, so the fade plays both ways. */
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity var(--transition-in-out), visibility var(--transition-in-out);
+  }
+
+  .volume-bar-scrim.visible .volume-bar-scrim__layer {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  .volume-bar-scrim__layer--soft {
+    --scrim-blur: var(--blur-01);
+    --scrim-solid: var(--scrim-bar-bottom);
+    --scrim-clear: 100%;
+  }
+
+  .volume-bar-scrim__layer--mid {
+    --scrim-blur: var(--blur-02);
+    --scrim-solid: var(--top-edge);
+    --scrim-clear: calc(var(--scrim-bar-bottom) + var(--space-05));
+  }
+
+  .volume-bar-scrim__layer--strong {
+    --scrim-blur: var(--blur-03);
+    --scrim-solid: 0px;
+    --scrim-clear: var(--scrim-bar-bottom);
+  }
+
+  /* Over AudioSourceLayout's navigation header: same side inset and the same
+     64px height, hung from the top edge — the header's extra air above it is
+     the page's, not the HUD's. It drops in from 32px higher while it fades in,
+     both eased in and out so its first frame is neither visible nor fast. */
   .volume-bar {
-    --volume-bar-top: var(--top-line);
     width: calc(100% - 2 * var(--space-05));
-    top: var(--volume-bar-top);
-    /* Hidden fully above the screen edge whatever the safe-area inset adds to
-       the top — a fixed -80px left part of the bar on screen under a notch. */
-    transform: translate(-50%, calc(-100% - var(--volume-bar-top)));
+    top: var(--top-edge);
+    transform: translate(-50%, calc(-1 * var(--space-07)));
+    transition: transform var(--transition-spring-snappy), opacity var(--transition-in-out);
   }
 
   .volume-bar.visible {
