@@ -12,6 +12,8 @@ Raspberry Pi per room and every room plays in sync, each with its own volume and
 It installs from a single image, and a setup wizard takes care of the rest, with no terminal
 step.
 
+🌐 **[milo-audio.com](https://milo-audio.com/)**: the project's website.
+
 📖 **[Documentation](https://milo-audio.com/docs)**: hardware, installation, every source and every setting.
 
 ## Audio sources
