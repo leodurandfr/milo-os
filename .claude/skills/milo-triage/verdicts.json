@@ -1,0 +1,80 @@
+[
+  {
+    "id": "speaker-without-snapserver",
+    "status": "expected",
+    "service": "client-*/milo-client-snapclient.service",
+    "pattern": "\\((Controller|Connection)\\) .*(Connection refused|Transport endpoint is not connected|End of file|asio\\.misc:2)$",
+    "while_down": "milo-snapserver-multiroom.service",
+    "why": "A speaker's snapclient retries every second for as long as the server's snapserver is stopped: multiroom off, a backend restart (PartOf=), a reboot.",
+    "evidence": "2026-12-22, 6 days of journal: 1666 refusals in 15 episodes, all inside an interval where snapserver was down. A refusal while it is up is a fault, and is not covered."
+  },
+  {
+    "id": "snapserver-peers-leave-at-stop",
+    "status": "expected",
+    "service": "milo-snapserver-multiroom.service",
+    "pattern": "\\((StreamSessionTCP|ControlSessionWS)\\) .*(End of file|Transport endpoint is not connected|Connection reset by peer)$",
+    "while_down": "milo-snapserver-multiroom.service",
+    "why": "The server's own snapclient and the backend are stopped just before snapserver, which logs their closed sockets at error.",
+    "evidence": "2026-12-22: `(StreamSessionTCP) End of file` beside the stop in 85% of its episodes against 1% elsewhere, the backend's WebSocket in 100%. The rest are speakers that left while the server ran, and are not covered."
+  },
+  {
+    "id": "snapserver-readiness-probe",
+    "status": "expected",
+    "service": "milo-snapserver-multiroom.service",
+    "pattern": "^\\(ControlSessionHTTP\\) Failed to shudown socket: system:107$",
+    "beside": {
+      "service": "milo-snapserver-multiroom.service",
+      "pattern": "^Started milo-snapserver-multiroom\\.service",
+      "seconds": 5
+    },
+    "why": "The backend probes a snapserver it just started and closes the connection before snapserver does (107 is ENOTCONN). The typo is upstream's.",
+    "evidence": "2026-12-22: 21 episodes, a start of snapserver about 1 s before every one, against 1% elsewhere."
+  },
+  {
+    "id": "spotify-cut-by-its-own-stop",
+    "status": "expected",
+    "service": "milo-spotify.service",
+    "pattern": "websocket connection errored.*StatusNormalClosure|operation was canceled|context canceled",
+    "beside": {
+      "service": "milo-spotify.service",
+      "pattern": "^Stopping milo-spotify\\.service",
+      "seconds": 2
+    },
+    "why": "Leaving Spotify closes go-librespot's WebSocket, then stops the unit: it logs the normal closure at error, and the connection attempts the stop interrupts as canceled.",
+    "evidence": "2026-12-22: 11 episodes of the closure, `Stopping spotify` and the unit's stop within 0.1 s of every one, never elsewhere."
+  },
+  {
+    "id": "kernel-boot-inventory",
+    "status": "expected",
+    "service": "*kernel",
+    "pattern": "supply \\S+ not found, using dummy regulator$|module is from the staging directory|'dmas' DT property is missing or empty, no HDMI audio$|No cache used with register defaults set!$",
+    "max_episodes_per_day": 12,
+    "why": "What Raspberry Pi's kernel and device tree say of the board at every boot. The bound is on boots: a machine that boots more than 12 times a day has a fault of its own.",
+    "evidence": "2026-12-22: on the server, 9 boots, every line at most 1 s after one."
+  },
+  {
+    "id": "debian-alsa-restore-rule",
+    "status": "expected",
+    "service": "systemd-udevd.service",
+    "pattern": "/90-alsa-restore\\.rules:\\d+ (GOTO=\"alsa_restore_std\" has no matching label, ignoring\\.|The line has no effect any more, dropping\\.)$",
+    "max_episodes_per_day": 12,
+    "why": "Debian's alsa-utils ships a rule that jumps to a label it does not declare. The jump only concerns HDA laptops; udev ignores it and goes on to the restore.",
+    "evidence": "2026-12-22: read in /usr/lib/udev/rules.d/90-alsa-restore.rules (owned by alsa-utils), logged at boot only."
+  },
+  {
+    "id": "superdrive-rule-too-wide",
+    "status": "open",
+    "service": "systemd-udevd.service",
+    "pattern": "Process '/usr/bin/sg_raw --cmdset=1 /dev/\\S+ EA 00 00 00 00 00 01' failed",
+    "why": "rootfs/etc/udev/rules.d/90-milo-cd.rules names no subsystem, so the drive's wake-up command runs for each of its USB and SCSI parents, which are not block devices, and fails.",
+    "evidence": "2026-12-22: about 550 failures in 9 boots, on /dev/host0, /dev/1-1, /dev/target0:0:0 and the like; sr0 itself failed once."
+  },
+  {
+    "id": "navidrome-logs-its-password",
+    "status": "open",
+    "service": "milo-navidrome.service",
+    "pattern": "Creating initial admin user\\.",
+    "why": "On its first start Navidrome logs the generated service password in clear, and the diagnostic's Redactor does not know that field: GET /api/system/logs, which asks for no authentication, returns it.",
+    "evidence": "2026-12-22: read back through /api/system/logs?q=initial%20admin on a unit flashed six days before."
+  }
+]
