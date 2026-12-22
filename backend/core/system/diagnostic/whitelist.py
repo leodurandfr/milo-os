@@ -675,6 +675,31 @@ def strip_query_strings(text: str) -> str:
     return _QUERY.sub(r"\1…", text)
 
 
+# A credential, by its field's name: `password=…` (logfmt, an env file), a quoted
+# key and its value (JSON, a Python repr), and an HTTP bearer. A name before a
+# bare colon is prose ("this server's secret: its update…") and is not one; an
+# absent value and a boolean (`has_password=True`) say nothing secret.
+_CREDENTIAL = re.compile(
+    r"(?P<field>(?<![A-Za-z0-9])[\w-]*(?:password|passwd|passphrase|secret|token|psk|api[_-]?key)"
+    r"(?:\s*=\s*|\\?[\"']\s*:\s*)|\bbearer\s+)"
+    r"(?!(?:None|null|nil|true|false)(?![^\s\"',;)}]))"
+    r"(?:\\\"[^\"\n]*\"|\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|[^\s\"'\\,;)&}]+)",
+    re.IGNORECASE,
+)
+
+
+def strip_credentials(text: str) -> str:
+    """Replace the value of a field named as a credential by `<secret>`.
+
+    By the field's name because the value is unknown here: no collector reads a
+    credential, so none can be handed to the Redactor. Measured: on its first
+    start Navidrome logs the account Milō made for it, `password=` in clear, at
+    warning — and the logs page returned the line to an API that asks nobody
+    who they are.
+    """
+    return _CREDENTIAL.sub(r"\g<field><secret>", text)
+
+
 # A Python repr, as `%r` and `!r` write a title: single-quoted, or double-quoted
 # when the value holds a single quote ("Don't Stop").
 _REPR = r"(?:'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\")"
@@ -778,7 +803,7 @@ _BT_LINE = re.compile(r"blue(?:tooth|z|alsa)|bt_remote|a2dp|avrcp|\bhci\d", re.I
 # What the Redactor already wrote, which a shape must not label a second time.
 _LABEL = re.compile(
     r"(?:bt|ap|sender|account|title|artist|album|track|client|zone|share|usb|wifi)-\d+"
-    r"(?: \(local\))?|milo-wifi-\d+|bt-remote-filter|<wifi>|<global-ipv6>"
+    r"(?: \(local\))?|milo-wifi-\d+|bt-remote-filter|<wifi>|<secret>|<global-ipv6>"
 )
 _NUMBERED_LABEL = re.compile(r"([a-z]+)-(\d+)")
 BT_REMOTE_FILTER_LABEL = "bt-remote-filter"
@@ -971,9 +996,10 @@ class Redactor:
         knows it and the text does not say it (the logs page reads a journal
         line's message alone): a line of a WiFi unit is about a network, one
         of a Bluetooth unit about Bluetooth, whatever it says."""
-        # The mounted paths first: a USB drive's mountpoint is replaced whole
+        # Credentials before anything could cut one in half. Then the mounted
+        # paths: a USB drive's mountpoint is replaced whole
         # by its label below, which would leave the path after it unread.
-        text = strip_global_ipv6(strip_query_strings(strip_mounted_paths(text)))
+        text = strip_global_ipv6(strip_query_strings(strip_mounted_paths(strip_credentials(text))))
         about_wifi = unit in WIFI_UNITS
         about_a_network = about_wifi or bool(_WIFI_LINE.search(text))
         about_bluetooth = bool(_BT_LINE.search(text) or (unit and _BT_LINE.search(unit)))

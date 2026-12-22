@@ -304,6 +304,37 @@ def test_a_url_query_string_never_survives():
     assert "/rest/stream?…" in out
 
 
+@pytest.mark.parametrize("line", [
+    # Navidrome, on its first start, measured: the service account Milō made.
+    'time="2026-12-16T23:32:46Z" level=warning msg="Creating initial admin user. This should '
+    'only be used for development purposes!!" id=3rrYWYyx password=Hunter2abc user=admin',
+    'password="Hunter2abc with spaces" user=admin',
+    'msg="exec failed: ND_DEVAUTOCREATEADMINPASSWORD=Hunter2abc"',
+    r'error="refused: password=\"Hunter2abc\""',
+    "{'access_token': 'Hunter2abc', 'expires': 3600}",
+    '{"client_secret": "Hunter2abc"}',
+    "psk=Hunter2abc",
+    "Authorization: Bearer Hunter2abc",
+])
+def test_a_credential_never_survives_whatever_wrote_it(line):
+    """The Redactor knows no credential's value, on purpose: none is read by a
+    collector. So one a daemon logs is taken by its field's name, or the logs
+    page hands it to whoever is on the LAN."""
+    out = wl.Redactor()(line)
+    assert "Hunter2abc" not in out and "with spaces" not in out, out
+    assert "<secret>" in out
+
+
+@pytest.mark.parametrize("line", [
+    "Satellite now holds this server's secret: its update answers this server only",
+    "pam_unix(chpasswd:chauthtok): password changed for milo",
+    "share added has_password=True password=None",
+    "read 12 tokens=512 token_type=Subsonic",
+])
+def test_a_line_about_a_credential_that_holds_none_is_kept_whole(line):
+    assert wl.Redactor()(line) == line
+
+
 def test_a_global_ipv6_address_is_replaced_and_a_local_one_is_not():
     """Local addresses stay — a multiroom fault cannot be read without them.
 

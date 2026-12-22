@@ -166,15 +166,15 @@ def test_one_message_of_two_speakers_is_one_group():
     assert len(triage.rows(lines)) == 1
 
 
-@pytest.mark.parametrize("text", [
-    'msg="Creating initial admin user." password=Hunter2abc user=admin',
-    '{"access_token": "Hunter2abc", "x": 1}',
-    "Authorization: Bearer Hunter2abc",
-    "wpa: psk=Hunter2abc",
-])
-def test_credentials_are_not_printed(text):
-    assert "Hunter2abc" not in triage.mask(text)
-    assert "<masked>" in triage.mask(text)
+def test_credentials_are_not_printed(capsys):
+    row = triage.rows([line(1, 'msg="Creating initial admin user." password=Hunter2abc user=admin')])[0]
+
+    triage.print_row(row)
+    triage.print_show(row, triage.Collected(lines=row.lines), {}, None, T0, END)
+
+    printed = capsys.readouterr().out
+    assert "Creating initial admin user." in printed
+    assert "Hunter2abc" not in printed
 
 
 def test_the_shipped_verdicts_load_name_real_units_and_nobody():

@@ -67,14 +67,15 @@
     "service": "systemd-udevd.service",
     "pattern": "Process '/usr/bin/sg_raw --cmdset=1 /dev/\\S+ EA 00 00 00 00 00 01' failed",
     "why": "rootfs/etc/udev/rules.d/90-milo-cd.rules names no subsystem, so the drive's wake-up command runs for each of its USB and SCSI parents, which are not block devices, and fails.",
-    "evidence": "2026-12-22: about 550 failures in 9 boots, on /dev/host0, /dev/1-1, /dev/target0:0:0 and the like; sr0 itself failed once."
+    "evidence": "2026-12-22: 8 failures at every plug-in or boot (host0 twice, 0:0:0:0 three times, 1-1, 1-1:1.0, target0:0:0), and the command sent twice to the drive, by sr0 and by sg0. The hundreds of the first two boots are a drive that reconnected every 5 s, which the rule repeated."
   },
   {
-    "id": "navidrome-logs-its-password",
-    "status": "open",
+    "id": "navidrome-first-start-account",
+    "status": "expected",
     "service": "milo-navidrome.service",
     "pattern": "Creating initial admin user\\.",
-    "why": "On its first start Navidrome logs the generated service password in clear, and the diagnostic's Redactor does not know that field: GET /api/system/logs, which asks for no authentication, returns it.",
-    "evidence": "2026-12-22: read back through /api/system/logs?q=initial%20admin on a unit flashed six days before."
+    "max_episodes_per_day": 1,
+    "why": "On an empty database Navidrome creates the service account Milō provisions, and says so at warning with its password in clear. The Redactor masks the field, and Navidrome listens on the loopback only. A second one in a day is a database that was lost.",
+    "evidence": "2026-12-22: once in six days, 78 s after the first boot of a flashed unit; the password no longer passes the Redactor (tests/contracts/test_diagnostic_redaction.py)."
   }
 ]

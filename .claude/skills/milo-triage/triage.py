@@ -37,6 +37,7 @@ sys.path.insert(0, str(ROOT))
 
 from backend.config.constants import ERROR_LOG_FILE  # noqa: E402
 from backend.core.system.diagnostic.satellite import labels_for  # noqa: E402
+from backend.core.system.diagnostic.whitelist import strip_credentials  # noqa: E402
 from backend.core.system.logs import throttling  # noqa: E402
 from backend.core.system.logs.collect import Collected, collect  # noqa: E402
 from backend.core.system.logs.entries import LEVEL_RANK, LogLine  # noqa: E402
@@ -65,9 +66,6 @@ _WINDOW = re.compile(r"^(\d+)([mhd])$")
 _LIFECYCLE = re.compile(r"^(Started|Stopping|Stopped) (?P<unit>milo-[\w@.-]+\.service)\b")
 _SPEAKER = re.compile(r"^client-\d+/")
 _LOGRUS_HEAD = re.compile(r'^time="[^"]*" level=\w+ ')
-_CREDENTIAL = re.compile(
-    r"(?i)\b([\w-]*(?:password|passwd|passphrase|secret|token|psk|api[_-]?key)\"?\s*[=:]\s*\"?|bearer\s+)([^\s\",;&]+)"
-)
 
 
 # --------------------------------------------------------------------------- #
@@ -440,12 +438,8 @@ async def read_unit(since: datetime, until: datetime) -> Tuple[Collected, Dict[s
 # Printing
 # --------------------------------------------------------------------------- #
 
-def mask(text: str) -> str:
-    return _CREDENTIAL.sub(r"\1<masked>", text)
-
-
 def cut(text: str, width: int) -> str:
-    text = mask(_LOGRUS_HEAD.sub("", text)).replace("\n", " ⏎ ")
+    text = strip_credentials(_LOGRUS_HEAD.sub("", text)).replace("\n", " ⏎ ")
     return text if len(text) <= width else text[:width - 1] + "…"
 
 
@@ -497,7 +491,7 @@ def print_show(
 ) -> None:
     spans = episodes(line.at for line in row.lines)
     print_row(row, f"verdict {verdict.id} ({verdict.status}): {verdict.why}" if verdict else "no verdict")
-    print(f"\nWhole newest line:\n{mask(row.lines[-1].message)}")
+    print(f"\nWhole newest line:\n{strip_credentials(row.lines[-1].message)}")
     ends = Counter(cut(x.message.rsplit("\n", 1)[-1], 200) for x in row.lines if "\n" in x.message)
     if len(ends) > 1:
         print("\nDIFFERENT ENDS under one first line, likely different faults:")
