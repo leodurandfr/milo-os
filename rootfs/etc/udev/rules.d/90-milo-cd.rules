@@ -1,4 +1,7 @@
-# Initialize Apple USB SuperDrive when plugged in
-# The SuperDrive requires a proprietary SCSI command to unlock the slot mechanism
-# This also works with other USB CD/DVD drives (the command is simply ignored)
-ACTION=="add", ATTRS{idProduct}=="1500", ATTRS{idVendor}=="05ac", DRIVERS=="usb", RUN+="/usr/bin/sg_raw --cmdset=1 /dev/$kernel EA 00 00 00 00 00 01"
+# Wake the Apple USB SuperDrive when it is plugged in: its slot takes no disc
+# until it has received this proprietary SCSI command. Other drives need none,
+# and this rule matches none.
+# On the block device alone: the match on the USB ids holds for every device
+# below them (the interface, the SCSI host, its target, sg0), and the command
+# would be run on each.
+ACTION=="add", SUBSYSTEM=="block", KERNEL=="sr[0-9]*", ATTRS{idProduct}=="1500", ATTRS{idVendor}=="05ac", DRIVERS=="usb", RUN+="/usr/bin/sg_raw --cmdset=1 /dev/$kernel EA 00 00 00 00 00 01"
