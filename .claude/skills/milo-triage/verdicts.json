@@ -63,11 +63,12 @@
   },
   {
     "id": "superdrive-rule-too-wide",
-    "status": "open",
+    "status": "fixed",
+    "fixed_at": "2026-12-22T14:53:22+01:00",
     "service": "systemd-udevd.service",
     "pattern": "Process '/usr/bin/sg_raw --cmdset=1 /dev/\\S+ EA 00 00 00 00 00 01' failed",
-    "why": "rootfs/etc/udev/rules.d/90-milo-cd.rules names no subsystem, so the drive's wake-up command runs for each of its USB and SCSI parents, which are not block devices, and fails.",
-    "evidence": "2026-12-22: 8 failures at every plug-in or boot (host0 twice, 0:0:0:0 three times, 1-1, 1-1:1.0, target0:0:0), and the command sent twice to the drive, by sr0 and by sg0. The hundreds of the first two boots are a drive that reconnected every 5 s, which the rule repeated."
+    "why": "rootfs/etc/udev/rules.d/90-milo-cd.rules named no subsystem, so the drive's wake-up command ran for each of its USB and SCSI parents, which are not block devices, and failed. It now names the block device alone.",
+    "evidence": "2026-12-22: 8 failures at every plug-in or boot (host0 twice, 0:0:0:0 three times, 1-1, 1-1:1.0, target0:0:0), and the command sent twice to the drive, by sr0 and by sg0. The hundreds of the first two boots are a drive that reconnected every 5 s, which the rule repeated. With the narrowed rule installed, `udevadm trigger --action=add` over the drive and all its parents logged no failure; a physical replug and a disc have not been tried yet. That replay leaves an empty drive read as an unreadable disc, since no `change` follows a synthetic `add`: restart the backend after it."
   },
   {
     "id": "navidrome-first-start-account",
