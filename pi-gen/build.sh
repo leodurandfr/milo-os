@@ -100,7 +100,7 @@ echo ""
 
 # The pinned commit and nothing else, into a checkout made here or one an
 # earlier build left: --force puts back what that build changed in pi-gen's own
-# files, and its untracked work/ and deploy/ stay.
+# files, and its untracked work/ stays. Its images go, just before the build.
 echo "Fetching pi-gen ${PIGEN_COMMIT}..."
 mkdir -p "${PIGEN_DIR}"
 cd "${PIGEN_DIR}"
@@ -152,6 +152,10 @@ for stage in stage3 stage4 stage5; do
         touch "${PIGEN_DIR}/${stage}/SKIP"
     fi
 done
+
+# What an earlier build produced: the image is picked by its extension below, and
+# the oldest name, already repacked, came first.
+rm -f "${PIGEN_DIR}/deploy/"*.img* "${PIGEN_DIR}/deploy/"*.zip
 
 # Build
 echo ""
