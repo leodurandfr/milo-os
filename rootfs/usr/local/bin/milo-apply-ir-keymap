@@ -87,5 +87,7 @@ chmod 0644 "$TMPFILE"
 mv "$TMPFILE" "$INSTALL_PATH"
 trap - EXIT
 
-ir-keytable -s "$RC_DEV" --write="$INSTALL_PATH" >/dev/null
+# --write adds to the table: without -c, the remote replaced by this one kept
+# working. -c drops the protocols too, so -p goes with it.
+ir-keytable -s "$RC_DEV" -c -p nec --write="$INSTALL_PATH" >/dev/null
 exit 0
