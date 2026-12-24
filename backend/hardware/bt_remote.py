@@ -507,7 +507,12 @@ class BtRemoteController:
 
         Only affects devices whose name matches self.device_name_filter,
         leaving other BT connections (e.g. A2DP audio sources) untouched.
+
+        A bluetoothd known to be stopped holds no connection, and is not asked,
+        as in is_paired: at startup that wait held the whole API for 10 s.
         """
+        if await self._systemd_manager.probe_active(self._bluetooth_service) is False:
+            return
         for address, name in await self._get_matching_devices("Connected"):
             logger.info("Disconnecting BT remote device: %s (%s)", name, address)
             await self._run_bluetoothctl("disconnect", address)

@@ -874,6 +874,19 @@ async def test_pairing_is_not_asked_of_a_bluetoothd_that_is_not_running(bt):
 
 
 @pytest.mark.asyncio
+async def test_a_start_with_bluetoothd_stopped_does_not_wait_on_it(bt):
+    """The startup drops a remote left connected while disabled. Asked of a
+    stopped bluetoothd, that waited out bluetoothctl's 10 s, and the whole API
+    with it: no screen and no app saw Milō meanwhile."""
+    bt.controller.enabled = False
+    bt.systemd.probe_active = AsyncMock(return_value=False)
+
+    await bt.controller.initialize()
+
+    assert bt.bluez.calls == []
+
+
+@pytest.mark.asyncio
 async def test_an_unreadable_bluetoothd_state_still_asks_bluez(bt):
     """Fail open: a probe that could not tell (None) is not a stopped daemon,
     so the bond is still read rather than reported absent."""
