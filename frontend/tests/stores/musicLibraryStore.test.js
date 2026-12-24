@@ -85,11 +85,9 @@ describe('musicLibraryStore — storage scoping', () => {
     // the refetch must carry the new library id.
     apiCall.get.mockResolvedValueOnce(ok({ albums: [{ id: 'a2', name: 'On the key' }] }));
     store.activeLibraryId = USB.library_id;
-    await nextTick();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(store.albums.map((a) => a.id)).toEqual(['a2']));
 
     expect(paramsOf('/albums').library_id).toBe(USB.library_id);
-    expect(store.albums.map((a) => a.id)).toEqual(['a2']);
   });
 
   it('drops an in-flight page that lands after the user switched storage', async () => {
@@ -573,7 +571,7 @@ describe('musicLibraryStore — revalidating the albums grid', () => {
   it('re-reads every page the user has already scrolled open', async () => {
     apiCall.get.mockResolvedValueOnce(ok({ albums: page('a', 40) }));
     await store.loadAlbums();
-    apiCall.get.mockResolvedValueOnce(ok({ albums: page('b', 40) }));
+    apiCall.get.mockResolvedValueOnce(ok({ albums: [store.albums.at(-1), ...page('b', 40)] }));
     await store.loadMoreAlbums();
     expect(store.albums).toHaveLength(80);
 
@@ -586,6 +584,63 @@ describe('musicLibraryStore — revalidating the albums grid', () => {
     expect(store.albums).toHaveLength(80);
     // A full answer at that size is not evidence of a further page.
     expect(store.albumsHasMore).toBe(true);
+  });
+});
+
+/**
+ * The albums grid over a catalog that answers as the route does: a slice of one
+ * sorted list, 500 at most. The list moves while a storage is being indexed.
+ */
+describe('musicLibraryStore — the albums grid over a catalog that moves', () => {
+  let store;
+  let catalog;
+  const album = (n) => ({ id: `al-${String(n).padStart(4, '0')}` });
+  const range = (from, to) => Array.from({ length: to - from }, (_, i) => album(from + i));
+  const shownIds = () => store.albums.map((a) => a.id);
+  const firstIds = (count) => catalog.slice(0, count).map((a) => a.id);
+
+  beforeEach(async () => {
+    resetApiCallMock();
+    apiCall.get.mockImplementation(async (url, { params }) => (params.size > 500
+      ? fail('size must be at most 500', 422)
+      : ok({ albums: catalog.slice(params.offset, params.offset + params.size) })));
+    store = useMusicLibraryStore();
+    catalog = range(100, 1300);
+    await store.loadAlbums();
+  });
+
+  it('pages to the end without repeating or skipping an album', async () => {
+    catalog = catalog.slice(0, 120);
+    while (store.albumsHasMore) await store.loadMoreAlbums();
+    expect(shownIds()).toEqual(firstIds(120));
+  });
+
+  it('still reloads once more than 500 albums are open', async () => {
+    while (store.albums.length < 520) await store.loadMoreAlbums();
+    catalog = [album(1), ...catalog];
+
+    expect(await store.loadAlbums({ force: true })).toBe(true);
+
+    expect(shownIds()).toEqual(firstIds(520));
+    expect(store.albumsHasMore).toBe(true);
+  });
+
+  it('keeps the grid when one of the pages of a reload fails', async () => {
+    while (store.albums.length < 520) await store.loadMoreAlbums();
+    const before = shownIds();
+    apiCall.get.mockResolvedValueOnce(ok({ albums: catalog.slice(0, 500) })).mockResolvedValueOnce(fail());
+
+    expect(await store.loadAlbums({ force: true })).toBe(false);
+    expect(shownIds()).toEqual(before);
+  });
+
+  it.each([
+    ['albums were added among those shown', () => { catalog = [...range(1, 4), ...catalog]; }],
+    ['albums shown were removed', () => { catalog = catalog.slice(3); }],
+  ])('a next page after %s shows the catalog as it is', async (_, move) => {
+    move();
+    await store.loadMoreAlbums();
+    expect(shownIds()).toEqual(firstIds(80));
   });
 });
 
@@ -749,7 +804,7 @@ describe('musicLibraryStore — a reload superseded by a newer one', () => {
 
     // Landing first, the page extends the grid still on screen, and must not
     // lower the flag of the reload still coming.
-    nextPage.settle(ok({ albums: [{ id: 'old-40' }] }));
+    nextPage.settle(ok({ albums: [{ id: 'old-39' }, { id: 'old-40' }] }));
     await more;
     expect(store.albumsLoading).toBe(true);
 
@@ -772,7 +827,7 @@ describe('musicLibraryStore — a reload superseded by a newer one', () => {
 
     reload.settle(ok({ albums: [{ id: 'new-0' }] }));
     await forced;
-    nextPage.settle(ok({ albums: [{ id: 'old-40' }] }));
+    nextPage.settle(ok({ albums: [{ id: 'old-39' }, { id: 'old-40' }] }));
     await more;
 
     expect(store.albums.map((a) => a.id)).toEqual(['new-0']);

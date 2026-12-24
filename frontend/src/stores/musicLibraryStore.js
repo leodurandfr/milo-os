@@ -39,6 +39,8 @@ import { useSettingsStore } from '@/stores/settingsStore';
 
 const BASE = '/api/music-library';
 const ALBUMS_PAGE_SIZE = 40;
+// The most GET /albums answers at once (`size`, le=500 in routes.py).
+const ALBUMS_READ_MAX = 500;
 // Artists arrive in one call, so this paces the RENDER, not the fetch.
 const ARTISTS_RENDER_CHUNK = 40;
 // Cover sizes (square max dimension Navidrome resizes to), scaled by
@@ -519,6 +521,39 @@ export const useMusicLibraryStore = defineStore('musicLibrary', () => {
   // from, and a reload drawn since makes it another grid's page.
   const albumsOrder = requestOrder(albumsLoading);
 
+  // One page of the catalog, or null; `result` keeps what fail() reads.
+  async function readAlbumsPage(size, offset, message) {
+    const result = await apiCall.get(`${BASE}/albums`, {
+      category: 'musicLibrary',
+      message,
+      checkStatus: true,
+      params: scoped({ type: 'alphabeticalByName', size, offset }),
+    });
+    return { result, page: result.ok && Array.isArray(result.data?.albums) ? result.data.albums : null };
+  }
+
+  // The first `count` albums, in as many pages as the route's bound asks for.
+  // `albums` is null when one failed or when the request was superseded.
+  async function readAlbumsSpan(count, request, scope, message) {
+    // By id: a catalog that moves between two pages repeats an album, and a
+    // repeated key leaves cards on screen that no reload removes.
+    const read = new Map();
+    let offset = 0;
+    let more = true;
+    let result = null;
+    while (more && offset < count) {
+      if (albumsOrder.outdated(request) || !inScope(scope)) return { result, albums: null, more };
+      const size = Math.min(ALBUMS_READ_MAX, count - offset);
+      const answer = await readAlbumsPage(size, offset, message);
+      result = answer.result;
+      if (!answer.page) return { result, albums: null, more };
+      for (const album of answer.page) read.set(album.id, album);
+      offset += size;
+      more = answer.page.length >= size;
+    }
+    return { result, albums: [...read.values()], more };
+  }
+
   // `force` revalidates in place, exactly like the three loaders below: the grid
   // on screen is replaced when the response lands, never emptied first. Emptying
   // it swaps the grid for the skeleton and remounts every cover, so a scan that
@@ -536,55 +571,57 @@ export const useMusicLibraryStore = defineStore('musicLibrary', () => {
     // The flag is released in `finally`, ahead of the scope check: a response
     // that lands out of scope is dropped, but the skeleton grid it left up is
     // gated on the flag and nothing would come back to lower it.
-    let result;
+    let span;
     try {
-      result = await apiCall.get(`${BASE}/albums`, {
-        category: 'musicLibrary',
-        message: 'Error loading albums',
-        checkStatus: true,
-        params: scoped({ type: 'alphabeticalByName', size, offset: 0 }),
-      });
+      span = await readAlbumsSpan(size, request, scope, 'Error loading albums');
     } finally {
       albumsOrder.settle(request);
     }
     if (albumsOrder.outdated(request) || !inScope(scope)) return true;  // superseded, not failed
-    const ok = result.ok && Array.isArray(result.data?.albums);
-    if (ok) {
-      albumsOrder.show(request);
-      albums.value = result.data.albums;
-      albumsHasMore.value = result.data.albums.length >= size;
-      albumsLoaded.value = true;
-    } else {
-      albumsOrder.fail(request, result);
+    if (!span.albums) {
+      albumsOrder.fail(request, span.result);
+      return false;
     }
-    return ok;
+    albumsOrder.show(request);
+    albums.value = span.albums;
+    albumsHasMore.value = span.more;
+    albumsLoaded.value = true;
+    return true;
   }
 
+  // The catalog moves under the grid (a storage being indexed), and a page taken
+  // at the grid's own length would then repeat albums or skip some. So the page
+  // starts on the last album shown: when it does not, or brings back one already
+  // shown, the whole span is read again with the page in it.
   async function loadMoreAlbums() {
-    if (albumsLoading.value || !albumsHasMore.value) return;
+    if (albumsLoading.value || !albumsHasMore.value || !albums.value.length) return;
     const scope = activeLibraryId.value;
     const request = albumsOrder.start();
-    let result;
+    const shown = albums.value;
+    const message = 'Error loading more albums';
+    let next = null;
+    let more = false;
     try {
-      result = await apiCall.get(`${BASE}/albums`, {
-        category: 'musicLibrary',
-        message: 'Error loading more albums',
-        checkStatus: true,
-        params: scoped({
-          type: 'alphabeticalByName',
-          size: ALBUMS_PAGE_SIZE,
-          offset: albums.value.length,
-        }),
-      });
+      const { page } = await readAlbumsPage(ALBUMS_PAGE_SIZE + 1, shown.length - 1, message);
+      if (page) {
+        const ids = new Set(shown.map((album) => album.id));
+        const added = page.slice(1);
+        if (page[0]?.id === shown.at(-1).id && !added.some((album) => ids.has(album.id))) {
+          next = [...shown, ...added];
+          more = page.length > ALBUMS_PAGE_SIZE;
+        } else {
+          ({ albums: next, more } = await readAlbumsSpan(
+            shown.length + ALBUMS_PAGE_SIZE, request, scope, message
+          ));
+        }
+      }
     } finally {
       albumsOrder.settle(request);
     }
-    if (albumsOrder.outdated(request) || !inScope(scope)) return;
-    if (result.ok && Array.isArray(result.data?.albums)) {
-      albumsOrder.show(request);
-      albums.value = [...albums.value, ...result.data.albums];
-      albumsHasMore.value = result.data.albums.length >= ALBUMS_PAGE_SIZE;
-    }
+    if (!next || albumsOrder.outdated(request) || !inScope(scope)) return;
+    albumsOrder.show(request);
+    albums.value = next;
+    albumsHasMore.value = more;
   }
 
   // =========================================================================
