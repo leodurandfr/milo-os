@@ -7,12 +7,12 @@ redistribute (b8177b3d). `milo-bluealsa-aac`, run once as root by
 drifts in silence: a flag the pi-gen stage gains (a codec, the storage path
 17cca736 fixed) and the AAC build lacks is lost on every unit the moment the
 AAC binary lands, with no error, because the image's binary is the one that
-was tested. And the unit's gate is a marker path spelled twice — in the unit's
-`ConditionPathExists=!` and in the script that writes it — so a rename on one
-side alone either builds at every BlueALSA start or never at all.
+was tested. And the build is on the system slot while its marker is on data:
+gated by it, the unit skipped the build on every slot an update or a repair
+wrote, and AAC was gone for good with no error.
 
 So this holds: the AAC build's configure flags are the stage's plus
-`--enable-aac` and nothing else; the marker is one path; BlueALSA pulls the
+`--enable-aac` and nothing else; the build unit has no condition; BlueALSA pulls the
 build in without waiting for it (`Wants=`, no `After=`), so a phone links over
 SBC while it compiles; the build unit has no `[Install]`, so the only thing that
 starts it is BlueALSA, which runs on a server only; and the image carries no
@@ -131,13 +131,23 @@ def test_the_update_managers_build_is_the_aac_build():
     assert sorted(catalog) == sorted(_script_configure_flags())
 
 
-def test_the_marker_is_one_path():
-    """The unit skips once the script's marker exists: the two spellings must agree."""
-    conditions = _unit_values(BUILD_UNIT, "Unit", "ConditionPathExists")
-    assert len(conditions) == 1 and conditions[0].startswith("!"), conditions
+def test_the_build_is_skipped_by_the_binary_and_never_by_a_file():
+    """What the unit would test is on data and outlives the slot it describes:
+    a slot written by a system update then never builds AAC. The script reads
+    the installed bluealsad instead, before it builds anything."""
+    keys = [line.split("=", 1)[0].strip() for line in BUILD_UNIT.read_text().splitlines() if "=" in line]
+    assert "ExecStart" in keys
+    assert not [key for key in keys if key.startswith(("Condition", "Assert"))]
+    text = SCRIPT.read_text()
+    assert text.index('if [ -x "$BLUEALSA" ] && has_aac "$BLUEALSA"') < text.index('WORK="$(mktemp')
+
+
+def test_the_update_manager_reads_the_marker_the_script_writes():
+    """A rename on one side alone refuses every BlueALSA update."""
+    from backend.core.updates.update import BLUEALSA_AAC_MARKER
     match = re.search(r'^MARKER="([^"]+)"', SCRIPT.read_text(), re.M)
     assert match, "MARKER= not found in milo-bluealsa-aac"
-    assert conditions[0][1:] == match.group(1)
+    assert match.group(1) == BLUEALSA_AAC_MARKER
 
 
 def test_bluealsa_pulls_the_build_in_without_waiting_for_it():
@@ -216,7 +226,8 @@ def test_no_strings_output_is_cut_short_by_grep_q():
 
 
 def test_the_image_carries_no_fdk_aac_and_no_marker():
-    """An image holding fdk-aac redistributes it; one holding the marker never builds AAC."""
+    """An image holding fdk-aac redistributes it; one holding the marker
+    lets the Update Manager build BlueALSA before the unit has."""
     text = INSPECT.read_text()
     assert "libfdk-aac.so" in text
     marker = re.search(r'^MARKER="([^"]+)"', SCRIPT.read_text(), re.M).group(1)

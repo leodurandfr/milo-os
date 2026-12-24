@@ -477,7 +477,8 @@ check "bluealsad has no /usr/var path" \
 # so a bluealsa built with AAC is not redistributable: the image ships without
 # it, and milo-bluealsa-aac builds it on the unit at BlueALSA's first start. A
 # unit in service holds both, so only an image is refused for them — and an
-# image carrying the build's marker would never build AAC at all.
+# image carrying the build's marker would let the Update Manager build BlueALSA
+# before the unit's own AAC build has run.
 image_check "no fdk-aac in the image (bluealsad built without AAC)" \
       "[ -f '${ROOT%/}/usr/bin/bluealsad' ] && ! compgen -G '${ROOT%/}/usr/lib/*/libfdk-aac.so*'"
 image_check "no AAC build marker in the image (the unit builds AAC itself)" \

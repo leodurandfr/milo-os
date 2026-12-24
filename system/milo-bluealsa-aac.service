@@ -2,10 +2,10 @@
 Description=Milo — build BlueALSA with the AAC decoder, once per unit
 Documentation=file:///home/milo/milo/rootfs/usr/local/bin/milo-bluealsa-aac
 # Pulled in by milo-bluealsa.service (Wants=, no After=): BlueALSA starts with
-# the image's build and plays SBC meanwhile. The marker is the one the script
-# writes last, so a unit that has AAC never runs this again, and a failed run
-# is tried at BlueALSA's next start.
-ConditionPathExists=!/var/lib/milo/bluealsa-aac
+# the image's build and plays SBC meanwhile. No condition on the script's
+# marker: it is on data, the build on the system slot, and a slot an update or
+# a repair wrote has no AAC. The script leaves at once when the installed
+# bluealsad has it, and a failed run is tried at BlueALSA's next start.
 Wants=network-online.target
 After=network-online.target
 

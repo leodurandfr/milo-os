@@ -290,10 +290,11 @@ Spotify app, and guests join the way the app offers.
   `tests/architecture/test_bluealsa_aac.py`), at `Nice=19`, idle I/O and two
   cores, then `/usr/bin/bluealsad` alone is replaced — the one file AAC changes.
   Bluetooth plays SBC (and aptX) meanwhile, and AAC serves from BlueALSA's next
-  start. The marker `/var/lib/milo/bluealsa-aac` ends it for good (a later
-  version comes from the Update Manager, which builds the same set with AAC and
-  refuses a unit whose AAC build has not run yet); a failed run
-  writes none and is tried at the next start. `pi-gen/inspect-image.sh` refuses
+  start. The script runs at every BlueALSA start and leaves at once when the
+  installed `bluealsad` has AAC, so a slot a system update or a repair wrote, which
+  has none, builds it again. The marker `/var/lib/milo/bluealsa-aac` is only what the
+  Update Manager reads (it builds a later version with AAC too, and refuses a unit
+  whose AAC build has not run yet); a failed run is tried at the next start. `pi-gen/inspect-image.sh` refuses
   an image that carries `libfdk-aac` or the marker
 - LDAC is deliberately absent: decoding needs `ldacBT-dec`, which Debian does
   not package (only the encoder), so enabling it would advertise LDAC in the
