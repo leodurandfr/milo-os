@@ -1277,7 +1277,7 @@ class SpotifySource(BaseAudioSource):
     # point: a transfer lands in ~0.25 s, a play 1-2 s after a daemon restart
     # (measured 2026-11-05). Past it, the load is stuck, and a press sends the
     # play again.
-    ARRIVAL_HOLD = 10.0
+    PLAY_ARRIVAL_HOLD = 10.0
 
     # How long a play from the resume point waits for its session before its
     # modes are owed to nobody: a load waits on Spotify up to a minute while
@@ -1288,7 +1288,7 @@ class SpotifySource(BaseAudioSource):
         """Play the point's context from `uri` (None: from its first track).
         Not while a session is on its way here — a cast, or the play a press
         on the point already sent: that session wins, as in _take_over."""
-        if self._arriving and audio_source.wall_time() - self._arriving_since < self.ARRIVAL_HOLD:
+        if self._arriving and audio_source.wall_time() - self._arriving_since < self.PLAY_ARRIVAL_HOLD:
             return self.success_response()
         played = resume.context_uri or uri
         payload: Dict[str, Any] = {"uri": played, "position": position_ms}

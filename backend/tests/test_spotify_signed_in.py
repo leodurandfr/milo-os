@@ -568,7 +568,7 @@ async def test_a_press_while_a_cast_arrives_leaves_it_alone(resuming):
     assert d.posted == []
 
     # Still loading past the hold: the load is stuck, and a press plays.
-    await resuming.advance(resuming.source.ARRIVAL_HOLD + 1)
+    await resuming.advance(resuming.source.PLAY_ARRIVAL_HOLD + 1)
     await resuming.command("resume")
     assert [command for command, _ in d.posted] == ["play"]
 
