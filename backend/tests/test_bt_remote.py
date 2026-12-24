@@ -878,7 +878,7 @@ async def test_a_start_with_bluetoothd_stopped_does_not_wait_on_it(bt):
     """The startup drops a remote left connected while disabled. Asked of a
     stopped bluetoothd, that waited out bluetoothctl's 10 s, and the whole API
     with it: no screen and no app saw Milō meanwhile."""
-    bt.controller.enabled = False
+    bt.settings.get_setting = AsyncMock(return_value={**DEFAULTS, "enabled": False})
     bt.systemd.probe_active = AsyncMock(return_value=False)
 
     await bt.controller.initialize()
