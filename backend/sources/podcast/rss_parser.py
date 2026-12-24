@@ -174,7 +174,7 @@ def _explicit(element) -> bool:
 
 
 def _int_or_none(value: str) -> Optional[int]:
-    return int(value) if value.isdigit() else None
+    return int(value) if value.isdecimal() else None
 
 
 def _duration_seconds(value: str) -> int:
@@ -287,7 +287,7 @@ def _episode(item, itunes_id: str, series: Dict[str, Any]) -> Optional[Dict[str,
         "episode_number": _int_or_none(_text(item, "episode")),
         "is_explicit": _explicit(item),
         "website_url": _text(item, "link"),
-        "file_length": int(length) if length.isdigit() else 0,
+        "file_length": int(length) if length.isdecimal() else 0,
         "file_type": (enclosure.get("type") or "").strip(),
         "podcast": {
             "uuid": series["uuid"],

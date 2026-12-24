@@ -297,6 +297,22 @@ class TestResolvingAWholeChart:
         }
         assert calls["page"] == 1
 
+    async def test_one_page_that_fails_does_not_cost_the_answers_that_came(self, resolver):
+        """The podcast home asks for every subscription at once. One product
+        page that timed out threw the whole batch away, and each feed then
+        asked Apple for itself, up to eight at a time."""
+        _routed(
+            resolver,
+            lookup=_lookup({"collectionId": 111, "feedUrl": FEED_URL}, {"collectionId": 222}),
+            page=_FakeResponse(503, ""),
+        )
+        with pytest.raises(CatalogUnavailable):
+            await resolver.resolve_many(["111", "222"])
+
+        calls = _routed(resolver)
+        assert await resolver.resolve("111") == FEED_URL
+        assert calls["lookup"] == 0
+
     async def test_an_unresolvable_entry_is_reported_not_dropped(self, resolver):
         """The chart shows every entry it was given. A key silently missing from
         the mapping is how a caller starts rendering an empty tile."""

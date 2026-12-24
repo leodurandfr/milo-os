@@ -136,7 +136,8 @@ class FeedUrlResolver:
 
         The lookup API takes up to 200 comma-separated ids per call, so the
         common case costs one request for the whole batch and one product-page
-        fetch per podcast Apple withheld.
+        fetch per podcast Apple withheld. A page that fails raises only once
+        every answer that did arrive is kept: asked again, it is the one missing.
         """
         normalized = [self._normalize_id(i) for i in itunes_ids]
         wanted = [i for i in normalized if i]
@@ -152,11 +153,17 @@ class FeedUrlResolver:
             resolved.update(await self._from_lookup_api_batch(chunk))
 
         still_missing = [i for i in wanted if not resolved.get(i)]
+        failures: list[BaseException] = []
         if still_missing:
             pages = await asyncio.gather(
-                *(self._from_product_page(i, country) for i in still_missing)
+                *(self._from_product_page(i, country) for i in still_missing),
+                return_exceptions=True,
             )
-            resolved.update(dict(zip(still_missing, pages)))
+            for i, page in zip(still_missing, pages):
+                if isinstance(page, BaseException):
+                    failures.append(page)
+                else:
+                    resolved[i] = page
 
         # Only what this call resolved: re-storing a cache hit would refresh
         # its timestamp, and a set touched more often than the TTL would never
@@ -165,6 +172,10 @@ class FeedUrlResolver:
         for i in missing:
             if resolved.get(i):
                 self._store(i, resolved[i])
+
+        if failures:
+            # A bug first: an outage beside it must not hide it.
+            raise next((f for f in failures if not isinstance(f, CatalogUnavailable)), failures[0])
 
         return {
             original: resolved.get(self._normalize_id(original))

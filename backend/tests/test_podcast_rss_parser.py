@@ -355,6 +355,15 @@ class TestOrderingAndOptionalFields:
         assert episode["episode_number"] == 7
         assert episode["episode_type"] == "trailer"
 
+    def test_a_number_python_cannot_read_does_not_cost_the_feed(self):
+        """'²' is a digit to `isdigit` and an error to `int`: one such season
+        raised out of the parse, and took the latest episodes of every
+        subscription with it."""
+        parsed = parse_feed(feed(item(extra="<itunes:season>\u00b2</itunes:season>")), "1")
+
+        assert len(parsed["episodes"]) == 1
+        assert parsed["episodes"][0]["season_number"] is None
+
     def test_nested_categories_are_flattened_into_genres(self):
         assert parse_feed(feed(item()), "1")["genres"] == [
             "Kids & Family", "Stories for Kids"
