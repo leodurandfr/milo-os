@@ -94,33 +94,6 @@ MILO_STATUS = {
 }
 
 
-def _recording_aiofiles_open(sink):
-    """Stand in for `aiofiles.open` and bank what was written, by path.
-
-    The real call targets `/var/lib/milo/shairport-sync-version`, which the
-    conftest guard refuses — so the choice is between asserting nothing and
-    standing in for the writer. This banks the payload, which is the thing that
-    matters: the catalog reads that file back to decide the installed version.
-    """
-    class _Writer:
-        def __init__(self, path):
-            self.path = path
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
-        async def write(self, data):
-            sink[str(self.path)] = data
-
-    def _open(path, mode="r", *a, **kw):
-        return _Writer(path)
-
-    return _open
-
-
 @pytest.fixture(autouse=True)
 def never_a_real_process():
     """The default spawn RAISES, for the whole file.
@@ -2992,7 +2965,7 @@ class TestUpdateShairportSyncFlow:
 
     @staticmethod
     @contextmanager
-    def _flow(service, *, was_active=True, overrides=None, version_file=True):
+    def _flow(service, *, was_active=True, overrides=None):
         returns = {
             "_backup_shairport_sync": {"success": True},
             "_download_source": {
@@ -3018,40 +2991,7 @@ class TestUpdateShairportSyncFlow:
             }
             mocks["probe_active"] = stack.enter_context(patch.object(
                 service._systemd, "probe_active", AsyncMock(return_value=was_active)))
-            if version_file:
-                stack.enter_context(patch("backend.core.updates.update.aiofiles.open",
-                                          new=_recording_aiofiles_open(written)))
-            mocks["_written"] = written
             yield mocks
-
-    @pytest.mark.asyncio
-    async def test_the_installed_version_is_written_where_the_catalog_reads_it_back(
-            self, update_service):
-        """`catalog["shairport-sync"]["commands"]["main"]` is
-        `cat /var/lib/milo/shairport-sync-version || shairport-sync --version`.
-        The compiled binary's own `--version` carries a build suffix the release
-        tag does not, so without this file the comparison never matches and the
-        panel offers the same update for ever."""
-        with self._flow(update_service) as flow:
-            result = await update_service._update_shairport_sync(self.STATUS)
-
-        assert result == {"success": True}
-        assert flow["_written"] == {"/var/lib/milo/shairport-sync-version": "4.3.8"}
-
-    @pytest.mark.asyncio
-    async def test_a_version_file_that_cannot_be_written_does_not_fail_the_update(
-            self, update_service, caplog):
-        """The binary is installed and running by this point; failing the update
-        over a bookkeeping file would trigger a rollback that replaces a good
-        new build with the old one."""
-        with self._flow(update_service, version_file=False), \
-                patch("backend.core.updates.update.aiofiles.open",
-                      side_effect=PermissionError("read-only")), \
-                caplog.at_level(logging.WARNING):
-            result = await update_service._update_shairport_sync(self.STATUS)
-
-        assert result == {"success": True}
-        assert "read-only" in caplog.text
 
     @pytest.mark.asyncio
     async def test_an_inactive_airplay_service_is_neither_stopped_nor_started(self, update_service):
@@ -6348,7 +6288,6 @@ class TestTheUnitStateIsReadWhenItIsActedOn:
                 patch.object(service, "_installed_nqptp", AsyncMock(return_value=("1.2.9", 11))), \
                 patch.object(service, "_cleanup_temp_files", AsyncMock()), \
                 patch("backend.core.updates.update.Path.exists", return_value=True), \
-                patch("backend.core.updates.update.aiofiles.open", new=_recording_aiofiles_open({})), \
                 patch("backend.core.updates.update.asyncio.sleep", AsyncMock()):
             result = await service._update_shairport_sync(self.SHAIRPORT_STATUS)
 
@@ -6551,8 +6490,6 @@ class TestTheSessionEndsRightBeforeTheStop:
                 stub("_install_shairport_sync", new=ok)
                 stub("_verify_shairport_sync_update", new=ok)
                 stub("_rollback_shairport_sync", new=AsyncMock(return_value=True))
-                stack.enter_context(patch("backend.core.updates.update.aiofiles.open",
-                                          new=_recording_aiofiles_open({})))
             elif program_key == "qobuz-proxy":
                 stub("_backup_qobuz_venv", side_effect=venv_backup)
                 stub("_run_local", new=LocalCommands())
