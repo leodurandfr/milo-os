@@ -40,6 +40,7 @@ from backend.core.settings import SettingsService
 from backend.core.system.diagnostic import probes
 from backend.core.system.diagnostic import service as diagnostic_module
 from backend.core.system.diagnostic.service import DiagnosticService
+from backend.core.system.logs.entries import parse_journal
 from backend.core.system.logs import journal as journal_module
 from backend.core.system.logs import satellites as satellites_module
 from backend.core.system.logs.service import LogService
@@ -748,6 +749,45 @@ async def test_a_week_at_warning_fits_where_every_level_does_not(unit, monkeypat
     assert min(g.first_at for g in page.groups) == NOW - week + timedelta(hours=2)
 
 
+# As CamillaDSP 4.1.3 writes them to its stderr, colors included.
+_UNDERRUN = ("2026-12-17 00:37:08.183191 \x1b[38;5;208mWARN\x1b[0m [camillalib::alsa_backend::device] "
+             "<src/alsa_backend/device.rs:128> PB: Prepare playback after buffer underrun")
+_NO_CARD = ("2026-12-16 23:32:38.188241 \x1b[38;5;196mERROR\x1b[0m [camilladsp] <src/bin.rs:315> "
+            "Playback error: ALSA function 'snd_pcm_open' failed with error 'No such device (19)'")
+
+
+async def test_camilladsp_says_its_warnings_and_does_not_crowd_the_others_out(unit, monkeypatch):
+    """Its lines carry their level in colored text, at PRIORITY 6: read as info,
+    a night of underruns and a card that would not open were on no page. In a
+    read of their own, since such a night fills a cap."""
+    service, errors_log = unit
+    service.JOURNAL_MAX_ENTRIES = 50
+    _write_errors_logs(errors_log, rotated=[], current=[])
+    dsp = "milo-camilladsp.service"
+    _fake_journald(monkeypatch, [
+        _entry(NOW - timedelta(days=2), "milo-navidrome.service", 'time="x" level=warning msg="Slow scan"'),
+        _entry(NOW - timedelta(days=1), dsp, _NO_CARD),
+        *(_entry(NOW - timedelta(minutes=60 - i), dsp, _UNDERRUN) for i in range(49)),
+    ])
+
+    warnings = await service.read(since=timedelta(days=7), level="warning")
+    assert {(g.service, g.level): g.count for g in warnings.groups} == {
+        ("milo-navidrome.service", "warning"): 1, (dsp, "error"): 1, (dsp, "warning"): 49,
+    }
+    assert "\x1b" not in json.dumps(warnings.model_dump(mode="json"))
+    assert "\\u001b" not in json.dumps(warnings.model_dump(mode="json"))
+
+    errors = await service.read(since=timedelta(days=7), level="error")
+    assert [(g.service, g.level) for g in errors.groups] == [(dsp, "error")]
+
+
+def test_a_colored_line_is_read_as_journalctl_hands_it():
+    """journalctl's JSON gives a MESSAGE holding an escape as its bytes."""
+    [line] = parse_journal([{**_entry(NOW, "milo-camilladsp.service", ""), "MESSAGE": list(_NO_CARD.encode())}])
+    assert line.level == "error"
+    assert " ERROR [camilladsp] " in line.message
+
+
 async def test_a_backend_warning_from_before_the_priority_prefix_is_kept_by_errors_log(unit, monkeypatch):
     """A line the backend wrote before its stderr carried a priority sits at
     PRIORITY 6 in the journal, out of a read at warning; errors.log holds the
@@ -987,6 +1027,7 @@ async def test_a_journal_read_that_fails_is_named_not_the_whole_journal(unit, mo
 
     assert [g.service for g in page.groups] == ["milo-backend.service"]
     assert sorted((n.source, n.reason) for n in page.not_collected if n.source.startswith("journal")) == [
+        ("journal/camilladsp", "journalctl exited with status 3"),
         ("journal/kernel", "journalctl exited with status 2"),
         ("journal/text-level", "journalctl exited with status 3"),
     ]

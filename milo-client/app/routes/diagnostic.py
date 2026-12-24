@@ -283,13 +283,15 @@ _JOURNAL_FIELDS = "MESSAGE,PRIORITY,_SYSTEMD_UNIT,UNIT,SYSLOG_IDENTIFIER,_PID"
 # writes to syslog, so its priority says its level, as systemd's own lines
 # about a unit do. The app writes Python's `- LEVEL -` and uvicorn's access
 # line, whose status is the only word of a request the app refused; CamillaDSP
-# writes `WARN [` / `ERROR [`. Uppercase, so journalctl matches it as written.
-TEXT_LEVEL_UNITS = ("milo-client.service", "milo-client-camilladsp.service")
-TEXT_LEVEL_GREP = r' - (WARNING|ERROR|CRITICAL) - | (WARN|ERROR) \[|" [45][0-9]{2} '
+# writes `WARN [` / `ERROR [`, a color code between the two. Uppercase, so
+# journalctl matches it as written. A read each: a night of underruns fills a
+# cap, and would push the app's own warnings out.
+TEXT_LEVEL_GREP = r' - (WARNING|ERROR|CRITICAL) - |" [45][0-9]{2} '
+CAMILLADSP_GREP = r'(WARN|ERROR)(\x1b\[[0-9;]*m)? \['
 JOURNAL_WINDOW_READS = (
     ("warnings", ("-u", UNIT_GLOB, "-p", "warning")),
-    ("text-level", (*(arg for unit in TEXT_LEVEL_UNITS for arg in ("-u", unit)),
-                    "-p", "notice..debug", "-g", TEXT_LEVEL_GREP)),
+    ("text-level", ("-u", "milo-client.service", "-p", "notice..debug", "-g", TEXT_LEVEL_GREP)),
+    ("camilladsp", ("-u", "milo-client-camilladsp.service", "-p", "notice..debug", "-g", CAMILLADSP_GREP)),
     # Every boot: `-k` implies `-b`, the transport match does not.
     ("kernel", ("_TRANSPORT=kernel", "-p", "warning")),
 )

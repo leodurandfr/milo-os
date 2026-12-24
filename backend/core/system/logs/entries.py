@@ -19,8 +19,9 @@ CamillaDSP's `WARN [`, and the status of a satellite's uvicorn access line
 (a 4xx is a request the speaker refused, and says so nowhere else). Only a
 line that names none is taken at its journal priority — which is where the backend's level is too since its stderr
 carries the syslog prefix (`core/log_handler.py`), and where Navidrome's and
-go-librespot's never is: journald files their stderr at PRIORITY 6, so the
-logs page finds their warnings by their text (`logrus_grep`). A kernel line
+go-librespot's and CamillaDSP's never is: journald files their stderr at
+PRIORITY 6, so the logs page finds their warnings by their text (`logrus_grep`,
+`camilladsp_grep`). A kernel line
 names none of these, and is taken at its priority alone.
 """
 import json
@@ -66,7 +67,10 @@ _ACCESS = re.compile(r'^INFO: +\S+ - "[A-Z]+ [^"]*" (?P<status>\d{3})\b')
 _LOGRUS_LEVELS = ("trace", "debug", "info", "warning", "warn", "error", "fatal", "panic")
 _LOGRUS = re.compile(rf"\blevel=(?P<level>{'|'.join(_LOGRUS_LEVELS)})\b")
 _SNAPCAST = re.compile(r"\[(?P<level>Trace|Debug|Info|Notice|Warning|Error|Fatal)\]")
-_CAMILLADSP = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+ (?P<level>TRACE|DEBUG|INFO|WARN|ERROR) \[")
+_CAMILLADSP_LEVELS = ("TRACE", "DEBUG", "INFO", "WARN", "ERROR")
+_CAMILLADSP = re.compile(
+    rf"^\d{{4}}-\d{{2}}-\d{{2}} \d{{2}}:\d{{2}}:\d{{2}}\.\d+ (?P<level>{'|'.join(_CAMILLADSP_LEVELS)}) \["
+)
 _NAMED = {
     "trace": "debug", "debug": "debug", "info": "info", "notice": "info",
     "warning": "warning", "warn": "warning", "error": "error",
@@ -91,6 +95,14 @@ def logrus_grep(floor: str) -> str:
     in any case, as `_LOGRUS` does not need to: logrus writes it lowercase."""
     names = [name for name in _LOGRUS_LEVELS if LEVEL_RANK[_NAMED[name]] >= LEVEL_RANK[floor]]
     return rf"\blevel=({'|'.join(names)})\b"
+
+
+def camilladsp_grep(floor: str) -> Optional[str]:
+    """journalctl's `-g` for a CamillaDSP line at `floor` or above, None when
+    it has no such level. journalctl matches the line as it was written: the
+    level's closing color code is still between it and the `[`."""
+    names = [name for name in _CAMILLADSP_LEVELS if LEVEL_RANK[_NAMED[name.lower()]] >= LEVEL_RANK[floor]]
+    return rf"({'|'.join(names)})(\x1b\[[0-9;]*m)? \[" if names else None
 
 
 def _named_level(message: str) -> Optional[str]:
@@ -160,11 +172,16 @@ def parse_errors_log(text: str) -> List[LogLine]:
 _CONTINUATION_S = 1.0
 
 
+# The color codes CamillaDSP writes around its level, whatever its stderr is.
+_SGR = re.compile(r"\x1b\[[0-9;]*m")
+
+
 def message_text(value: Any) -> str:
-    # journald hands a MESSAGE that is not valid UTF-8 as a list of bytes.
+    """The text of a MESSAGE, colors off. journald hands one that is not
+    printable UTF-8, an escape included, as a list of bytes."""
     if isinstance(value, list):
-        return bytes(value).decode("utf-8", errors="replace")
-    return value if isinstance(value, str) else ""
+        value = bytes(value).decode("utf-8", errors="replace")
+    return _SGR.sub("", value) if isinstance(value, str) else ""
 
 
 def journal_time(entry: Dict[str, Any]) -> datetime:

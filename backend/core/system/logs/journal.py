@@ -22,8 +22,9 @@ every level and lose the older warnings. Two kinds of `milo-*` line say their
 level, and each is read its own way: in the journal's PRIORITY (the backend,
 whose stderr carries the syslog prefix — `core/log_handler.py` —, snapserver and
 snapclient through syslog, systemd's own lines about a unit), read with `-p`;
-in the text alone (logrus' `level=` of Navidrome and go-librespot, formats Milō
-does not own, always at PRIORITY 6), read with `-g` over those units only, at
+in the text alone (logrus' `level=` of Navidrome and go-librespot, CamillaDSP's
+`WARN [`, formats Milō does not own, always at PRIORITY 6), read with `-g` over
+those units only, at
 the priorities the first read leaves out — so the two never hold the same
 entry. Those reads are made at every severity asked, warning when none is: a
 `milo-*` read of every level beside them keeps its newest lines only, and the
@@ -39,7 +40,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from backend.core.system.diagnostic.whitelist import JOURNAL_UNIT_GLOB, LOGS_PAGE_SYSTEM_UNITS
-from backend.core.system.logs.entries import LEVEL_RANK, decode_json_lines, logrus_grep
+from backend.core.system.logs.entries import LEVEL_RANK, camilladsp_grep, decode_json_lines, logrus_grep
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,9 @@ SYSTEM_UNITS = tuple(LOGS_PAGE_SYSTEM_UNITS)
 KERNEL_MATCH = "_TRANSPORT=kernel"
 # The `milo-*` units whose level is in their text alone (logrus `level=`).
 TEXT_LEVEL_UNITS = ("milo-navidrome.service", "milo-spotify.service")
+# CamillaDSP's too, in its own words and in a read of its own: a night of
+# underruns (200 an hour, measured) fills a cap, and would push theirs out.
+CAMILLADSP_UNIT = "milo-camilladsp.service"
 # The floor the system services and the kernel are read at, everywhere.
 SYSTEM_FLOOR = "warning"
 # A level as journalctl's `-p` names it.
@@ -121,6 +125,7 @@ def _floor_reads(floor: str, window: Dict[str, Any]) -> List[JournalRead]:
     """Everything at `floor` and above, filtered by journalctl — by PRIORITY,
     then by text where the level is only there — so the cap holds days."""
     priority = _PRIORITY_NAME[floor]
+    camilladsp = camilladsp_grep(floor)
     return [
         JournalRead(
             journal_args(units=(*MILO_UNITS, *SYSTEM_UNITS), priority=priority, **window),
@@ -130,6 +135,10 @@ def _floor_reads(floor: str, window: Dict[str, Any]) -> List[JournalRead]:
             journal_args(units=TEXT_LEVEL_UNITS, priority=_BELOW[floor], grep=logrus_grep(floor), **window),
             name="journal/text-level",
         ),
+        *([JournalRead(
+            journal_args(units=(CAMILLADSP_UNIT,), priority=_BELOW[floor], grep=camilladsp, **window),
+            name="journal/camilladsp",
+        )] if camilladsp else []),
         JournalRead(
             journal_args(units=(), matches=(KERNEL_MATCH,), priority=priority, **window),
             name="journal/kernel", kernel=True,

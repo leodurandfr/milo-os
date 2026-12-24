@@ -344,6 +344,7 @@ class _Journalctl:
         argv = list(args)
         self.calls.append(argv)
         name = ("kernel" if "_TRANSPORT=kernel" in argv
+                else "camilladsp" if "milo-client-camilladsp.service" in argv
                 else "text-level" if "-g" in argv else "warnings")
         code, out, err = self.answers.get(name, (0, "", ""))
 
@@ -368,8 +369,8 @@ def test_the_window_is_read_at_warning_from_the_satellites_own_units_and_kernel(
 
     body = client.get("/diagnostic/journal", params={"since": 100.5, "until": 200.25}).json()
 
-    assert [read["name"] for read in body["reads"]] == ["warnings", "text-level", "kernel"]
-    assert len(journalctl.calls) == 3
+    assert [read["name"] for read in body["reads"]] == ["warnings", "text-level", "camilladsp", "kernel"]
+    assert len(journalctl.calls) == 4
     for call in journalctl.calls:
         assert call[0] == "journalctl"
         assert "-u" in call or "_TRANSPORT=kernel" in call, call
@@ -379,20 +380,23 @@ def test_the_window_is_read_at_warning_from_the_satellites_own_units_and_kernel(
         assert call[call.index("--since") + 1] == "@100.500000"
         assert call[call.index("--until") + 1] == "@200.250000"
         assert call[call.index("-n") + 1] == str(diagnostic.JOURNAL_WINDOW_MAX_ENTRIES)
-    warnings, text_level, kernel = journalctl.calls
+    warnings, text_level, camilladsp, kernel = journalctl.calls
     assert warnings[warnings.index("-p") + 1] == "warning"
     assert kernel[kernel.index("-p") + 1] == "warning"
     assert text_level[text_level.index("-p") + 1] == "notice..debug"
     assert text_level[text_level.index("-g") + 1] == diagnostic.TEXT_LEVEL_GREP
+    assert camilladsp[camilladsp.index("-p") + 1] == "notice..debug"
+    assert camilladsp[camilladsp.index("-g") + 1] == diagnostic.CAMILLADSP_GREP
 
 
 @pytest.mark.parametrize("message, kept", [
     ("2026-11-25 23:43:15,855 - services.equalizer.EqualizerService - ERROR - Not connected", True),
     ("2026-11-25 23:43:17,355 - services.equalizer.EqualizerService - WARNING - Failed to connect", True),
-    ("2026-11-25 23:43:12.780842 WARN [camilladsp] <src/bin.rs:1061> Forcing a shutdown", True),
+    ("2026-12-17 00:37:08.183191 \x1b[38;5;208mWARN\x1b[0m [camillalib::alsa_backend::device] "
+     "<src/alsa_backend/device.rs:128> PB: Prepare playback after buffer underrun", True),
     ('INFO:     192.168.1.55:55848 - "PUT /equalizer/filters HTTP/1.1" 400 Bad Request', True),
     ('INFO:     192.168.1.55:58228 - "GET /diagnostic HTTP/1.1" 200 OK', False),
-    ("2026-11-27 11:54:53.703065 INFO [camilladsp] <src/bin.rs:848> Running on linux, aarch64", False),
+    ("2026-11-27 11:54:53.703065 \x1b[38;5;34mINFO\x1b[0m [camilladsp] <src/bin.rs:848> Running on linux, aarch64", False),
     ("2026-11-27 13:50:00,000 - services.registration - INFO - Registered", False),
 ])
 def test_the_text_level_read_keeps_what_says_warning_or_worse(message, kept):
@@ -400,7 +404,8 @@ def test_the_text_level_read_keeps_what_says_warning_or_worse(message, kept):
     it): a line the text read misses is a warning of the app or of CamillaDSP
     the page never shows, since journald filed it at priority 6."""
     import re
-    assert bool(re.search(diagnostic.TEXT_LEVEL_GREP, message)) is kept
+    greps = (diagnostic.TEXT_LEVEL_GREP, diagnostic.CAMILLADSP_GREP)
+    assert any(re.search(grep, message) for grep in greps) is kept
 
 
 def test_each_read_answers_its_entries_its_cut_and_its_failure_alone(client, monkeypatch):
