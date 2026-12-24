@@ -1062,6 +1062,29 @@ class SnapcastWebSocketService:
             self.logger.error(f"Error applying volume to {mac_id}: {e}", exc_info=True)
             return False
 
+    async def _confirm_external_amp(self, client) -> None:
+        """Ask a satellite recorded with an external amp whether it still is one.
+
+        Such a client is sent 0 dB, and the record can be older than the card:
+        the same Pi reflashed with an amplifier and adopted over WiFi connects
+        about 5 s before its first heartbeat says so, and opened at full scale
+        until then. Only that way round: a managed client that turned DAC is
+        merely quiet until its heartbeat.
+
+        Raises when the satellite does not answer, which fails the admission's
+        attempt: the speaker stays muted at its floor until it can be asked.
+        """
+        timeout = aiohttp.ClientTimeout(total=5)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(f"http://{client.ip}:{CLIENT_API_PORT}/api/hardware") as resp:
+                resp.raise_for_status()
+                hardware = await resp.json()
+        # `running_audio` is there while a card change waits for its reboot.
+        audio = hardware["running_audio"] if "running_audio" in hardware else hardware["audio"]
+        if audio.get("volume_control", True):
+            self.logger.info(f"Client {client.mac_id} no longer has an external amp: volume-managed again")
+            await self.registry.update_client(client.mac_id, volume_control=True)
+
     async def _push_snapclient_config(self, client_ip: str):
         """Push current snapclient buffer config to a remote client on reconnection."""
         try:
@@ -1391,6 +1414,8 @@ class SnapcastWebSocketService:
                 # failed attempt, retried like an apply the satellite refused,
                 # and never followed by showing the client online.
                 pushed_delay_ms = client.delay_ms
+                if not client.is_local and not client.volume_control:
+                    await self._confirm_external_amp(client)
                 pinned = await self._pin_snapserver(mac_id, snapcast_id, pushed_delay_ms)
                 # Asked again past the pin's awaits, with none between here and
                 # the apply's store write: a delete that landed while snapserver

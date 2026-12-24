@@ -1453,7 +1453,7 @@ _EXPECTED_RESPONSE_READS = {
     ("GET", "/api/system/slots"): {"data"},
     ("GET", "/diagnostic"): {"hostname", "text", "unavailable"},
     ("GET", "/diagnostic/journal"): {"reads", "journal_readable"},
-    ("GET", "/api/hardware"): {"audio", "audio.id", "audio.overlay"},
+    ("GET", "/api/hardware"): {"audio", "audio.id", "audio.overlay", "running_audio"},
     ("POST", "/update"): {"started", "current_version", "message"},
     ("GET", "/update/status"): {
         "update_in_progress", "last_result", "last_result.error",

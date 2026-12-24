@@ -490,6 +490,66 @@ async def _admit(service, registry, *, max_retries=0):
     )
 
 
+class TestTheExternalAmpIsAskedFirst:
+    """A client recorded with an external amp is sent 0 dB. The record can be
+    older than the card: the same Pi reflashed with an amplifier connects before
+    its first heartbeat, and what breaks here is that amplifier at full scale."""
+
+    @pytest.fixture
+    async def flags_at_send(self, service, registry, volume_service):
+        await registry.register_client(MAC, "Canapé", IP, volume_control=False)
+        seen = []
+
+        async def send(*args, **kwargs):
+            seen.append(registry.get_client(MAC).volume_control)
+            return True
+
+        volume_service.equalizer_controller.set_equalizer_volume.side_effect = send
+        return seen
+
+    @staticmethod
+    def _answers(monkeypatch, body, status=200):
+        class _Response:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            def raise_for_status(self):
+                if status != 200:
+                    raise aiohttp.ClientError(f"HTTP {status}")
+
+            async def json(self):
+                return body
+
+        monkeypatch.setattr(aiohttp.ClientSession, "get", lambda self, url, **kwargs: _Response())
+
+    @pytest.mark.parametrize("body, managed", [
+        ({"audio": {"id": "amp", "volume_control": True}}, True),
+        ({"audio": {"id": "dac", "volume_control": False}}, False),
+        # The DAC is written, the amplifier still runs until the reboot.
+        ({"audio": {"id": "dac", "volume_control": False},
+          "running_audio": {"id": "amp", "volume_control": True}}, True),
+    ], ids=["reflashed-with-an-amp", "still-a-dac", "waiting-for-its-reboot"])
+    async def test_the_level_is_chosen_from_the_card_that_runs(
+        self, service, flags_at_send, monkeypatch, body, managed
+    ):
+        self._answers(monkeypatch, body)
+        assert await service._sync_reconnecting_client_volume(MAC, set_online_after=True)
+        assert flags_at_send == [managed]
+
+    async def test_a_card_that_cannot_be_read_sends_nothing(
+        self, service, registry, volume_service, flags_at_send, monkeypatch
+    ):
+        self._answers(monkeypatch, None, status=500)
+        assert not await service._sync_reconnecting_client_volume(
+            MAC, set_online_after=True, max_retries=1, retry_delay=0)
+        assert flags_at_send == []
+        volume_service.equalizer_controller.set_equalizer_mute.assert_not_awaited()
+        assert registry.get_client(MAC).online is False
+
+
 class TestTheGroupSnapserverKeeps:
     """What an admission puts right in the client's snapserver group.
 
