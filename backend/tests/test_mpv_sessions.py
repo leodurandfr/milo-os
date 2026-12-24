@@ -867,6 +867,37 @@ async def test_library_resume_from_a_storage_gone_since_is_forgotten(library):
     assert library.track() is None
 
 
+async def test_library_storage_gone_during_a_source_switch_is_not_missed(library):
+    """The key is pulled while a command holds the source, then the source is
+    switched: the stop threw the news away with the session's mail. The queue
+    of the missing key came back on return, and nothing said it was gone."""
+    await library.select()
+    await library.play_album(library_id=3)
+    await library.tick()
+    answered = asyncio.Event()
+
+    async def slow_pause():
+        await answered.wait()
+        return True
+
+    library.mpv.pause = slow_pause
+    pausing = asyncio.ensure_future(library.source.command("pause", None))
+    await settle()
+    for entry in library.shares.entries:
+        entry["mounted"] = False
+    pulling = asyncio.ensure_future(library.shares.on_storages_changed())
+    await settle()
+    assert not pausing.done(), "the news must be waiting behind the command"
+    await library.leave()
+    answered.set()
+    await asyncio.gather(pausing, pulling, return_exceptions=True)
+
+    await library.select()
+
+    assert library.track() is None
+    assert library.state()["availability"]["music_library"] == "no_storage"
+
+
 async def test_library_queue_that_cannot_load_is_reported(library):
     """With Navidrome down every track fails to open, mpv skips them all,
     and the library announced a finished queue with no message."""

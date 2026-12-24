@@ -45,7 +45,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 from pydantic import BaseModel
 
 from backend.config.constants import NAVIDROME_SERVICE
-from backend.core.audio_source import Result
+from backend.core.audio_source import DeviceToken, Result
 from backend.core.models.session import (
     CommandScope, EndReason, IdlePolicy, Phase, PhaseEvent, ReroutePolicy, ResumePolicy,
 )
@@ -244,6 +244,10 @@ class MusicLibrarySource(MpvAudioSource):
             settings_service=settings_service,
             config=config,
         )
+        # A storage space that left concerns the resume point and the
+        # availability as much as the session: the stop of a source switch
+        # neither voids nor cuts that news.
+        self._storage_token = DeviceToken()
         # Where the music comes from: the configured SMB/NFS shares and the USB
         # watcher underneath them. Runs for the whole backend lifetime, like the
         # CD disc-watcher, not gated on this source being active — and it rescans
@@ -858,7 +862,9 @@ class MusicLibrarySource(MpvAudioSource):
         """
         entries = await self._shares.storages_with_stats()
         scan = self._shares.scan_state()
-        await self._submit(Result(lambda: self._storage_changed(entries, scan)))
+        await self._submit(
+            Result(lambda: self._storage_changed(entries, scan), self._storage_token)
+        )
         if self.state_machine:
             await self.state_machine.broadcast(MusicLibraryStoragesChanged(
                 storages=entries,
