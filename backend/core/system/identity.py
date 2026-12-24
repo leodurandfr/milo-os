@@ -27,6 +27,7 @@ be pointed anywhere else.
 import asyncio
 import contextlib
 import logging
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -115,12 +116,20 @@ class UnitIdentityService:
         stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
         def write() -> bool:
-            # `x`: never over a stamp already there, whoever wrote it.
+            # On the card before it has its name: a power cut right after the
+            # first synchronization would otherwise leave an empty file, which
+            # is never written again. `link`: never over a stamp already there.
+            tmp = self._marker.with_name(self._marker.name + ".tmp")
             try:
-                with open(self._marker, "x") as f:
+                with open(tmp, "w") as f:
                     f.write(stamp + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.link(tmp, self._marker)
             except FileExistsError:
                 return False
+            finally:
+                tmp.unlink(missing_ok=True)
             return True
 
         if await asyncio.to_thread(write):

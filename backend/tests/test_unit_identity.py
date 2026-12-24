@@ -12,6 +12,7 @@ the button on the other unit's card does nothing, or reaches a host the
 browser named.
 """
 import asyncio
+import os
 import types
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -70,6 +71,24 @@ class TestInServiceStamp:
             assert await wait_for(paths.marker.exists), "the stamp never came once the clock synchronized"
         await service.cleanup()
         assert await service.in_service_since() == paths.marker.read_text().strip()
+
+    async def test_the_stamp_is_on_the_card_before_it_has_its_name(self, paths, monkeypatch):
+        """Power cut right after the first synchronization: an empty file under
+        the final name is never written again, and the date is lost for good."""
+        synced_with = []
+
+        def fsync(fd):
+            synced_with.append((paths.marker.exists(), os.fstat(fd).st_size))
+
+        monkeypatch.setattr(identity_module.os, "fsync", fsync)
+        paths.synced.touch()
+        service = make(paths)
+        await service.initialize()
+        assert await wait_for(paths.marker.exists)
+        await service.cleanup()
+
+        assert synced_with == [(False, len(paths.marker.read_text()))]
+        assert list(paths.marker.parent.glob("in-service-since*")) == [paths.marker]
 
     async def test_a_stamp_already_there_is_never_rewritten(self, paths):
         paths.marker.write_text("2026-03-01T10:00:00+00:00\n")
