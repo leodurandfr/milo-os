@@ -613,6 +613,11 @@ class CrossoverService:
         Called when zone recalculation at CLIENT_CONNECTED time fails
         (e.g. CamillaDSP not ready after audio card change). The failed
         settings are already re-queued as pending by _proxy_filter_to_client.
+
+        The queued filters say only that some are owed: their values are read
+        from the registry again, like the EQ record's. The zone may have been
+        deleted or retuned since, by a push the speaker took, and replaying the
+        old filter over it would take the bass from a speaker now on its own.
         """
         for attempt in range(max_retries):
             await asyncio.sleep(retry_delay)
@@ -624,7 +629,15 @@ class CrossoverService:
                 f"Retrying pending crossover settings for {client_id} "
                 f"(attempt {attempt + 1}/{max_retries})"
             )
-            await self.apply_pending_settings(client_id)
+            queued = self._pending_settings[client_id]
+            filters_owed = [queued.pop(name, None) for name in ("crossover", "lowpass")]
+            if queued:
+                await self.apply_pending_settings(client_id)
+            else:
+                del self._pending_settings[client_id]
+            if any(filters_owed):
+                await self._recalculate_zones_for_client(client_id)
+                await self._disable_filters_if_zoneless(client_id)
 
         if self.has_pending_settings(client_id):
             self.logger.warning(

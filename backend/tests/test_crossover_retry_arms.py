@@ -132,7 +132,7 @@ class TestTheRetryTask:
         parked.set()
 
     async def test_the_retry_waits_before_each_attempt_and_then_gives_up(
-        self, service, monkeypatch, caplog
+        self, service, registry, monkeypatch, caplog
     ):
         """The reason it exists is CamillaDSP not being ready yet after an audio
         card change; retrying without a wait would just re-fail immediately.
@@ -150,15 +150,34 @@ class TestTheRetryTask:
             await _REAL_SLEEP(0)
 
         monkeypatch.setattr(asyncio, "sleep", _sleep)
+        registry._clients[MAC] = _client()
         await service.queue_pending_settings(MAC, "crossover", {"enabled": True, "frequency": 80})
-        service.apply_pending_settings = AsyncMock(return_value=False)
+        service._proxy_service.try_request = AsyncMock(return_value=500)
 
         with caplog.at_level(logging.WARNING, logger="backend.core.multiroom.crossover"):
             await service._delayed_retry_pending(MAC, max_retries=3, retry_delay=5.0)
 
         assert waits == [5.0, 5.0, 5.0]
-        assert service.apply_pending_settings.await_count == 3
+        crossovers = [c for c in service._proxy_service.try_request.await_args_list
+                      if c.args[2] == "/equalizer/crossover"]
+        assert len(crossovers) == 3
         assert any("still not applied after 3 retries" in r.message for r in caplog.records)
+
+    async def test_the_retry_sends_what_the_zone_wants_now(self, service, registry, monkeypatch):
+        """A highpass was refused and queued; the zone is deleted before the
+        retry and the speaker takes that. Replaying the queued filter took the
+        bass from a speaker playing on its own, until its next admission."""
+        monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+        registry._clients[MAC] = _client()
+        await service.queue_pending_settings(MAC, "crossover", {"enabled": True, "frequency": 80})
+
+        await service._delayed_retry_pending(MAC)
+
+        sent = [(c.args[2], c.args[3]["enabled"]) for c in
+                service._proxy_service.try_request.await_args_list]
+        assert ("/equalizer/crossover", False) in sent
+        assert not any(enabled for _, enabled in sent)
+        assert not service.has_pending_settings(MAC)
 
     async def test_a_queue_emptied_by_another_path_ends_the_retry_early(
         self, service, monkeypatch
