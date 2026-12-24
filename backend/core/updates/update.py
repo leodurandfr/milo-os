@@ -3356,6 +3356,9 @@ class UpdateService(VersionService):
     async def _install_qobuz_proxy(self, config: Dict[str, Any]) -> Dict[str, Any]:
         """qobuz-proxy's first install: its venv made, the validated version
         put in it as its update would (`_qobuz_pip_installs`: the release's
+            # pip flushes nothing: without this, a power cut in the next
+            # seconds leaves a venv of empty files and no backup.
+            await asyncio.to_thread(os.sync)
         lock with hashes, then the checked archive with no dependencies), then
         the launcher's `--check` and the import, as before an update restarts
         the sidecar.
@@ -3416,6 +3419,9 @@ class UpdateService(VersionService):
         qobuz-proxy.lock with `--require-hashes`, then the archive goes in with
         `--no-deps`, so pip resolves nothing itself: left to resolve them, it
         installed whatever PyPI served that day, unchecked, for a sidecar that
+            # core/installs/ reads the console script as the venv being there:
+            # nothing would install again one a power cut emptied.
+            await asyncio.to_thread(os.sync)
         holds the account's token. Any other version is what upstream published
         past the manifest (a `target: upstream` install): nothing names its
         archive's digest, no lock was compiled for it, and pip resolves what
