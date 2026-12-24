@@ -460,6 +460,25 @@ class TestTheFadeToSleep:
         assert sleeping is False and 0 < fade_ms < 300
         assert controller.sleeping is False
 
+    async def test_a_second_wake_during_the_rise_does_not_leave_the_panel_dim(self, controller):
+        """Play on the remote wakes the panel, and the session it opens wakes it
+        again within the same 150 ms: the panel stopped at a middle level, and
+        no touch raised it while the music kept it lit."""
+        controller.screen_on = False
+        shell = AsyncMock(return_value=_make_proc())
+        steps = []
+
+        async def woken_again(_delay):
+            steps.append(_delay)
+            if len(steps) == 2:
+                await controller._wake()
+
+        with patch("asyncio.create_subprocess_shell", new=shell), \
+                patch("asyncio.sleep", new=AsyncMock(side_effect=woken_again)):
+            await controller.on_touch_detected()
+
+        assert self._written(shell)[-1] == controller.screen_on_cmd
+
     async def test_a_touch_during_the_sleep_fade_rises_from_where_it_was(self, controller):
         """Rising from 0 would flash the dimmed panel dark before lighting it."""
         controller.screen_on = True

@@ -565,11 +565,13 @@ class ScreenController:
         it is retried, whatever screen_on says: that write may have been the
         one that should have lit it.
         """
-        # Ends a fade in flight at its next step, whatever follows — a wake
-        # already rising included, which this one takes over from its level.
-        self._fade_generation += 1
+        # A wake past its first step counts as lit, and is left to finish: cut
+        # here, nothing would take it over and the panel would stay dim.
         if self.screen_on and not self._fading and not self._refusal_reported:
             return
+        # Ends a fade in flight at its next step; what follows takes over from
+        # its level.
+        self._fade_generation += 1
         if not self.sleeping:
             # Lit, as far as the UI knows (a refused write, or a fade to sleep
             # not announced yet): straight back to the level, nothing to announce.
