@@ -11,7 +11,8 @@
           :cta-label="store.signingIn ? '' : t('spotify.retry')" cta-variant="control"
           :cta-loading="store.homeLoading" :cta-click="() => store.loadHome({ force: true })" />
 
-        <MessageContent v-else-if="store.homeError === 'unavailable'" key="error" icon="spotify"
+        <!-- A kept home stays through a refresh behind it that failed. -->
+        <MessageContent v-else-if="!home && store.homeError === 'unavailable'" key="error" icon="spotify"
           :title="t('spotify.libraryUnavailable')"
           :cta-label="t('spotify.retry')" cta-variant="control"
           :cta-click="() => store.loadHome({ force: true })" />
