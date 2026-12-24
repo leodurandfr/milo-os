@@ -424,6 +424,28 @@ async def test_radio_reroute_mid_play_plays_the_station_again(radio):
     assert state["session"]["phase"] == "playing"
 
 
+async def test_a_source_a_multiroom_toggle_failed_to_bring_back_does_not_play_when_selected(radio):
+    """A toggle mid-play whose restart fails leaves the source failed. Selected
+    again within the resume window, it played by itself: the point still said
+    a toggle had interrupted it. Selecting a source never plays."""
+    await radio.select()
+    await radio.tune(FIP)
+    await radio.tick()
+    starts = radio.systemd.start
+    radio.systemd.start = AsyncMock(return_value=False)
+    await radio.reroute()
+    assert radio.state()["service"] == "failed"
+    radio.systemd.start = starts
+    await radio.leave()
+    loaded = len(radio.loads())
+
+    await radio.select()
+
+    assert radio.station() == "fip"
+    assert not radio.playing()
+    assert len(radio.loads()) == loaded
+
+
 async def test_radio_mpv_stopped_by_systemd_ends_without_a_banner(radio):
     """A backend restart stops the source's mpv unit first (BindsTo +
     After=), while the backend still runs. Read as a crash, it logged an

@@ -1274,10 +1274,15 @@ class BaseAudioSource(ABC):
         """The source was left with what it would resume. Stamped once —
         a second STOP with no START between them (a teardown retried) is the
         same departure, and must not move its start. A source that leaves
-        something other than what it ended on extends it (CD: 0:00)."""
+        something other than what it ended on extends it (CD: 0:00).
+
+        A point a multiroom toggle left, whose restart then failed, becomes
+        that of an ordinary departure: a start plays a REROUTE point again,
+        and selecting a source back never plays by itself."""
         point = self._resume_point
         if point is not None and point.left_at is None:
-            self._set_resume_point(replace(point, left_at=monotonic()))
+            reason = EndReason.SOURCE_SWITCH if point.reason is EndReason.REROUTE else point.reason
+            self._set_resume_point(replace(point, left_at=monotonic(), reason=reason))
 
     async def _expire_resume_point(self) -> None:
         """START: what was left behind is shown again only when the source is
