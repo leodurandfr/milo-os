@@ -65,6 +65,12 @@ class PendingClientsService:
 
     def __init__(self, state_machine=None):
         self._clients: Dict[str, Dict[str, Any]] = {}
+        # When each one was last heard, and when its configure+reboot began.
+        # Monotonic: the Pi boots on the time it was unplugged at, and the
+        # step to the real one would age every entry past its timeout. In
+        # memory only, since such a value means nothing to another boot.
+        self._heard_at: Dict[str, float] = {}
+        self._configuring_since: Dict[str, float] = {}
         self._lock = asyncio.Lock()
         self._state_machine = state_machine
         self._cleanup_task: Optional[asyncio.Task] = None
@@ -84,16 +90,18 @@ class PendingClientsService:
             logger.error(f"Failed to load pending clients: {e}")
             self._clients = {}
 
-        # The file does not carry the last heartbeat (`register_client` keeps it
-        # in memory), so a loaded entry's timestamp says nothing about whether
-        # its satellite is still alive. Each one gets a full STALE_TIMEOUT from
-        # boot: a live satellite heartbeats within it and keeps its entry — a
+        # The file does not carry the last heartbeat (`_heard_at` is in memory),
+        # so a loaded entry says nothing about whether its satellite is still
+        # alive. Each one gets a full STALE_TIMEOUT from boot: a live satellite heartbeats within it and keeps its entry — a
         # purge here would drop it, and its next heartbeat would come back as a
         # brand-new speaker that wakes the screen — while a dead one expires at
         # the sweep after.
-        now = time.time()
-        for client in self._clients.values():
-            client["registered_at"] = now
+        # One being configured gets its whole grace again, for the same reason.
+        now = time.monotonic()
+        for mac_id, client in self._clients.items():
+            self._heard_at[mac_id] = now
+            if client.get("configuring"):
+                self._configuring_since[mac_id] = now
             # An answer from before this start says nothing of the satellite
             # now: its first heartbeat asks again.
             client.pop("other_server", None)
@@ -125,14 +133,14 @@ class PendingClientsService:
         Upserts by MAC address — preserves user-set name/speaker_type on re-registration.
 
         A satellite re-registers every 15 s. A heartbeat that changes nothing
-        but the timestamp only refreshes it in memory: no write of the file, no
-        event, no info line. The timestamp is not worth persisting: `initialize`
-        restarts every loaded entry's clock rather than reading it, so a live
-        satellite keeps its entry across a backend restart and a dead one
-        expires STALE_TIMEOUT after it.
+        only refreshes when it was heard, in memory: no write of the file, no
+        event, no info line. `initialize` restarts every loaded entry's clock,
+        so a live satellite keeps its entry across a backend restart and a dead
+        one expires STALE_TIMEOUT after it.
         """
         async with self._lock:
             existing = self._clients.get(mac_id)
+            self._heard_at[mac_id] = time.monotonic()
 
             if existing:
                 connection = {
@@ -141,16 +149,16 @@ class PendingClientsService:
                     "audio_id": audio_id,
                     "volume_control": volume_control,
                 }
-                existing["registered_at"] = time.time()
                 # The configure grace ends the moment the client reports the card
                 # it was rebooted for: the cycle is over, normal staleness resumes.
                 ends_grace = (hardware_configured and not existing.get("hardware_configured")
-                              and "configuring_since" in existing)
+                              and existing.get("configuring"))
                 if not ends_grace and all(existing.get(k) == v for k, v in connection.items()):
                     logger.debug(f"Pending client heartbeat: {mac_id}")
                     return dict(existing)
                 if ends_grace:
-                    existing.pop("configuring_since")
+                    existing.pop("configuring")
+                    self._configuring_since.pop(mac_id, None)
                 if existing.get("ip") != ip:
                     # Another host at that identity, as far as this server knows.
                     existing.pop("other_server", None)
@@ -166,7 +174,6 @@ class PendingClientsService:
                     "volume_control": volume_control,
                     "name": None,
                     "speaker_type": "bookshelf",
-                    "registered_at": time.time(),
                 }
                 self._clients[mac_id] = client
 
@@ -245,7 +252,8 @@ class PendingClientsService:
             client = self._clients.get(mac_id)
             if not client:
                 return False
-            client["configuring_since"] = time.time()
+            client["configuring"] = True
+            self._configuring_since[mac_id] = time.monotonic()
             await self._persist()
         return True
 
@@ -263,7 +271,7 @@ class PendingClientsService:
         async with self._lock:
             if mac_id not in self._clients:
                 return False
-            del self._clients[mac_id]
+            self._forget(mac_id)
             await self._persist()
 
         await self._broadcast(MultiroomPendingClientChanged(
@@ -272,6 +280,11 @@ class PendingClientsService:
 
         logger.info(f"Pending client removed: {mac_id}")
         return True
+
+    def _forget(self, mac_id: str) -> None:
+        del self._clients[mac_id]
+        self._heard_at.pop(mac_id, None)
+        self._configuring_since.pop(mac_id, None)
 
     # === PERSISTENCE ===
 
@@ -298,22 +311,22 @@ class PendingClientsService:
 
     async def _purge_stale(self) -> None:
         """Remove clients whose last heartbeat is older than STALE_TIMEOUT seconds."""
-        now = time.time()
+        now = time.monotonic()
         stale_ids = []
 
         async with self._lock:
-            for mac_id, client in self._clients.items():
-                configuring_since = client.get("configuring_since")
-                if configuring_since and now - configuring_since < CONFIGURING_GRACE:
+            for mac_id in self._clients:
+                configuring_since = self._configuring_since.get(mac_id)
+                if configuring_since is not None and now - configuring_since < CONFIGURING_GRACE:
                     continue
-                if now - client.get("registered_at", 0) > STALE_TIMEOUT:
+                if now - self._heard_at[mac_id] > STALE_TIMEOUT:
                     stale_ids.append(mac_id)
 
             if not stale_ids:
                 return
 
             for mac_id in stale_ids:
-                del self._clients[mac_id]
+                self._forget(mac_id)
             await self._persist()
 
         for mac_id in stale_ids:

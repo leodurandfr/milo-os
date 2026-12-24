@@ -39,12 +39,17 @@ FRESH = "b8:27:eb:11:22:33"
 
 
 class _Clock:
-    """The wall clock, as the service's collaborator rather than the runner's."""
+    """Time, as the service's collaborator rather than the runner's. `step` is
+    what timesyncd adds to the wall clock alone, on a unit with no RTC."""
 
-    def __init__(self, now: float = 1_700_000_000.0):
+    def __init__(self, now: float = 1_000.0):
         self.now = now
+        self.step = 0.0
 
     def time(self) -> float:
+        return 1_700_000_000.0 + self.now + self.step
+
+    def monotonic(self) -> float:
         return self.now
 
 
@@ -249,6 +254,44 @@ async def test_the_reboot_shield_expires_with_its_own_grace(clock, storage):
 
     assert REBOOTING not in clients
     assert FRESH in clients
+
+
+async def test_the_clock_set_at_boot_expires_nobody(clock, storage):
+    """The Pi boots on the time it was unplugged at, and steps forward about
+    half a minute later. Read as age, that step dropped live speakers, and
+    with them the name just given to the one rebooting."""
+    service = _service()
+    for mac in (FRESH, REBOOTING):
+        await service.register_client(
+            mac_id=mac, ip="192.168.1.60", hardware_configured=False, audio_id="none"
+        )
+    await service.update_client(REBOOTING, name="Bureau")
+    await service.mark_configuring(REBOOTING)
+
+    clock.step = 24 * 3600
+    clients = await _sweep(service)
+
+    assert set(clients) == {FRESH, REBOOTING}
+    assert clients[REBOOTING]["name"] == "Bureau"
+
+
+async def test_the_reboot_shield_starts_over_when_the_backend_restarts(clock, storage):
+    """A backend restarted while a speaker reboots must not lose its name."""
+    service = _service()
+    await service.register_client(
+        mac_id=REBOOTING, ip="192.168.1.60", hardware_configured=False, audio_id="none"
+    )
+    await service.mark_configuring(REBOOTING)
+
+    clock.now = 5.0     # another boot: the monotonic clock starts over
+    rebooted = await _reboot()
+    try:
+        clock.now += STALE_TIMEOUT + 1
+        assert REBOOTING in await _sweep(rebooted)
+        clock.now += CONFIGURING_GRACE
+        assert REBOOTING not in await _sweep(rebooted)
+    finally:
+        await rebooted.shutdown()
 
 
 async def test_reporting_the_card_ends_the_reboot_shield(clock, storage):
