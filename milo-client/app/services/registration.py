@@ -27,6 +27,7 @@ from server_secret import accepts_new_server
 logger = logging.getLogger(__name__)
 
 HARDWARE_FILE = "/var/lib/milo-client/hardware.json"
+BOOT_ID_FILE = "/proc/sys/kernel/random/boot_id"
 IDENTITY_FILE = "/var/lib/milo-client/identity.json"
 ASOUND_CARDS_FILE = "/proc/asound/cards"
 # Where the kernel lists the network interfaces; tests point it at a fixture tree.
@@ -245,12 +246,36 @@ async def resolve_milo_principal() -> str:
     raise RuntimeError(f"Cannot resolve {target}, and no address the server last listed answers")
 
 
+def running_audio(data: dict) -> dict:
+    """The audio block of the card this boot runs on, from hardware.json's content.
+
+    A card change is written before the reboot that applies it, with the block
+    it replaces kept beside it under `replaces` and the boot it was written in
+    (routes/hardware.py). Until that reboot the replaced card is the one
+    playing: reported as the new one, an amplifier waiting for its DAC would be
+    sent 0 dB, the level a card with an external amp gets. A replaced "none" had
+    nothing playing, so the new card is reported at once.
+    """
+    replaced = data.get("replaces")
+    if replaced and replaced["boot_id"] == boot_id() and replaced["audio"].get("id", "none") != "none":
+        return replaced["audio"]
+    return data.get("audio", {})
+
+
+def boot_id() -> str | None:
+    """This boot's id, None when it cannot be read."""
+    try:
+        with open(BOOT_ID_FILE, "r") as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
 def _read_hardware_config() -> dict:
-    """Read hardware.json for registration payload."""
+    """The running card, for the registration payload."""
     try:
         with open(HARDWARE_FILE, "r") as f:
-            data = json.load(f)
-        audio = data.get("audio", {})
+            audio = running_audio(json.load(f))
         audio_id = audio.get("id", "none")
         volume_control = audio.get("volume_control", True)
         return {
