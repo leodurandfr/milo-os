@@ -1355,6 +1355,28 @@ async def test_an_access_point_activation_that_times_out_is_deleted(service):
     assert service.hotspot_active is False
 
 
+@pytest.mark.parametrize("command, after", [
+    (("-t", "-f", "TYPE,STATE,CONNECTION", "device", "status"), 0),   # the event's own look
+    (("-t", "-f", "TYPE,STATE,CONNECTION", "device", "status"), 1),   # the arm's
+    (("-t", "-f", "TYPE,STATE,CONNECTION", "device", "status"), 2),   # its check before the AP
+    (("radio", "wifi"), 0),
+    (("-t", "-f", "NAME,UUID,TYPE", "connection", "show"), 0),
+])
+@pytest.mark.asyncio
+async def test_an_nmcli_that_stalls_once_does_not_cost_the_access_point(service, command, after):
+    """With no network in reach NetworkManager may send no further event: an arm
+    that gave up on one timed-out nmcli left the unit unreachable until a reboot."""
+    nm = FakeNetworkManager()
+    nm.fail(*command, after=after)
+    fake, patcher = with_nmcli(nm.route)
+    with patcher, no_delay():
+        await service.evaluate_reachability()
+        await settle_until(lambda: service.hotspot_active and HOTSPOT_NAME in nm.active)
+
+    assert nm._failing is None, "the stalled command was never sent"
+    await service.cleanup()
+
+
 @pytest.mark.parametrize("left", ["active", "activating"])
 @pytest.mark.asyncio
 async def test_an_access_point_left_up_by_a_previous_process_is_adopted_and_taken_down_when_ethernet_returns(service, left):

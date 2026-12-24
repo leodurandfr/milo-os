@@ -950,9 +950,6 @@ class NetworkService:
         else:
             connected = await self._has_active_connection()
 
-        if connected is None:
-            return  # nmcli could not say; act on no evidence at all
-
         if connected:
             self._cancel_recovery_arm()
             self._link_lost = False
@@ -961,6 +958,9 @@ class NetworkService:
             await self._restore_radio_preference(status)
             return
 
+        # No link, or nmcli could not say. The arm asks again before it touches
+        # anything, so an unknown answer costs a wait — dropped here, nothing
+        # would ask again on a unit where NetworkManager has no more to say.
         if self._hotspot_active or self._recovery_arm is not None or self._recovery_holds:
             return
 
@@ -980,9 +980,25 @@ class NetworkService:
         autoconnect and DHCP to answer, and NM retries a failing profile
         several times before giving up. Raising an AP inside that window would
         take the radio away from the association that was about to succeed.
+
+        Ends on a link, on an attempt at the access point, or cancelled. An
+        nmcli that could not answer waits out another window: with no network
+        in reach, NetworkManager may never send the event that asks again.
         """
         try:
-            await asyncio.sleep(RECOVERY_AP_DELAY_S)
+            while not await self._recovery_settled():
+                pass
+        finally:
+            self._recovery_arm = None
+
+    async def _recovery_settled(self) -> bool:
+        """One settle window and what it decides; False to wait another one."""
+        await asyncio.sleep(RECOVERY_AP_DELAY_S)
+        try:
+            # Before the radio: only a unit known to have no link has it turned on.
+            connected = await self._has_active_connection()
+            if connected is not False:
+                return connected is True
 
             # A radio switched off cannot carry an access point, and NM answers
             # the attempt with "No suitable device found" naming the *ethernet*
@@ -998,15 +1014,14 @@ class NetworkService:
             # that the answer is expected to change during it — and the radio
             # may just have restored the link by itself. `is not False` so an
             # unknown answer holds the AP down too.
-            if await self._has_active_connection() is not False:
-                return
-            await self._start_hotspot()
-        except asyncio.CancelledError:
-            raise
+            connected = await self._has_active_connection()
+            if connected is not False:
+                return connected is True
         except Exception as e:
-            self.logger.error("Recovery access point could not be evaluated: %s", e)
-        finally:
-            self._recovery_arm = None
+            self.logger.error("Recovery access point could not be evaluated: %r", e)
+            return False
+        await self._start_hotspot()
+        return True
 
     async def _ensure_radio_on(self) -> bool:
         """Turn the WiFi radio back on if it is off, and wait for wlan0.
@@ -1054,7 +1069,7 @@ class NetworkService:
         the SSID's other profiles until one joins (`save_network`)."""
         try:
             profiles = await self._wifi_profiles()
-        except RuntimeError:
+        except (RuntimeError, asyncio.TimeoutError):
             return []
         return sorted(profiles, key=lambda profile: not profile[0].startswith("milo-"))
 
