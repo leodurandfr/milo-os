@@ -5,8 +5,8 @@
 // The countdown runs only while every condition below holds, and stops the
 // moment one falls; it starts over from zero when they all hold again. Its one
 // effect is expand() — nothing here ever collapses the player: a pause leaves
-// it on screen, and only the back button (or an ending with nothing to resume,
-// BrowserSourceViews) returns to the navigation.
+// it on screen, and only the back button (or a player with nothing left to
+// show, BrowserSourceViews) returns to the navigation.
 import { computed, watch, onUnmounted } from 'vue';
 import { useTimer } from '@/composables/useTimer';
 import { usePlayerExpansion } from '@/composables/usePlayerExpansion';

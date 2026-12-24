@@ -308,7 +308,7 @@ describe('lyricsStore — the track identity a state names', () => {
     const state = makeAudioState({
       source: 'music_library',
       resume: { title: 'Laguna', artist: 'Moussa', album: null, artwork: null,
-        duration_ms: 181000, position_ms: 42000 },
+        duration_ms: 181000, position_ms: 42000, idle: false },
     });
     expect(getTrackIdentity(state)).toEqual({ artist: '', title: '' });
   });

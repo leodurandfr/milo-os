@@ -198,6 +198,7 @@ These are shared by every source; they break for all of them at once.
 
 | Check | Expected observable | Set |
 |---|---|---|
+| Player put away | Auto-stop delay set short, a track paused well past it: the player on the right closes and the albums take the width, a full player open goes back to the navigation, and a page reloaded then shows no player. Play on the remote brings the track back where it was, with its player. Same on Radio after a stop, on Podcast and on Spotify after a pause. Put the delay back afterwards | targeted |
 | USB mount | Plugging a drive is detected, mounted, and indexing starts on its own | targeted |
 | Indexing UX | "Building library…" with a live, increasing track count; the UI stays usable | targeted |
 | Catalogue | Artists / Albums / Genres / Playlists browse and search all return results with artwork | targeted |

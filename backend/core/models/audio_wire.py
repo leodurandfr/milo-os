@@ -72,13 +72,18 @@ class SessionView(BaseModel):
 
 
 class ResumeView(BaseModel):
-    """What "play" would bring back while no session runs."""
+    """What "play" would bring back while no session runs. `idle` once it has waited the auto-stop delay, paused or stopped: the screen puts its player away, and `play` still brings it back.
+
+    Stamped by the base from the resume point (`BaseAudioSource._view`), never
+    by a source. On the wire rather than counted by each screen, so one opened
+    or reloaded after the delay does not bring the player back."""
     title: Optional[str]
     artist: Optional[str]
     album: Optional[str]
     artwork: Optional[str]
     duration_ms: Optional[int]
     position_ms: Optional[int]
+    idle: bool = False
 
 
 class ServiceError(BaseModel):

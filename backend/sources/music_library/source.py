@@ -28,7 +28,9 @@ Resume-on-return: a session ended by a source switch, the idle timeout, a
 multiroom toggle, a dead mpv or a failed load leaves its queue, track, second,
 shuffle and repeat as the resume point (RESUME_POLICY); the next activation
 reopens it paused — or playing, after a toggle that found it playing — however
-long the detour lasted, as radio and podcast keep theirs. An explicit Stop, a
+long the detour lasted, as radio and podcast keep theirs. After the idle timeout
+it reopens nothing by itself: the screen put that player away, and `resume` is
+what brings the queue back. An explicit Stop, a
 queue played out and a storage space that left forget it; it is never persisted.
 
 Where the music comes from is NOT here: the configured SMB/NFS shares and the
@@ -1052,7 +1054,9 @@ class MusicLibrarySource(MpvAudioSource):
             if point is not None and point.reason is EndReason.REROUTE:
                 await self._restore(point, playing=point.phase is not Phase.PAUSED)
                 return True
-            if point is not None and self.RESUME_POLICY.restore_on_start:
+            # An idle point stays put away: reopened as a paused session, it
+            # would bring its player back with nobody asking for it.
+            if point is not None and not point.idle and self.RESUME_POLICY.restore_on_start:
                 await self._restore(point, playing=False)
                 return True
             self._publish()

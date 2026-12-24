@@ -1079,7 +1079,7 @@ export const SOURCE_PAGES = [
         details: cdDetails(null, null)
       }),
       published('cd', 'Disc ready, not playing', 'Nothing in session and the player shows anyway: the resume point names track 1 at 0:00 — what a play press would start — and useSourceProgress draws that frozen bar from `position_ms`. The transport is live because `controls` lists resume, seek and the track commands with no session behind them.', {
-        resume: { title: 'Keep', artist: 'Nils Frahm', album: 'Felt', artwork: musicPlaceholder, duration_ms: 312000, position_ms: 0 },
+        resume: { title: 'Keep', artist: 'Nils Frahm', album: 'Felt', artwork: musicPlaceholder, duration_ms: 312000, position_ms: 0, idle: false },
         controls: ['resume', 'seek', 'skip', 'next', 'prev', 'set_shuffle', 'set_repeat', 'play_track', 'eject'],
         details: cdDetails(1)
       }),
@@ -1088,7 +1088,7 @@ export const SOURCE_PAGES = [
         'Disc not identified',
         'The same screen as above with the MusicBrainz lookup having found nothing — a burned disc, an obscure pressing, or any disc while the unit is offline. The TOC alone answers: the real track count and durations, and no title, album, artist, year or cover. The player is admitted on the track number (`details.current_track`), names it "Track 1" in the language of the screen, and draws "Unknown Artist" — the honest label here — over the disc placeholder. Demanding an artist too is what once left this player on its empty seed over a tracklist that listed the tracks correctly.',
         {
-          resume: { title: null, artist: null, album: null, artwork: null, duration_ms: 312000, position_ms: 0 },
+          resume: { title: null, artist: null, album: null, artwork: null, duration_ms: 312000, position_ms: 0, idle: false },
           controls: ['resume', 'seek', 'skip', 'next', 'prev', 'set_shuffle', 'set_repeat', 'play_track', 'eject'],
           details: cdDetails(1, CD_DISC_UNIDENTIFIED)
         }
@@ -1292,7 +1292,8 @@ export const SOURCE_PAGES = [
             album: RADIO_STATION_WITH_IMAGE.name,
             artwork: RADIO_STATION_WITH_IMAGE.favicon,
             duration_ms: null,
-            position_ms: null
+            position_ms: null,
+            idle: false
           },
           controls: ['resume_playback', 'prev', 'next'],
           details: { kind: 'radio', station: radioStation(RADIO_STATION_WITH_IMAGE), track: null, artwork_pending: false }

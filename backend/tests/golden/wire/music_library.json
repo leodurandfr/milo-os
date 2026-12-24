@@ -3954,7 +3954,8 @@
       "album": "Kind of Blue",
       "artwork": "/api/music-library/cover/al-kob",
       "duration_ms": 586000,
-      "position_ms": 76000
+      "position_ms": 76000,
+      "idle": true
      },
      "details": {
       "kind": "music_library",
@@ -4402,7 +4403,8 @@
      "album": "Kind of Blue",
      "artwork": "/api/music-library/cover/al-kob",
      "duration_ms": 586000,
-     "position_ms": 76000
+     "position_ms": 76000,
+     "idle": true
     },
     "details": {
      "kind": "music_library",
@@ -5822,7 +5824,8 @@
       "album": "Kind of Blue",
       "artwork": "/api/music-library/cover/al-kob",
       "duration_ms": 586000,
-      "position_ms": 120000
+      "position_ms": 120000,
+      "idle": false
      },
      "details": {
       "kind": "music_library",
@@ -6235,7 +6238,8 @@
      "album": "Kind of Blue",
      "artwork": "/api/music-library/cover/al-kob",
      "duration_ms": 586000,
-     "position_ms": 120000
+     "position_ms": 120000,
+     "idle": false
     },
     "details": {
      "kind": "music_library",

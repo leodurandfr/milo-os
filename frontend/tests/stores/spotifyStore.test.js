@@ -78,7 +78,7 @@ describe('spotifyStore', () => {
       session: null,
       resume: {
         title: 'Says', artist: 'Nils Frahm', album: 'Spaces', artwork: null,
-        duration_ms: 523000, position_ms: 30000,
+        duration_ms: 523000, position_ms: 30000, idle: false,
       },
       details: details({ context_uri: PLAYLIST, track_uri: TRACK, album_uri: 'spotify:album:spaces' }),
     });

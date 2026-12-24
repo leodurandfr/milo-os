@@ -189,7 +189,7 @@ describe('useRichDisplay', () => {
     publishState(store, {
       source: 'cd',
       service: 'running',
-      resume: { title: 'Track 1', artist: 'Artist', album: 'Album', artwork: null, duration_ms: 1000, position_ms: 0 },
+      resume: { title: 'Track 1', artist: 'Artist', album: 'Album', artwork: null, duration_ms: 1000, position_ms: 0, idle: false },
     });
 
     expect(richSource.value).toBe('cd');
@@ -211,7 +211,7 @@ describe('useRichDisplay', () => {
       source: 'cd',
       service: 'running',
       session: null,
-      resume: { title: null, artist: null, album: null, artwork: null, duration_ms: 1000, position_ms: 0 },
+      resume: { title: null, artist: null, album: null, artwork: null, duration_ms: 1000, position_ms: 0, idle: false },
       details: cd,
     });
     expect(richSource.value).toBe('cd');

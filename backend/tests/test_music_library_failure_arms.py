@@ -224,7 +224,8 @@ class TestResumeThatCannotBeRestored:
             for e in idle_rig.recorder.envelopes[mark:]
             if (e["category"], e["type"]) == ("source", "state")
         ]
-        assert announced == [True, False]
+        # The pause delay is near zero here, so the point then goes idle too.
+        assert announced[:2] == [True, False] and not any(announced[1:])
         assert session(idle_rig) is None
         assert session_ends(idle_rig)[-1] == "load_failed"
         assert idle_rig.errors() == ["playback_failed"]

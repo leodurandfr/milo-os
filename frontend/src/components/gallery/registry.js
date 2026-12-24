@@ -338,7 +338,7 @@ function radioStation(id, name, favicon) {
 /** A complete ResumeView: every key present, nothing named. */
 function resumePoint(overrides) {
   return {
-    title: null, artist: null, album: null, artwork: null, duration_ms: null, position_ms: null,
+    title: null, artist: null, album: null, artwork: null, duration_ms: null, position_ms: null, idle: false,
     ...overrides
   };
 }
@@ -348,6 +348,7 @@ const NOW_PLAYING_READERS = [
   'components/audio/AudioPlayerFull.vue',
   'composables/usePlayerControls.js',
   'composables/usePlayerMetadata.js',
+  'composables/useSourcePlaybackVisibility.js',
   'composables/useSourceProgress.js',
   'utils/nowPlayingMetadata.js',
   'utils/nowPlayingArtwork.js'

@@ -1475,10 +1475,11 @@ class TestResume:
         assert "resume" in state["controls"]
 
     async def test_idle_timeout_then_source_switch_keeps_the_queue(self, idle_rig):
-        """The documented resume case, end to end: pause long enough for the idle
-        timeout, then switch to another source — coming back must still reopen
-        the queue where it was. Breaks: the switch, finding no session, erases
-        the one the timeout saved."""
+        """Pause long enough for the idle timeout, then switch to another source:
+        coming back opens nothing by itself, since the screen has put that
+        player away, and `resume` still reopens the queue where it was. Breaks:
+        the player comes back unasked, or the switch, finding no session,
+        erases the queue the timeout saved."""
         await idle_rig.select()
         await play(idle_rig, start_index=2)
         idle_rig.mpv.playhead(30)
@@ -1489,12 +1490,16 @@ class TestResume:
 
         await idle_rig.select()
 
-        reopened = loads_since(idle_rig, mark)
-        assert [c[3] for c in reopened] == [None, None, 30]
+        assert loads_since(idle_rig, mark) == []
+        assert session(idle_rig) is None
         assert details(idle_rig)["track_id"] == "s3"
-        # Reopened paused, the short pause timeout ends it again at once: the
-        # second it offers is still the one it was left at.
         assert idle_rig.state()["resume"]["position_ms"] == 30_000
+        assert idle_rig.state()["resume"]["idle"] is True
+
+        await idle_rig.command("resume")
+
+        assert [c[3] for c in loads_since(idle_rig, mark)] == [None, None, 30]
+        assert session(idle_rig) is not None
 
     async def test_an_explicit_stop_leaves_nothing_to_resume(self, rig):
         """Stopping on purpose is not a detour. Breaks: the payload cannot tell

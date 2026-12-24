@@ -113,7 +113,7 @@ describe('usePlayerExpansion', () => {
   });
 
   describe('a return within the window', () => {
-    const STATION = { title: 'FIP', artist: null, album: 'FIP', artwork: null, duration_ms: null, position_ms: null };
+    const STATION = { title: 'FIP', artist: null, album: 'FIP', artwork: null, duration_ms: null, position_ms: null, idle: false };
 
     // A switch as the backend publishes it: the selection first, with nothing
     // to show while the source starts, then the state that settles it.
@@ -159,6 +159,14 @@ describe('usePlayerExpansion', () => {
     it('opens the navigation when the source was left on it', async () => {
       await switchTo('music_library');
       await switchTo('radio', { session: null, resume: STATION });
+
+      expect(expansion.expanded.value).toBe(false);
+    });
+
+    it('opens the navigation when what the source kept was put away', async () => {
+      expansion.expand();
+      await switchTo('music_library');
+      await switchTo('radio', { session: null, resume: { ...STATION, idle: true } });
 
       expect(expansion.expanded.value).toBe(false);
     });

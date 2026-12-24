@@ -145,6 +145,9 @@ _VOIDED_BY_STOP = (Command, Timer, Query, Feed, Result)
 # auto-stop delay applies to (BaseAudioSource.AUTO_STOP_SUPPORTED).
 IDLE_ENDS_A_PAUSE = frozenset({IdlePolicy.AUTO_STOP, IdlePolicy.REQUEST_END})
 
+# The timer that puts a resume point away (`ResumePoint.idle`).
+RESUME_IDLE_TIMER = "resume_idle"
+
 
 class SourceNotStarted(Exception):
     """A command reached a source that is not started.
@@ -885,6 +888,9 @@ class BaseAudioSource(ABC):
             except Exception as e:
                 self._logger.error(f"Auto-stop failed: {e}")
             return None
+        if name == RESUME_IDLE_TIMER:
+            self._put_resume_point_away()
+            return None
         await self._on_timer(name, token)
         return None
 
@@ -960,13 +966,15 @@ class BaseAudioSource(ABC):
             controls=tuple(self._controls()),
         )
 
-    @staticmethod
-    def _clean_resume(resume: Optional[ResumeView]) -> Optional[ResumeView]:
-        """An empty string is never published: it is null."""
+    def _clean_resume(self, resume: Optional[ResumeView]) -> Optional[ResumeView]:
+        """An empty string is never published: it is null. `idle` is the
+        resume point's; a view with none behind it (a loaded disc) is not."""
         if resume is None:
             return None
+        point = self._resume_point
         return resume.model_copy(update={
-            key: getattr(resume, key) or None for key in ("title", "artist", "album", "artwork")
+            "idle": point is not None and point.idle,
+            **{key: getattr(resume, key) or None for key in ("title", "artist", "album", "artwork")},
         })
 
     def _session_fields(self, session: Session) -> Dict[str, Any]:
@@ -1181,6 +1189,7 @@ class BaseAudioSource(ABC):
             raise IllegalTransition("a session is already open")
         session.opened_mono = monotonic()
         self._session = session
+        self._disarm_timer(RESUME_IDLE_TIMER)
         # From the load the source asked of its player to the first sound: a
         # session opened in any other phase (a daemon's, a paused restore)
         # was not waiting for one. One operation per source, each with the
@@ -1242,6 +1251,8 @@ class BaseAudioSource(ABC):
         return ResumePoint(
             identity=identity, position_ms=position_ms,
             reason=reason, content=payload, phase=session.phase,
+            # The auto-stop delay has run already.
+            idle=reason is EndReason.IDLE_TIMEOUT,
         )
 
     def _resume_content(self, session: Session) -> Optional[Tuple[str, int, Any]]:
@@ -1255,8 +1266,27 @@ class BaseAudioSource(ABC):
         """Replace the resume point. While the source stays selected it has no
         expiry: what was listened stays until a session replaces it or an end
         in `forget_on` drops it. Once the source is left, it outlives the
-        departure only for `audio.resume_window` (_expire_resume_point)."""
+        departure only for `audio.resume_window` (_expire_resume_point).
+
+        Offered on screen, it goes idle after the auto-stop delay, as a pause
+        ends: counted from the last time it was set, so a stopped episode being
+        moved is not put away under the finger."""
         self._resume_point = point
+        self._disarm_timer(RESUME_IDLE_TIMER)
+        if (
+            point is not None and not point.idle and point.left_at is None
+            and self._session is None and self._is_selected()
+            and self.AUTO_STOP_SUPPORTED and self.auto_stop_enabled
+        ):
+            self._arm_timer(RESUME_IDLE_TIMER, self.auto_stop_delay)
+
+    def _put_resume_point_away(self) -> None:
+        """The resume point has waited the auto-stop delay."""
+        point = self._resume_point
+        if point is None or self._session is not None:
+            return
+        self._set_resume_point(replace(point, idle=True))
+        self._publish()
 
     RESUME_WINDOW_SETTINGS_KEY = "audio.resume_window"
 
@@ -1735,6 +1765,9 @@ class BaseAudioSource(ABC):
                 self._arm_timer("idle", self.auto_stop_delay)
             else:
                 self._cancel_pause_timer()
+        # A resume point on screen counts the new delay from now.
+        elif self._session is None and self._resume_point is not None:
+            self._set_resume_point(self._resume_point)
 
         return True
 

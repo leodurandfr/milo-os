@@ -38,6 +38,11 @@ const PLAYING = { session: makeSession({ phase: 'playing', title: 'Episode 12' }
 
 const EPISODE = { uuid: 'ep1', name: 'Episode 12' };
 
+const IDLE_RESUME = {
+  title: 'Episode 12', artist: null, album: null, artwork: null,
+  duration_ms: 2400000, position_ms: 192000, idle: true,
+};
+
 /** Let the composable's two requestAnimationFrame hops land. */
 async function settle() {
   await nextTick();
@@ -109,18 +114,52 @@ describe('useSourcePlaybackVisibility', () => {
     content.value = EPISODE;
     await settle();
 
-    // An auto-stop: no session left, but the episode a play press reopens is
-    // still published, so the store still names it.
+    // A stop short of the auto-stop delay: no session left, but the episode a
+    // play press reopens is still published, so the store still names it.
     publish(store, {
       resume: {
         title: 'Episode 12', artist: null, album: null, artwork: null,
-        duration_ms: 2400000, position_ms: 192000,
+        duration_ms: 2400000, position_ms: 192000, idle: false,
       },
     });
     await settle();
 
     expect(api.shouldShowPlayer.value).toBe(true);
     expect(api.isPlaying.value).toBe(false);
+  });
+
+  it('puts the pane away once the auto-stop delay has passed, until something plays', async () => {
+    publish(store, PLAYING);
+    content.value = EPISODE;
+    await settle();
+
+    // The store still names the episode: what play brings back is kept.
+    publish(store, { resume: IDLE_RESUME });
+    await settle();
+    expect(api.shouldShowPlayer.value).toBe(false);
+    expect(api.displayed.value).toStrictEqual(EPISODE);
+    api.onAfterHide();
+    expect(api.displayed.value).toBeNull();
+
+    publish(store, PLAYING);
+    await settle();
+    expect(api.shouldShowPlayer.value).toBe(true);
+    expect(api.displayed.value).toStrictEqual(EPISODE);
+  });
+
+  it('opens with no pane on a page loaded after the delay', async () => {
+    publish(store, { resume: IDLE_RESUME });
+    let opened;
+    const host = mount(defineComponent({
+      setup() {
+        opened = useSourcePlaybackVisibility('podcast', { content: () => EPISODE });
+        return () => h('div');
+      },
+    }));
+    await settle();
+
+    expect(opened.shouldShowPlayer.value).toBe(false);
+    host.unmount();
   });
 
   it('holds what it was drawing until the pane has finished leaving', async () => {

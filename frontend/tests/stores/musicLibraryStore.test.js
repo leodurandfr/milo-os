@@ -935,7 +935,7 @@ describe('musicLibraryStore — now playing', () => {
     publishState(unified, {
       source: 'music_library', service: 'running',
       resume: { title: 'Risingson', artist: 'Massive Attack', album: 'Mezzanine',
-        artwork: null, duration_ms: 300000, position_ms: 81000 },
+        artwork: null, duration_ms: 300000, position_ms: 81000, idle: false },
       details: details(),
       controls: ['resume', 'play_index', 'stop'],
     });

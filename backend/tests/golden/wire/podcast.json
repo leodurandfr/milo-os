@@ -2161,7 +2161,8 @@
       "album": "The Daily",
       "artwork": "https://img.example/daily-0921.jpg",
       "duration_ms": 1800000,
-      "position_ms": 43000
+      "position_ms": 43000,
+      "idle": true
      },
      "details": {
       "kind": "podcast",
@@ -2431,7 +2432,8 @@
      "album": "The Daily",
      "artwork": "https://img.example/daily-0921.jpg",
      "duration_ms": 1800000,
-     "position_ms": 43000
+     "position_ms": 43000,
+     "idle": true
     },
     "details": {
      "kind": "podcast",
@@ -2786,7 +2788,8 @@
       "album": "The Daily",
       "artwork": "https://img.example/daily-0921.jpg",
       "duration_ms": 1800000,
-      "position_ms": 95000
+      "position_ms": 95000,
+      "idle": false
      },
      "details": {
       "kind": "podcast",
@@ -2946,7 +2949,8 @@
       "album": "The Daily",
       "artwork": "https://img.example/daily-0921.jpg",
       "duration_ms": 1800000,
-      "position_ms": 95000
+      "position_ms": 95000,
+      "idle": false
      },
      "details": {
       "kind": "podcast",
@@ -3066,7 +3070,8 @@
      "album": "The Daily",
      "artwork": "https://img.example/daily-0921.jpg",
      "duration_ms": 1800000,
-     "position_ms": 95000
+     "position_ms": 95000,
+     "idle": false
     },
     "details": {
      "kind": "podcast",
@@ -3125,7 +3130,8 @@
      "album": "The Daily",
      "artwork": "https://img.example/daily-0921.jpg",
      "duration_ms": 1800000,
-     "position_ms": 95000
+     "position_ms": 95000,
+     "idle": false
     },
     "details": {
      "kind": "podcast",
@@ -3501,7 +3507,8 @@
       "album": "The Daily",
       "artwork": "https://img.example/daily-0921.jpg",
       "duration_ms": 1800000,
-      "position_ms": 301000
+      "position_ms": 301000,
+      "idle": false
      },
      "details": {
       "kind": "podcast",
@@ -3921,7 +3928,8 @@
      "album": "The Daily",
      "artwork": "https://img.example/daily-0921.jpg",
      "duration_ms": 1800000,
-     "position_ms": 301000
+     "position_ms": 301000,
+     "idle": false
     },
     "details": {
      "kind": "podcast",

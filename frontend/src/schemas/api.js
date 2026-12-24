@@ -64,6 +64,7 @@ const ResumeSchema = z.object({
   artwork: z.string().nullable(),
   duration_ms: z.number().int().nullable(),
   position_ms: z.number().int().nullable(),
+  idle: z.boolean(),
 });
 
 export const AudioStateSchema = z.object({

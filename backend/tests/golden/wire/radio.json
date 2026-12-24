@@ -484,7 +484,8 @@
       "album": "FIP",
       "artwork": "/api/radio/favicon?url=https%3A%2F%2Fimg.example%2Ffip.png",
       "duration_ms": null,
-      "position_ms": null
+      "position_ms": null,
+      "idle": false
      },
      "details": {
       "kind": "radio",
@@ -826,7 +827,8 @@
      "album": "FIP",
      "artwork": "/api/radio/favicon?url=https%3A%2F%2Fimg.example%2Ffip.png",
      "duration_ms": null,
-     "position_ms": null
+     "position_ms": null,
+     "idle": false
     },
     "details": {
      "kind": "radio",
@@ -1371,7 +1373,8 @@
       "album": "FIP",
       "artwork": "/api/radio/favicon?url=https%3A%2F%2Fimg.example%2Ffip.png",
       "duration_ms": null,
-      "position_ms": null
+      "position_ms": null,
+      "idle": false
      },
      "details": {
       "kind": "radio",
@@ -1490,7 +1493,8 @@
      "album": "FIP",
      "artwork": "/api/radio/favicon?url=https%3A%2F%2Fimg.example%2Ffip.png",
      "duration_ms": null,
-     "position_ms": null
+     "position_ms": null,
+     "idle": false
     },
     "details": {
      "kind": "radio",
@@ -1729,7 +1733,8 @@
       "album": "FIP",
       "artwork": "/api/radio/favicon?url=https%3A%2F%2Fimg.example%2Ffip.png",
       "duration_ms": null,
-      "position_ms": null
+      "position_ms": null,
+      "idle": false
      },
      "details": {
       "kind": "radio",
@@ -1848,7 +1853,8 @@
      "album": "FIP",
      "artwork": "/api/radio/favicon?url=https%3A%2F%2Fimg.example%2Ffip.png",
      "duration_ms": null,
-     "position_ms": null
+     "position_ms": null,
+     "idle": false
     },
     "details": {
      "kind": "radio",
@@ -2144,7 +2150,8 @@
       "album": "FIP",
       "artwork": "/api/radio/favicon?url=https%3A%2F%2Fimg.example%2Ffip.png",
       "duration_ms": null,
-      "position_ms": null
+      "position_ms": null,
+      "idle": true
      },
      "details": {
       "kind": "radio",
@@ -2254,7 +2261,8 @@
      "album": "FIP",
      "artwork": "/api/radio/favicon?url=https%3A%2F%2Fimg.example%2Ffip.png",
      "duration_ms": null,
-     "position_ms": null
+     "position_ms": null,
+     "idle": true
     },
     "details": {
      "kind": "radio",

@@ -206,7 +206,9 @@ with `reason: "eof"`. The frontend validates the state with a **strict** Zod sch
 that stopped with something to come back to publishes it in `resume` — the station
 `resume_playback` would re-tune, the episode and second an auto-stop left, the saved queue, the
 track a loaded disc would play — with its content in `details`. Only when there is genuinely nothing
-to come back to (an episode played to its end, a source that never played) are both `null`. Four
+to come back to (an episode played to its end, a source that never played) are both `null`.
+`resume.idle` turns true once the auto-stop delay has passed, paused or stopped: the frontend then
+closes the player of a source with a browser, while `play` still brings the content back. Four
 sources keep a resume point, Radio, Podcast, Music Library and CD; for the six a daemon holds,
 `resume` is always `null`.
 

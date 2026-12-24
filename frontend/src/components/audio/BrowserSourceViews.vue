@@ -172,7 +172,8 @@ const bar = computed(() => ({
   onAfterHide: () => props.playback?.onAfterHide()
 }));
 
-// An ending with nothing to resume closes the player: the bar is gone with it,
+// An ending with nothing to resume, or the auto-stop delay passed, closes the
+// player: the bar is gone with it,
 // so the player would have nothing left to drive. The source's latch is
 // released at once rather than by the bar's leave — the phone's bar is already
 // gone, the kiosk's leaves unseen — so a finished album is not one tap away,

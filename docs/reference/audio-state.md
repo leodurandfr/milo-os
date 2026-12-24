@@ -153,7 +153,7 @@ The live session of the selected source, as the wire shows it.
 
 ### ResumeView
 
-What "play" would bring back while no session runs.
+What "play" would bring back while no session runs. `idle` once it has waited the auto-stop delay, paused or stopped: the screen puts its player away, and `play` still brings it back.
 
 | Field | Type |
 |---|---|
@@ -163,6 +163,7 @@ What "play" would bring back while no session runs.
 | `artwork` | string \| null |
 | `duration_ms` | integer \| null |
 | `position_ms` | integer \| null |
+| `idle` | boolean |
 
 ### RadioStation
 

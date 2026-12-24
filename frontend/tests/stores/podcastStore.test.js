@@ -43,7 +43,7 @@ function podcastResume(episode, { positionMs = null, durationMs = null } = {}) {
     controls: ['resume'],
     resume: {
       title: episode.title, artist: null, album: null, artwork: null,
-      duration_ms: durationMs, position_ms: positionMs,
+      duration_ms: durationMs, position_ms: positionMs, idle: false,
     },
     details: { kind: 'podcast', episode },
   };

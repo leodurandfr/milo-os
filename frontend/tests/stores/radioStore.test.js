@@ -75,7 +75,7 @@ function stoppedRadio(station) {
     source: 'radio',
     service: 'running',
     controls: ['resume_playback'],
-    resume: { title: station.name, artist: null, album: null, artwork: null, duration_ms: null, position_ms: null },
+    resume: { title: station.name, artist: null, album: null, artwork: null, duration_ms: null, position_ms: null, idle: false },
     details: { kind: 'radio', station, track: null },
   });
 }

@@ -45,7 +45,7 @@ STATE_KEYS = [
 SESSION_KEYS = [
     "id", "phase", "title", "artist", "album", "artwork", "senders", "duration_ms", "position",
 ]
-RESUME_KEYS = ["title", "artist", "album", "artwork", "duration_ms", "position_ms"]
+RESUME_KEYS = ["title", "artist", "album", "artwork", "duration_ms", "position_ms", "idle"]
 SOURCES = [
     "radio", "podcast", "music_library", "cd", "spotify", "tidal", "qobuz",
     "airplay", "bluetooth", "mac",
@@ -225,7 +225,7 @@ FIP_STATION = {
 }
 FIP_RESUME = {
     "title": "FIP", "artist": None, "album": "FIP", "artwork": FIP_ARTWORK,
-    "duration_ms": None, "position_ms": None,
+    "duration_ms": None, "position_ms": None, "idle": False,
 }
 SHOW = EPISODE_A["podcast"]["name"]
 FIRST = ALBUM[0]
@@ -280,7 +280,7 @@ SCENARIOS: List[Scenario] = [
         "session": None, "controls": ["resume", "seek", "skip"],
         "resume": {
             "title": "The Sunday Read", "artist": SHOW, "album": SHOW,
-            "artwork": EPISODE_A["image_url"], "duration_ms": 1800000, "position_ms": 0,
+            "artwork": EPISODE_A["image_url"], "duration_ms": 1800000, "position_ms": 0, "idle": False,
         },
         "details": {"kind": "podcast", "episode": EPISODE_A},
     }),
@@ -320,6 +320,7 @@ SCENARIOS: List[Scenario] = [
         "resume": {
             "title": FIRST["title"], "artist": FIRST["artist"], "album": FIRST["album"],
             "artwork": _cover(FIRST), "duration_ms": FIRST["duration"] * 1000, "position_ms": 0,
+            "idle": True,
         },
     }),
     # CD — the drive's state is the availability; a READY disc always resumes.

@@ -239,6 +239,9 @@ class ResumePoint:
     `left_at` is when the source was left with this point (CLOCK_MONOTONIC
     seconds), None while it stays selected: the point outlives a departure
     only for `audio.resume_window` (BaseAudioSource._expire_resume_point).
+
+    `idle` is set once it has waited the auto-stop delay, paused or stopped: it
+    is still what play brings back, but no screen keeps a player up for it.
     """
     identity: str
     position_ms: int
@@ -246,6 +249,7 @@ class ResumePoint:
     content: Any = None
     phase: Phase = Phase.PAUSED
     left_at: Optional[float] = None
+    idle: bool = False
 
 
 class IdlePolicy(str, Enum):

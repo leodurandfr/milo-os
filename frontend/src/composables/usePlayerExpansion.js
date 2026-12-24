@@ -7,8 +7,9 @@
 // It holds "expanded or not" for the selected source: another source opens on
 // its own default view, so a change of source drops it. Besides the full
 // player's cover (or its pull down on a touch screen) and the source's own icon in
-// the Dock, only an ending with nothing to resume does (BrowserSourceViews) — a
-// pause or a stop that keeps something to resume leaves the player on screen.
+// the Dock, only a player with nothing left to show does (BrowserSourceViews):
+// an ending with nothing to resume, or the auto-stop delay passed. A pause or a
+// stop short of that delay leaves it on screen.
 //
 // One exception to the change of source: coming back within RETURN_WINDOW_MS
 // to the source whose full player was open is taken for a source picked by
@@ -63,7 +64,7 @@ function followSource(state, previous) {
   // The selection is published before the source has started, with nothing
   // to show yet; what it kept arrives with the first state that settles it.
   if (returningTo === state.source && !state.switching) {
-    if (state.service === 'running' && (state.session || state.resume)) expand();
+    if (state.service === 'running' && (state.session || (state.resume && !state.resume.idle))) expand();
     returningTo = null;
   }
 }

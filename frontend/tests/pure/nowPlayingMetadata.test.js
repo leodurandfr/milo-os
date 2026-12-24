@@ -18,7 +18,7 @@ import { makeAudioState, makeSession } from '../helpers/audioState';
 
 const RESUME = {
   title: 'So What', artist: 'Miles Davis', album: 'Kind of Blue', artwork: null,
-  duration_ms: 562000, position_ms: 0,
+  duration_ms: 562000, position_ms: 0, idle: false,
 };
 
 describe('nowPlayingOf', () => {

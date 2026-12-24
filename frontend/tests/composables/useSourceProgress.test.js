@@ -193,7 +193,7 @@ describe('useSourceProgress', () => {
     it('shows the resume point when there is no session', () => {
       publish({
         source: 'podcast',
-        resume: { title: 'Ep', artist: null, album: null, artwork: null, duration_ms: 60000, position_ms: 15000 },
+        resume: { title: 'Ep', artist: null, album: null, artwork: null, duration_ms: 60000, position_ms: 15000, idle: false },
       });
       const { progress } = mountProgress('podcast');
 
