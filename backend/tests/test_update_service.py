@@ -909,18 +909,37 @@ class TestUpdateBinaryProgram:
         mocks["_run_deploy"].assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_stop_failure_aborts_without_touching_the_binary(self, update_service):
-        """A service that will not stop would make install-binary hit "Text file
-        busy"; aborting keeps the working binary in place.
-        """
+    async def test_a_stop_not_confirmed_installs_nothing_and_starts_the_unit_again(self, update_service, tmp_path):
+        """systemd goes on with a stop Milō gave up waiting for, and
+        `Restart=on-failure` does not undo it: left there, every room is silent
+        until the backend restarts."""
         status = {"installed": {"versions": {"main": "0.6.1"}}, "latest": {"version": "0.7.0"}}
+        config = {**update_service.programs["camilladsp"], "backup_path": str(tmp_path)}
+        update_service.programs["camilladsp"] = config
+        (tmp_path / "camilladsp.backup").write_text("previous")
+        systemd = update_service._systemd
+        up = {"active": True}
 
-        with self._flow(update_service, service_active=True, stop=False) as mocks:
+        async def stop(_unit):
+            up["active"] = False
+            return False
+
+        async def start(_unit):
+            up["active"] = True
+            return True
+
+        with patch.object(update_service, "_backup_binary_program", return_value={"success": True}), \
+                patch.object(update_service, "_download_binary_program", return_value={
+                    "success": True, "archive_path": "/x", "member": "x", "sha256": "d", "temp_dir": None}), \
+                patch.object(update_service, "_run_deploy", return_value=(True, "")) as deploy, \
+                patch.object(systemd, "stop", side_effect=stop), \
+                patch.object(systemd, "start", side_effect=start), \
+                patch.object(systemd, "probe_active", side_effect=lambda _u: up["active"]):
             result = await update_service._update_binary_program("camilladsp", status)
 
         assert result["success"] is False
-        mocks["_run_deploy"].assert_not_awaited()
-        mocks["_cleanup_temp_files"].assert_awaited()
+        assert "install-release-binary" not in [c.args[0] for c in deploy.await_args_list]
+        assert up["active"] is True
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("program_key", BINARY_PROGRAMS)
@@ -3097,7 +3116,9 @@ class TestUpdateShairportSyncFlow:
 
         assert result["success"] is False
         flow["_install_shairport_sync"].assert_not_called()
-        flow["_rollback_shairport_sync"].assert_not_called()
+        # The stop may still land after Milō gave up on it: the rollback is what
+        # starts the receiver again.
+        flow["_rollback_shairport_sync"].assert_called_once()
 
     @pytest.mark.asyncio
     async def test_a_service_that_will_not_come_back_rolls_back(self, update_service):

@@ -2004,8 +2004,11 @@ class UpdateService(VersionService):
 
             if run_service:
                 if not await self._stop_service(config["service_name"]):
+                    # Not confirmed in time is not refused: systemd goes on with
+                    # the stop, and nothing else would start the unit again.
                     await self._cleanup_temp_files(download_result.get("temp_dir"))
-                    return {"success": False, "error": "Failed to stop service"}
+                    rolled_back = await self._rollback_binary_program(config, run_service)
+                    return self._failure_after_rollback("Failed to stop service.", rolled_back)
 
                 service_stopped = True
 
@@ -2442,8 +2445,10 @@ class UpdateService(VersionService):
             if service_was_active:
                 stop_result = await self._stop_service(config["service_name"])
                 if not stop_result:
+                    # As in `_update_binary_program`: the stop may still land.
                     await self._cleanup_temp_files(temp_dir)
-                    return {"success": False, "error": "Failed to stop service"}
+                    rolled_back = await self._rollback_shairport_sync(config, service_was_active)
+                    return self._failure_after_rollback("Failed to stop service.", rolled_back)
 
             # Phase 5b: NQPTP, when it has to move
             if pair["build"] is not None:
