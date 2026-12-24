@@ -593,3 +593,25 @@ def test_a_root_that_cannot_be_written_formats_nothing(reset_slot, monkeypatch):
     with pytest.raises(OSError):
         md.factory_reset("mmcblk0")
     assert reset_slot.calls == []
+
+
+# ── milo-data prepare: a first boot cut before the root filesystem grew ─────
+
+@pytest.mark.parametrize("filled, grows", [(0.4, True), (0.97, False)], ids=["cut", "at size"])
+def test_a_root_left_small_by_a_cut_first_boot_is_grown_at_the_next(tmp_path, monkeypatch, filled, grows):
+    """The table is written before resize2fs runs: the next boot read it as laid
+    out, and slot A stayed at the image's size for good. A root already at its
+    size (statvfs leaves out what ext4 keeps) starts no program at each boot."""
+    partition = 8 << 30
+    size = tmp_path / "class" / "block" / "mmcblk0p5" / "size"
+    size.parent.mkdir(parents=True)
+    size.write_text(f"{partition // 512}\n")
+    monkeypatch.setattr(md.os, "statvfs", lambda path: types.SimpleNamespace(
+        f_blocks=int(partition * filled) // 4096, f_frsize=4096))
+    calls = []
+    monkeypatch.setattr(md.subprocess, "run", lambda argv, **kwargs: calls.append(argv) or
+                        subprocess.CompletedProcess(argv, 1, "", "refused"))
+
+    md.grow_root("mmcblk0p5", str(tmp_path))
+
+    assert calls == ([["resize2fs", "/dev/mmcblk0p5"]] if grows else [])

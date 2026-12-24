@@ -8,7 +8,7 @@ generator (milo-data-generator) pulls in, both before local-fs.target:
            of a flashed card, grows slot A's root partition (p5) to SLOT_MIB,
            creates p6 (root-b, empty) and p7 (data, the rest of the card), and
            grows the root filesystem. On every later boot it finds p7 in the
-           table and does nothing.
+           table, and only grows a root filesystem a cut first boot left small.
   seed     milo-data-seed.service, once /data is mounted and before the bind
            mounts. Each path of /etc/milo/data-paths missing from /data/state is
            copied there from the slot (or created empty), so what the image put
@@ -297,6 +297,23 @@ def factory_reset(disk: str) -> int:
     return 0
 
 
+def grow_root(root_name: str, sysfs: str = "/sys") -> None:
+    """Grow the root filesystem to its partition when a first boot was cut
+    between the table and its resize2fs: the table then reads as laid out, and
+    the slot stayed at the image's size for good. Never fatal: the unit runs on
+    a small slot."""
+    with open(os.path.join(sysfs, "class", "block", root_name, "size")) as f:
+        partition = int(f.read()) * SECTOR
+    stat = os.statvfs("/")
+    # ext4 keeps a few percent for itself, which statvfs leaves out.
+    if stat.f_blocks * stat.f_frsize >= partition * 0.9:
+        return
+    log(f"{root_name}'s filesystem is smaller than its partition: growing it")
+    grown = subprocess.run(["resize2fs", f"/dev/{root_name}"], capture_output=True, text=True)
+    if grown.returncode != 0:
+        log(f"{root_name} could not be grown: {(grown.stderr or grown.stdout).strip()[-300:]}")
+
+
 def prepare() -> int:
     if not os.path.exists(SLOT_ID_FILE):
         log("not an A/B slot: nothing to do")
@@ -314,6 +331,8 @@ def prepare() -> int:
     if script is None:
         log(reason)
         numbers = {int(re.search(r"(\d+)$", p["node"]).group(1)) for p in table.get("partitions", [])}
+        if 7 in numbers:
+            grow_root(root_name)
         if os.path.exists(FACTORY_RESET_MARKER) and 7 in numbers:
             return factory_reset(disk)
         return 0
@@ -364,6 +383,8 @@ def seed() -> int:
         # inside keeps the owners the slot gave it.
         os.chown(temp, uid, gid)
         os.chmod(temp, mode)
+        # On the card before its name says it is whole: dest is never copied again.
+        os.sync()
         os.rename(temp, dest)
         log(f"{target}: {how}")
     subprocess.run(["sync"], check=False)
