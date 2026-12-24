@@ -843,6 +843,7 @@
     "retry": "Erneut versuchen",
     "queueEmpty": "Warteschlange leer",
     "queueEmptyHint": "Spielen Sie ein Album, eine Playlist oder einen Titel ab, um eine Warteschlange zu erstellen.",
+    "moreFailed": "Die weiteren Alben konnten nicht geladen werden",
     "playNext": "Als Nächstes abspielen",
     "addToQueue": "Zur Warteschlange hinzufügen",
     "removeFromQueue": "Aus der Warteschlange entfernen",

@@ -634,6 +634,18 @@ describe('musicLibraryStore — the albums grid over a catalog that moves', () =
     expect(shownIds()).toEqual(before);
   });
 
+  it('says a next page failed, until one is read', async () => {
+    // Unsaid, the grid ended mid-alphabet and read as the whole library.
+    apiCall.get.mockResolvedValueOnce(fail());
+    await store.loadMoreAlbums();
+    expect(store.albumsMoreFailed).toBe(true);
+    expect(shownIds()).toEqual(firstIds(40));
+
+    await store.loadMoreAlbums();
+    expect(store.albumsMoreFailed).toBe(false);
+    expect(shownIds()).toEqual(firstIds(80));
+  });
+
   it.each([
     ['albums were added among those shown', () => { catalog = [...range(1, 4), ...catalog]; }],
     ['albums shown were removed', () => { catalog = catalog.slice(3); }],

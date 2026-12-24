@@ -843,6 +843,7 @@
     "retry": "重试",
     "queueEmpty": "播放队列为空",
     "queueEmptyHint": "播放专辑、播放列表或曲目以创建播放队列。",
+    "moreFailed": "无法加载其余专辑",
     "playNext": "下一首播放",
     "addToQueue": "添加到播放队列",
     "removeFromQueue": "从播放队列中移除",

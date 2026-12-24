@@ -843,6 +843,7 @@
     "retry": "Retry",
     "queueEmpty": "Nothing in the queue",
     "queueEmptyHint": "Play an album, playlist or track to build a queue.",
+    "moreFailed": "The rest of the albums could not be loaded",
     "playNext": "Play next",
     "addToQueue": "Add to queue",
     "removeFromQueue": "Remove from queue",

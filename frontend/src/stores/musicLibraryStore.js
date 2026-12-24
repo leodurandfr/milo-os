@@ -520,6 +520,9 @@ export const useMusicLibraryStore = defineStore('musicLibrary', () => {
   // Shared with loadMoreAlbums: a next page extends the grid it was asked
   // from, and a reload drawn since makes it another grid's page.
   const albumsOrder = requestOrder(albumsLoading);
+  // The next page failed: the grid says so and offers to ask again. Asking on
+  // its own would loop, the end of the grid being still on screen.
+  const albumsMoreFailed = ref(false);
 
   // One page of the catalog, or null; `result` keeps what fail() reads.
   async function readAlbumsPage(size, offset, message) {
@@ -584,6 +587,7 @@ export const useMusicLibraryStore = defineStore('musicLibrary', () => {
     }
     albumsOrder.show(request);
     albums.value = span.albums;
+    albumsMoreFailed.value = false;
     albumsHasMore.value = span.more;
     albumsLoaded.value = true;
     return true;
@@ -618,7 +622,9 @@ export const useMusicLibraryStore = defineStore('musicLibrary', () => {
     } finally {
       albumsOrder.settle(request);
     }
-    if (!next || albumsOrder.outdated(request) || !inScope(scope)) return;
+    if (albumsOrder.outdated(request) || !inScope(scope)) return;
+    albumsMoreFailed.value = !next;
+    if (!next) return;
     albumsOrder.show(request);
     albums.value = next;
     albumsHasMore.value = more;
@@ -1200,6 +1206,7 @@ export const useMusicLibraryStore = defineStore('musicLibrary', () => {
     for (const [order] of catalogLists()) order.forget();
     albums.value = [];
     albumsLoaded.value = false;
+    albumsMoreFailed.value = false;
     albumsHasMore.value = true;
     artistIndex.value = [];
     artistsLoaded.value = false;
@@ -1456,6 +1463,7 @@ export const useMusicLibraryStore = defineStore('musicLibrary', () => {
     albumsLoading,
     albumsLoaded,
     albumsError: albumsOrder.error,
+    albumsMoreFailed,
     albumsHasMore,
     loadAlbums,
     loadMoreAlbums,

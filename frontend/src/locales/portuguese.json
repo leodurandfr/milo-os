@@ -843,6 +843,7 @@
     "retry": "Tentar novamente",
     "queueEmpty": "Nada na fila",
     "queueEmptyHint": "Reproduza um álbum, playlist ou faixa para criar uma fila.",
+    "moreFailed": "Não foi possível carregar os restantes álbuns",
     "playNext": "Reproduzir a seguir",
     "addToQueue": "Adicionar à fila",
     "removeFromQueue": "Remover da fila",

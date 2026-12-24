@@ -843,6 +843,7 @@
     "retry": "Réessayer",
     "queueEmpty": "File d'attente vide",
     "queueEmptyHint": "Lisez un album, une playlist ou un morceau pour créer une file d'attente.",
+    "moreFailed": "La suite des albums n'a pas pu être chargée",
     "playNext": "Lire ensuite",
     "addToQueue": "Ajouter à la file d'attente",
     "removeFromQueue": "Retirer de la file d'attente",

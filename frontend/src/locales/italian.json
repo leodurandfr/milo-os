@@ -843,6 +843,7 @@
     "retry": "Riprova",
     "queueEmpty": "Coda vuota",
     "queueEmptyHint": "Riproduca un album, una playlist o un brano per creare una coda.",
+    "moreFailed": "Impossibile caricare gli altri album",
     "playNext": "Riproduci dopo",
     "addToQueue": "Aggiungi alla coda",
     "removeFromQueue": "Rimuovi dalla coda",

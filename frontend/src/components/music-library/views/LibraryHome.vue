@@ -36,6 +36,9 @@
                   <AlbumCard v-for="album in store.albums" :key="album.id" :album="album"
                     @click="$emit('select-album', album)" />
                 </div>
+                <MessageContent v-if="store.albumsMoreFailed" :title="t('musicLibrary.moreFailed')"
+                  :cta-label="t('musicLibrary.retry')" cta-variant="control" :cta-loading="store.albumsLoading"
+                  :cta-click="store.loadMoreAlbums" />
                 <div ref="sentinelRef" class="scroll-sentinel"></div>
               </div>
             </Transition>
@@ -337,11 +340,14 @@ async function jumpToLetter(letter) {
 }
 
 // Infinite scroll for the albums grid.
-const { sentinelRef } = useInfiniteScroll({
+const { sentinelRef, recheck: recheckAlbums } = useInfiniteScroll({
   onLoadMore: () => store.loadMoreAlbums(),
-  canLoadMore: computed(() => store.activeTab === 'albums' && store.albumsHasMore),
+  canLoadMore: computed(() => store.activeTab === 'albums' && store.albumsHasMore && !store.albumsMoreFailed),
   isLoading: computed(() => store.albumsLoading),
 });
+// The end reached while the grid was being read again: the observer reports
+// nothing more, and the grid would stop there as if it were whole.
+watch(() => store.albumsLoading, (loading) => { if (!loading) recheckAlbums(); }, { flush: 'post' });
 
 // Same sentinel for the artists index — but nothing is fetched here (the whole
 // index arrived in one call), it only widens the store's render window, so
