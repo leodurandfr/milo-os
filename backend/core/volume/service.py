@@ -524,8 +524,10 @@ class VolumeService:
         """Push each online client's own level and mute state to its hardware.
 
         There is no target to force on everyone: a mode switch pushes nothing
-        now, so the boot sync is the only caller, once, and every client is
-        restored to what it owns (restore_last_volume) or to startup_volume_db.
+        now, so the boot sync is the only caller, once, and every client gets the
+        level the store holds for it. restore_last_volume is not read here: the
+        store applied it when it loaded, and a level chosen since is that
+        room's own.
 
         The push as a whole is bounded at PUSH_BUDGET_S, and its three stages
         run one after the other: the levels, the mutes, the trims. A satellite
@@ -562,23 +564,13 @@ class VolumeService:
             return True
         self.logger.info(f"PUSH_VOLUME: Found {len(client_ids)} online clients: {client_ids}")
 
-        updates = {}
-        restore_enabled = self._volume_config.restore_last_volume
-        startup_volume = self._volume_config.startup_volume_db
-
-        for cid in client_ids:
-            # Its own level, or the configured startup one — the two answers the
-            # docstring names, and no third. Reading the *local* CamillaDSP for a
-            # client the store does not know was the last surviving path that
-            # derived one speaker's level from another's; the store now seeds an
-            # unknown client at startup_volume_db, so it never even ran.
-            persisted = self._state_store.get_client_volume(cid) if restore_enabled else None
-            updates[cid] = persisted if persisted is not None else startup_volume
-
-        self.logger.info(f"Pushing {'persisted' if restore_enabled else f'startup ({startup_volume:.1f}dB)'} volumes to {len(updates)} clients")
-
-        if not updates:
-            return True
+        # The store seeds a client it does not know at startup_volume_db: no
+        # speaker's level is ever derived from another's.
+        updates = {
+            cid: (self._state_store.get_client_volume(cid) if self._state_store.has_client(cid)
+                  else self._volume_config.startup_volume_db)
+            for cid in client_ids
+        }
 
         # Stored, then sent, in one step — the order every move follows. Writing
         # after the answer put back the level read before it, over a move that

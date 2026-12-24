@@ -1304,8 +1304,8 @@ class TestVolumeService:
         # value too, so the refusal below is only meaningful once the push has run.
         assert service._equalizer_controller.submit_volume.call_count == 2
         assert result is False                                            # one client refused
-        assert service._state_store.get_client_volume(took) == -30.0      # took the push
-        assert service._state_store.get_client_volume(refused) == -30.0   # kept as asked
+        assert service._state_store.get_client_volume(took) == -42.0      # took the push
+        assert service._state_store.get_client_volume(refused) == -50.0   # kept as asked
 
     @pytest.mark.asyncio
     async def test_wait_for_availability_returns_true_once_signalled(self, service):

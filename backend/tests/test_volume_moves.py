@@ -766,6 +766,20 @@ async def test_a_mute_pressed_while_the_local_daemon_is_restored_holds(apply):
     assert len(sent) >= 2 and sent[-1] is True
 
 
+async def test_the_boot_push_keeps_a_level_chosen_since_the_startup():
+    """With "restore the last volume" off, the store holds the startup level from
+    its load. A room lowered before the push leaves was sent back up to it."""
+    router = Router()
+    service = make_service({LOCAL: -60.0, "sat": -60.0}, online=[LOCAL, "sat"], router=router,
+                           restore_last_volume=False, startup_volume_db=-30.0)
+
+    await _boot_push(service)
+    await settle()
+
+    assert router.last("sat") == -60.0
+    assert level(service, "sat") == -60.0
+
+
 # ============================================================================
 # A group moves together; each room stops at a limit on its own
 # ============================================================================
@@ -907,15 +921,20 @@ async def _admission(service):
     )
 
 
-@pytest.mark.parametrize("path", [_startup, _boot_push, _admission],
+async def _boot_push_of_a_new_speaker(service):
+    """The push reads the setting only for a client the store does not hold."""
+    service._state_store._clients.clear()
+    await _boot_push(service)
+
+
+@pytest.mark.parametrize("path", [_startup, _boot_push_of_a_new_speaker, _admission],
                          ids=["startup", "boot-push", "admission"])
 async def test_a_startup_level_below_the_floor_is_played_at_the_floor(path):
     """startup_volume_db is checked against the limits when it is saved, not after.
 
     Raise the minimum above it, and every path that applies it — the local boot,
     the boot push, a client's admission — would send a level under the floor.
-    The door clamps it, for every caller at once (the boot push also stores it
-    first, and the store clamps too). Fails if any path sends it raw.
+    The door clamps it, for every caller at once. Fails if any path sends it raw.
     """
     router = Router()
     service = make_service({LOCAL: -60.0}, online=[LOCAL], router=router, startup_volume_db=-90.0)
