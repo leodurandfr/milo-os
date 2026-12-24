@@ -79,9 +79,9 @@ def updates(monkeypatch):
     service.let_go_of_the_trial = AsyncMock()
     monkeypatch.setattr(main, "update_service", service)
     # The boot counter's file (/var/lib/milo/boot-ok), written once the backend
-    # has held: recorded here instead, and no hold unless a test sets one.
-    service.held_boots = []
-    monkeypatch.setattr(main.boot_count, "record_boot_held", lambda: service.held_boots.append(True))
+    # listens: recorded here instead. No trial hold unless a test sets one.
+    service.reached_boots = []
+    monkeypatch.setattr(main.boot_count, "record_boot_reached", lambda: service.reached_boots.append(True))
     monkeypatch.setattr(main, "HOLD_S", 0)
     return service
 
@@ -310,25 +310,27 @@ class TestOnceListening:
 
         assert order == [b"READY=1", "sweep", "post-commit"]
 
-    async def test_the_boot_is_recorded_once_the_backend_has_held(self, updates, monkeypatch):
-        """milo-boot-count reads this as "this boot reached the app": never
-        written, every boot counts as failed and the third sends a working
-        unit to its other system slot; written before the hold, a backend that
-        dies a minute in would count as one that started."""
+    async def test_the_boot_is_recorded_as_soon_as_the_backend_listens(self, updates, monkeypatch):
+        """milo-boot-count reads this as "this boot reached the app": three
+        boots in a row without it send the unit to its other system slot.
+        Held back like a trial's commit, a unit that works and is rebooted
+        within two minutes, three times over, leaves its system."""
         monkeypatch.setattr(main, "_sd_notify", lambda message: True)
         monkeypatch.setattr(main, "state_machine", MagicMock(stop_lingering_units=AsyncMock()))
         monkeypatch.setattr(main, "HOLD_S", 3600)
+        updates.milo_update_state.return_value = ON_TRIAL
         listening = asyncio.Event()
-        listening.set()
 
         once = asyncio.create_task(main._once_listening(listening))
         await settle()
-        assert updates.held_boots == [], "recorded before the hold"
+        assert updates.reached_boots == [], "recorded before anything answers"
+        listening.set()
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            if updates.reached_boots:
+                break
         once.cancel()
-
-        monkeypatch.setattr(main, "HOLD_S", 0)
-        await main._once_listening(listening)
-        assert updates.held_boots == [True]
+        assert updates.reached_boots == [True]
 
     async def test_a_sweep_that_raises_does_not_cost_the_commit(self, guard, updates, monkeypatch):
         monkeypatch.setattr(main, "_sd_notify", lambda message: True)

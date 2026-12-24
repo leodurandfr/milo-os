@@ -1243,8 +1243,9 @@ slot, converted again by `milo-first-boot` over Ethernet.
 **The boot counter.** A slot that held its trial can break later. `milo-boot-count.service`
 counts, at each boot that is not a tryboot, the boots that never reached the app
 (`/data/boot-count.json`); the backend, or a satellite's app, writes the boot's id into its
-own `boot-ok` once it has held 120 s after listening (`core/system/boot_count.py`,
-`milo-client/app/boot_ok.py`). At three in a row, `milo-system-update fall-back` points
+own `boot-ok` as soon as it listens (`core/system/boot_count.py`,
+`milo-client/app/boot_ok.py`): a unit cut or rebooted right after a good start is no failed
+boot, and a slot whose app crashes after listening is not one the counter leaves. At three in a row, `milo-system-update fall-back` points
 `autoboot.txt` at the other slot if it holds a system, and the unit reboots into it, once (a slot
 fallen back to that fails too keeps running). `system-fallback.json` beside each `boot-ok` makes
 the banner offer Repair while that slot runs.

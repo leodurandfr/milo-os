@@ -4,8 +4,7 @@
 At every boot of an A/B slot, milo-boot-count counts the boots that never
 reached the app and, at MAX_FAILED_BOOTS in a row, makes the firmware boot the
 other slot. A boot reached the app when the app wrote that boot's id into its
-own file once it had held HOLD_S after listening: `record_boot_held`, called
-by main.py, as the backend's own user, so no grant is needed. A satellite's app
+own file, as soon as it listened: `record_boot_reached`, called by main.py, as the backend's own user, so no grant is needed. A satellite's app
 writes its own (milo-client/app/boot_ok.py).
 
 When the counter fell back, it leaves FELL_BACK_FILE here, owned by milo: the
@@ -29,12 +28,12 @@ FELL_BACK_FILE = "/var/lib/milo/system-fallback.json"
 BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
 
 
-def record_boot_held() -> None:
+def record_boot_reached() -> None:
     """Say that this boot reached the app. Blocking."""
     try:
         boot = Path(BOOT_ID_PATH).read_text().strip()
     except OSError as e:
-        logger.warning(f"This boot's id could not be read, so it is not recorded as held: {e}")
+        logger.warning(f"This boot's id could not be read, so it is not recorded as reached: {e}")
         return
     path = Path(OK_FILE)
     temp = path.with_name(f"{path.name}.new")
@@ -48,7 +47,7 @@ def record_boot_held() -> None:
     except OSError as e:
         # The next boot then counts this one as failed: three in a row and the
         # other slot runs. Said at error, since it can only be a full card.
-        logger.error(f"This boot could not be recorded as held ({path}): {e}")
+        logger.error(f"This boot could not be recorded as reached ({path}): {e}")
 
 
 def read_fallback(running_root: Optional[int]) -> Optional[dict]:

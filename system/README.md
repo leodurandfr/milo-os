@@ -209,11 +209,11 @@ Unlike the per-source units above (`BindsTo=milo-backend.service`, started/stopp
 - **Notes**: The guard counts the backend's starts and reboots at the third; this catches the trial that never gets that far. A hang short of a crash is the hardware watchdog's
 
 #### milo-boot-count.service
-- **Role**: The fallback of a committed slot that breaks later (a security fix, a file the card corrupted). At every boot that is not a tryboot, `milo-boot-count` counts it on data (`/data/boot-count.json`) unless the boot before reached the app: the backend, or a satellite's app, writes that boot's id into its own `boot-ok` (`/var/lib/milo/boot-ok`, `/var/lib/milo-client/boot-ok`) once it has held 120 s after listening. At 3 boots in a row that never reached the app, `milo-system-update fall-back` points `autoboot.txt` at the other slot if that slot holds a system, and the unit reboots; `system-fallback.json` beside each `boot-ok` tells the app, which offers Repair. It falls back once: a slot fallen back to that fails too keeps running
+- **Role**: The fallback of a committed slot that breaks later (a security fix, a file the card corrupted). At every boot that is not a tryboot, `milo-boot-count` counts it on data (`/data/boot-count.json`) unless the boot before reached the app: the backend, or a satellite's app, writes that boot's id into its own `boot-ok` (`/var/lib/milo/boot-ok`, `/var/lib/milo-client/boot-ok`) as soon as it listens. At 3 boots in a row that never reached the app, `milo-system-update fall-back` points `autoboot.txt` at the other slot if that slot holds a system, and the unit reboots; `system-fallback.json` beside each `boot-ok` tells the app, which offers Repair. It falls back once: a slot fallen back to that fails too keeps running
 - **Type**: oneshot, run as root, no sudoers entry
 - **Dependencies**: `RequiresMountsFor=/data /var/lib/milo`, `Before=` milo-backend and milo-client; `ConditionPathExists=/etc/milo/slot-id`
 - **Startup**: Enabled at boot (`SYSTEM_UNITS_ENABLED`), in both roles
-- **Notes**: Three short power-ons in a row, each cut before the app has held, count as three failures too: the other slot then runs, with the same data, and Repair puts this one back
+- **Notes**: Three power-ons in a row each cut before the app listens (about 15 s) count as three failures too: the other slot then runs, with the same data, and Repair puts this one back
 
 ### Utility Services (Always Enabled)
 

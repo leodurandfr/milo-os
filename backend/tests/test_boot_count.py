@@ -212,7 +212,7 @@ def backend(tmp_path, monkeypatch):
 
 
 def test_the_backend_records_the_boot_it_held_in(backend, tmp_path):
-    backend.record_boot_held()
+    backend.record_boot_reached()
     assert (tmp_path / "boot-ok").read_text() == "abc-123\n"
 
 

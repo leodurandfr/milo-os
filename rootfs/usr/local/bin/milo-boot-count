@@ -10,8 +10,8 @@ if it holds a system (`milo-system-update fall-back`), and reboots.
 
 Run as root by milo-boot-count.service at every boot of an A/B slot, once
 /data is mounted and before the app starts. A boot "reached the app" when the
-app wrote that boot's id into its own file once it had held HOLD_S after
-listening: the backend (OK_FILES[0], backend/main.py) or a satellite's app
+app wrote that boot's id into its own file, as soon as it listened (a unit cut
+or rebooted right after a good start is no failed boot): the backend (OK_FILES[0], backend/main.py) or a satellite's app
 (OK_FILES[1], milo-client/app/main.py), each as the user it runs as, so no
 grant is needed. The count lives on the data partition (STATE_FILE), which both
 slots read.
@@ -39,7 +39,7 @@ import time
 ETC = os.environ.get("MILO_BOOT_COUNT_ETC", "/etc/milo")
 SLOT_ID_FILE = os.path.join(ETC, "slot-id")
 STATE_FILE = "/data/boot-count.json"
-# Each app's own record that it held in a boot: that boot's id, one line.
+# Each app's own record that a boot reached it: that boot's id, one line.
 # Restated in backend/core/system/boot_count.py and milo-client/app/boot_ok.py,
 # held equal by tests/test_boot_count.py.
 OK_FILES = ("/var/lib/milo/boot-ok", "/var/lib/milo-client/boot-ok")

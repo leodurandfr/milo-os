@@ -283,17 +283,17 @@ async def _once_listening(listening: asyncio.Event) -> None:
         await update_service.release_stale_inhibitor()
     except Exception as e:
         logger.error(f"The update's shutdown inhibitor not checked: {e}")
-    await asyncio.gather(_finish_milo_update(), _record_boot_held())
+    await asyncio.gather(_finish_milo_update(), _record_boot_reached())
 
 
-async def _record_boot_held() -> None:
-    """Tell milo-boot-count that this boot reached the app, once it has held
-    HOLD_S after listening: three boots in a row that never get here make the
-    firmware boot the other system slot (core/system/boot_count.py). Every
-    boot, whatever an update does: a trial is not counted, and a slot that
-    runs is."""
-    await asyncio.sleep(HOLD_S)
-    await asyncio.to_thread(boot_count.record_boot_held)
+async def _record_boot_reached() -> None:
+    """Tell milo-boot-count that this boot reached the app, as soon as it
+    listens: three boots in a row that never get here make the firmware boot
+    the other system slot (core/system/boot_count.py). No hold: a unit that
+    works and is unplugged or rebooted soon after its start is no failed boot.
+    Every boot, whatever an update does: a trial is not counted, and a slot
+    that runs is."""
+    await asyncio.to_thread(boot_count.record_boot_reached)
 
 
 async def run_teardown(entries, timeout: float = CLEANUP_TIMEOUT_S) -> None:
