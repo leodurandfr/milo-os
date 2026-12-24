@@ -302,7 +302,11 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=API_PORT,
         log_level="info",
-        access_log=True
+        access_log=True,
+        # systemd gives the stop 10 s. A request or an install still running
+        # is cancelled after 2, so the shutdown below it runs: waited for
+        # without a bound, it was cut by SIGKILL with nothing flushed.
+        timeout_graceful_shutdown=2,
     ))
     server.run()
     # uvicorn.run's own exit for a startup that failed (lifespan or bind), so

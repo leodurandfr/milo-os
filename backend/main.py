@@ -644,6 +644,10 @@ if __name__ == "__main__":
         # Only nginx, on loopback, may name the client in X-Forwarded-For. Pinned so
         # FORWARDED_ALLOW_IPS cannot widen it: the recovery-AP guard reads the result.
         forwarded_allow_ips="127.0.0.1",
+        # systemd gives the stop 10 s. A request or an install still running
+        # is cancelled after 2, so the shutdown below it runs: waited for
+        # without a bound, it was cut by SIGKILL with nothing flushed.
+        timeout_graceful_shutdown=2,
     ))
     server.run()
     # uvicorn.run's own exit for a startup that failed (lifespan or bind), so

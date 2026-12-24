@@ -25,9 +25,13 @@ TimeoutStartSec. The app is handed to `uvicorn.Config` now (the server is
 `main._Server`), and either spelling is read here.
 """
 import ast
+import re
 from pathlib import Path
 
-MAIN_PY = Path(__file__).resolve().parents[2] / "main.py"
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+MAIN_PY = REPO_ROOT / "backend" / "main.py"
 
 
 def _uvicorn_app_calls(tree):
@@ -63,3 +67,27 @@ def test_uvicorn_is_handed_the_app_object_not_an_import_string():
         assert isinstance(target, ast.Name), (
             f"unexpected first argument to {name}: {ast.dump(target)}"
         )
+
+
+SATELLITE_MAIN_PY = REPO_ROOT / "milo-client" / "app" / "main.py"
+STOPS = {
+    MAIN_PY: REPO_ROOT / "system" / "milo-backend.service",
+    SATELLITE_MAIN_PY: REPO_ROOT / "milo-client" / "system" / "milo-client.service",
+}
+
+
+@pytest.mark.parametrize("main_py", STOPS, ids=["server", "satellite"])
+def test_the_shutdown_runs_before_systemd_kills_the_process(main_py):
+    """uvicorn waits for every running request and background task before the
+    lifespan's shutdown, without a bound unless it is given one. An update that
+    outlasts TimeoutStopSec then ended every stop in SIGKILL: no pending volume
+    written, the fan not handed back, and on a satellite no clean-stop marker,
+    which its next start reads as a power cut."""
+    configs = [c for c in _uvicorn_app_calls(ast.parse(main_py.read_text())) if c.func.attr == "Config"]
+    assert len(configs) == 1, f"uvicorn.Config not found once in {main_py}"
+    graces = [k.value.value for k in configs[0].keywords if k.arg == "timeout_graceful_shutdown"]
+    stop = re.search(r"^TimeoutStopSec=(\d+)$", STOPS[main_py].read_text(), re.MULTILINE)
+    assert stop, f"no TimeoutStopSec in {STOPS[main_py].name}"
+
+    assert graces, f"{main_py} waits for running tasks without a bound"
+    assert graces[0] <= int(stop.group(1)) / 2, "too little of the stop is left to the shutdown"
