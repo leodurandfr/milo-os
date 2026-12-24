@@ -62,9 +62,11 @@ yarn-error.log*
 
 # Ignore Claude doc
 # /CLAUDE.md
-# Local to each checkout, except the maintainer's skills that travel with the
-# code they read (a reflash of the unit once erased this one, never committed).
+# Local to each checkout, except the rules CLAUDE.md points to and the
+# maintainer's skills that travel with the code they read (a reflash of the unit
+# once erased this one, never committed).
 .claude/*
+!.claude/rules/
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/milo-triage/
