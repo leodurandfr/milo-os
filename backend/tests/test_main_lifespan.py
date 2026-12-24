@@ -34,6 +34,7 @@ import pytest
 import backend.main as main
 from backend.core.models.audio_state import AudioSource
 from backend.core.state import AudioStateMachine
+from backend.core.system import boot_count
 from backend.tests.architecture.test_service_wiring import hardware_controllers_with_cleanup
 from backend.tests.golden.harness import settle
 from backend.tests.test_audio_state_machine import Systemd, unit_source
@@ -49,7 +50,7 @@ class RanTheRealBoot(BaseException):
 
 
 @pytest.fixture
-def boot(monkeypatch):
+def boot(monkeypatch, tmp_path):
     """Replace every module global the lifespan reads, and forbid the real boot.
 
     Returns the shutdown-order log plus the handful of doubles the tests drive.
@@ -68,6 +69,8 @@ def boot(monkeypatch):
     monkeypatch.setattr(deps, "_create_service", _refuse_to_build)
     monkeypatch.setattr(main, "initialize_services", AsyncMock())
     monkeypatch.setattr(main, "get_init_task", lambda: None)
+    # Written once the app listens.
+    monkeypatch.setattr(boot_count, "OK_FILE", str(tmp_path / "boot-ok"))
 
     order: list = []
 
