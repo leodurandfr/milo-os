@@ -116,7 +116,8 @@ mount_usb() {
         || die "udevadm failed for $DEVICE"
     get_prop() { printf '%s\n' "$PROPS" | sed -n "s/^$1=//p" | head -n1; }
 
-    [ "$(get_prop ID_BUS)" = "usb" ] \
+    # Not ID_BUS: "ata" for a disk whose USB enclosure passes ATA commands through.
+    [ -n "$(get_prop ID_USB_DRIVER)" ] \
         || die "$DEVICE is not on the USB bus"
     [ "$(get_prop DEVTYPE)" = "partition" ] \
         || die "$DEVICE is not a partition"

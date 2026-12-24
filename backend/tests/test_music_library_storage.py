@@ -77,25 +77,29 @@ def manager(navidrome):
 # === classification ===============================================================
 
 @pytest.mark.parametrize("props,expected", [
-    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat"}, True),
-    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "exfat"}, True),
-    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "ntfs"}, True),
-    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "ext4"}, True),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat"}, True),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": "exfat"}, True),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": "ntfs"}, True),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": "ext4"}, True),
+    # an external disk whose enclosure passes ATA commands through
+    ({"ID_BUS": "ata", "ID_USB_DRIVER": "uas", "DEVTYPE": "partition", "ID_FS_TYPE": "exfat"}, True),
+    # an internal SATA disk
+    ({"ID_BUS": "ata", "DEVTYPE": "partition", "ID_FS_TYPE": "ext4"}, False),
     # not USB (SD card / internal)
-    ({"ID_BUS": None, "DEVTYPE": "partition", "ID_FS_TYPE": "ext4"}, False),
+    ({"DEVTYPE": "partition", "ID_FS_TYPE": "ext4"}, False),
     # whole disk, not a partition
-    ({"ID_BUS": "usb", "DEVTYPE": "disk", "ID_FS_TYPE": "vfat"}, False),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "disk", "ID_FS_TYPE": "vfat"}, False),
     # no filesystem
-    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": None}, False),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": None}, False),
     # unsupported fs (swap partition)
-    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "swap"}, False),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": "swap"}, False),
     # a system image's slots on a card in a USB reader: never a music storage
-    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat", "ID_FS_LABEL": "bootfs"}, False),
-    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "ext4", "ID_FS_LABEL": "rootfs"}, False),
-    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat", "ID_FS_LABEL": "AUTOBOOT"}, False),
-    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "ext4", "ID_FS_LABEL": "milo-data"}, False),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat", "ID_FS_LABEL": "bootfs"}, False),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": "ext4", "ID_FS_LABEL": "rootfs"}, False),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat", "ID_FS_LABEL": "AUTOBOOT"}, False),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": "ext4", "ID_FS_LABEL": "milo-data"}, False),
     # a key labelled by its owner still mounts
-    ({"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat", "ID_FS_LABEL": "MUSIQUE"}, True),
+    ({"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat", "ID_FS_LABEL": "MUSIQUE"}, True),
 ])
 def test_is_usb_fs_partition(props, expected):
     assert StorageManager._is_usb_fs_partition(_Dev(props)) is expected
@@ -266,6 +270,32 @@ def _milo_mount_copy(tmp_path: Path, port: int) -> tuple[Path, dict]:
         "MOUNT_RC": "32",
     }
     return copy, env
+
+
+@pytest.mark.parametrize("bus, reaches_mount", [
+    ("ID_BUS=usb\nID_USB_DRIVER=usb-storage", True),
+    # The enclosure passes ATA commands through: udev's ata_id names the bus first.
+    ("ID_BUS=ata\nID_USB_DRIVER=uas", True),
+    ("ID_BUS=ata", False),
+], ids=["stick", "ata-enclosure", "internal-disk"])
+def test_the_helper_mounts_what_the_monitor_hands_it(tmp_path, bus, reaches_mount):
+    """The helper checks the bus again, as root: narrower than the monitor, an
+    external disk is announced, refused, and never shown."""
+    copy, env = _milo_mount_copy(tmp_path, _closed_port())
+    script = copy.read_text()
+    assert script.count('[ -b "$DEVICE" ]') == 1
+    copy.write_text(script.replace('[ -b "$DEVICE" ]', '[ -f "$DEVICE" ]'))
+    udevadm = tmp_path / "bin" / "udevadm"
+    udevadm.write_text(f"#!/bin/bash\ncat <<'P'\n{bus}\nDEVTYPE=partition\nID_FS_TYPE=exfat\nP\n")
+    udevadm.chmod(0o755)
+    device = tmp_path / "sda1"
+    device.touch()
+
+    result = subprocess.run(
+        ["bash", str(copy), str(device)], capture_output=True, text=True, env=env, timeout=30)
+
+    assert (tmp_path / "mount.log").exists() is reaches_mount, result.stderr
+    assert ("not on the USB bus" in result.stderr) is not reaches_mount
 
 
 def _run_milo_mount(copy: Path, env: dict, fstype: str, stdin: str = ""):

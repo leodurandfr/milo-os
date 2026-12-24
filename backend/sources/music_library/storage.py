@@ -340,10 +340,14 @@ class StorageManager:
     def _is_usb_fs_partition(device) -> bool:
         """True for a USB-bus partition carrying a filesystem we can mount.
 
+        ID_USB_DRIVER and not ID_BUS: a disk whose enclosure passes ATA commands
+        through reads ID_BUS=ata, set before udev's USB probe, which then adds
+        only its ID_USB_* properties.
+
         A system disk's partitions are left alone (`_SYSTEM_PARTITION_LABELS`).
         """
         return (
-            device.get("ID_BUS") == "usb"
+            bool(device.get("ID_USB_DRIVER"))
             and device.get("DEVTYPE") == "partition"
             and device.get("ID_FS_TYPE") in _MOUNTABLE_FSTYPES
             and (device.get("ID_FS_LABEL") or "").casefold()

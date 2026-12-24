@@ -32,7 +32,7 @@ from unittest.mock import AsyncMock
 from backend.sources.music_library import storage as storage_mod
 from backend.sources.music_library.storage import StorageManager
 
-USB = {"ID_BUS": "usb", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat"}
+USB = {"ID_USB_DRIVER": "usb-storage", "DEVTYPE": "partition", "ID_FS_TYPE": "vfat"}
 
 
 class _Dev(dict):
@@ -224,7 +224,7 @@ class TestBoot:
     ):
         """The boot medium is a partition on this very machine."""
         use(monkeypatch, _Pyudev([
-            _Dev("/dev/mmcblk0p2", ID_BUS=None, DEVTYPE="partition", ID_FS_TYPE="ext4"),
+            _Dev("/dev/mmcblk0p2", ID_USB_DRIVER=None, DEVTYPE="partition", ID_FS_TYPE="ext4"),
         ]))
         mount = AsyncMock()
         monkeypatch.setattr(manager, "_mount", mount)
@@ -450,7 +450,7 @@ class TestUdevBridge:
         monkeypatch.setattr(bridged, "_mount", mount)
 
         bridged._on_udev_event(
-            _Dev("/dev/mmcblk0p1", action="add", ID_BUS=None,
+            _Dev("/dev/mmcblk0p1", action="add", ID_USB_DRIVER=None,
                  DEVTYPE="partition", ID_FS_TYPE="ext4")
         )
         await self._drain()
