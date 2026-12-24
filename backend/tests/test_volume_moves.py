@@ -741,6 +741,31 @@ async def test_a_move_landing_during_the_boot_push_is_not_overwritten():
     assert router.last("sat") == -58.0
 
 
+@pytest.mark.parametrize("apply", ["reapply_current_volume", "_apply_startup_volume"])
+async def test_a_mute_pressed_while_the_local_daemon_is_restored_holds(apply):
+    """CamillaDSP came back and its level is on the way: the owner mutes the room.
+
+    The mute read before that round trip was sent after it, so the room played
+    while the store, the kiosk and the apps all showed it muted.
+    """
+    router = Router()
+    router.hold.add(LOCAL)
+    service = make_service({LOCAL: -40.0}, online=[LOCAL], router=router, restore_last_volume=True)
+    sent = []
+    service._equalizer_controller.set_equalizer_mute = AsyncMock(
+        side_effect=lambda _mac, muted, **_: sent.append(muted) or True)
+    service._equalizer_controller.set_equalizer_gain = AsyncMock(return_value=True)
+
+    restoring = asyncio.ensure_future(getattr(service, apply)())
+    await settle()
+    assert not sent, "the level must still be on its way when the mute is pressed"
+    await service.set_client_mute(LOCAL, True)
+    router.release.set()
+    await restoring
+
+    assert len(sent) >= 2 and sent[-1] is True
+
+
 # ============================================================================
 # A group moves together; each room stops at a limit on its own
 # ============================================================================

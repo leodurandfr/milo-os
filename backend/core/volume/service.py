@@ -996,7 +996,6 @@ class VolumeService:
             self.logger.debug("reapply skipped: local client not yet known")
             return
         volume_db = self._state_store.local_volume_db
-        local_mute = self._state_store.get_client_mute(local_mac_id)
         # Through the door like every other write: clamped to the limits, and
         # ordered after any level a move already has in flight to this daemon.
         await self._equalizer_controller.set_equalizer_volume(local_mac_id, volume_db, force=True)
@@ -1005,6 +1004,9 @@ class VolumeService:
         # Before the mute, so an unmute never opens the room ahead of its trim (a
         # restarted daemon stays muted at its floor until then).
         await self.sync_local_gain()
+        # Read here, after both round trips: a mute pressed during them would
+        # otherwise be undone by the older one, in a room shown muted.
+        local_mute = self._state_store.get_client_mute(local_mac_id)
         await self._equalizer_controller.set_equalizer_mute(local_mac_id, local_mute, force=True)
         self.logger.info(f"Re-applied volume after CamillaDSP reconnect: {volume_db:.1f}dB, mute={local_mute}")
 
@@ -1053,9 +1055,6 @@ class VolumeService:
             target_volume = self._volume_config.startup_volume_db
         self.logger.info(f"Applying startup volume: {target_volume:.1f} dB")
 
-        # Get persisted mute state from local client (False if no client registered yet)
-        local_mute = self._state_store.get_client_mute(local_mac_id) if local_mac_id else False
-
         # Through the door, which clamps: startup_volume_db is checked against the
         # limits only when it is saved, and a later change of limits leaves it
         # wherever it was. The router reaches the local daemon even before the
@@ -1071,6 +1070,9 @@ class VolumeService:
             # pushed one skips when it ran before the store was read. The trim
             # goes in before the mute, as in reapply_current_volume.
             await self.sync_local_gain()
+            # Read after the round trips, as there too (False before the local
+            # client is known).
+            local_mute = self._state_store.get_client_mute(local_mac_id) if local_mac_id else False
             await self._equalizer_controller.set_equalizer_mute(local_mac_id, local_mute, force=True)
             self.logger.info(f"Startup state applied - volume={target_volume:.1f}dB, mute={local_mute}")
         elif self._camilladsp_service:
