@@ -789,6 +789,7 @@
     "noEpisodesInQueueHint": "Beginnen Sie, Episoden anzuhören, und sie werden hier angezeigt",
     "subscribed": "Abonniert",
     "subscribe": "Abonnieren",
+    "queueFailed": "Die Warteschlange konnte nicht geladen werden",
     "description": "Beschreibung",
     "episodesTitle": "Episoden",
     "remaining": "Noch {time}",

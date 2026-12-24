@@ -789,6 +789,7 @@
     "noEpisodesInQueueHint": "Start listening to episodes and they will appear here",
     "subscribed": "Subscribed",
     "subscribe": "Subscribe",
+    "queueFailed": "The queue could not be loaded",
     "description": "Description",
     "episodesTitle": "Episodes",
     "remaining": "{time} remaining",

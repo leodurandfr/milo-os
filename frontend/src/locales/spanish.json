@@ -789,6 +789,7 @@
     "noEpisodesInQueueHint": "Comience a escuchar episodios y aparecerán aquí",
     "subscribed": "Suscrito",
     "subscribe": "Suscribirse",
+    "queueFailed": "No se pudo cargar la cola",
     "description": "Descripción",
     "episodesTitle": "Episodios",
     "remaining": "Quedan {time}",

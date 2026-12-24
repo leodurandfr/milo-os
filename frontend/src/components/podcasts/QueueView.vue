@@ -5,6 +5,16 @@
         <MessageContent v-if="loading" key="loading" loading />
 
         <MessageContent
+          v-else-if="episodes.length === 0 && failed"
+          key="failed"
+          icon="podcast"
+          :title="t('podcasts.queueFailed')"
+          :cta-label="t('podcasts.retry')"
+          cta-variant="control"
+          :cta-click="loadQueue"
+        />
+
+        <MessageContent
           v-else-if="episodes.length === 0"
           key="empty"
           icon="podcast"
@@ -44,6 +54,8 @@ const emit = defineEmits(['select-episode', 'play-episode', 'select-podcast'])
 const podcastStore = usePodcastStore()
 
 const episodes = ref([])
+// The last read failed: an empty list is then not an empty queue.
+const failed = ref(false)
 
 function formatQueueEpisode(queueItem) {
   return {
@@ -74,6 +86,7 @@ async function fetchQueue() {
     message: 'Error loading queue',
   })
   if (request !== lastRequest) return
+  failed.value = !result.ok
   if (result.ok) {
     episodes.value = result.data.episodes || []
     podcastStore.enrichEpisodesWithProgress(episodes.value.map(formatQueueEpisode))

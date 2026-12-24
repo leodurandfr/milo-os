@@ -789,6 +789,7 @@
     "noEpisodesInQueueHint": "开始收听单集，它们将显示在这里",
     "subscribed": "已订阅",
     "subscribe": "订阅",
+    "queueFailed": "无法加载队列",
     "description": "描述",
     "episodesTitle": "单集",
     "remaining": "剩余 {time}",

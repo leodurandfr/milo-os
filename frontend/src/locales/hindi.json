@@ -789,6 +789,7 @@
     "noEpisodesInQueueHint": "एपिसोड सुनना शुरू करें और वे यहां दिखाई देंगे",
     "subscribed": "सदस्यता ली गई",
     "subscribe": "सदस्यता लें",
+    "queueFailed": "कतार लोड नहीं हो सकी",
     "description": "विवरण",
     "episodesTitle": "एपिसोड",
     "remaining": "{time} शेष",
