@@ -1047,7 +1047,7 @@ class TestGetProgramFullStatus:
     async def test_update_available(self, version_service):
         with patch.object(version_service, "get_installed_version", return_value={
             "status": "installed",
-            "versions": {"main": "0.27.0"},
+            "versions": {"snapserver": "0.27.0", "snapclient": "0.27.0"},
             "errors": [],
             "name": "Multiroom",
             "description": "updates.multiroom"
@@ -1067,7 +1067,7 @@ class TestGetProgramFullStatus:
     async def test_no_update_available(self, version_service):
         with patch.object(version_service, "get_installed_version", return_value={
             "status": "installed",
-            "versions": {"main": "0.28.0"},
+            "versions": {"snapserver": "0.28.0", "snapclient": "0.28.0"},
             "errors": [],
             "name": "Multiroom",
             "description": "updates.multiroom"
@@ -1084,31 +1084,43 @@ class TestGetProgramFullStatus:
         assert result["update_available"] is False
 
     @pytest.mark.asyncio
-    async def test_multiroom_normalizes_snapserver_version(self, version_service):
-        with patch.object(version_service, "get_installed_version", return_value={
-            "status": "installed",
-            "versions": {"snapserver": "0.28.0", "snapclient": "0.28.0"},
-            "errors": [],
-            "name": "Multiroom",
-            "description": "updates.multiroom"
-        }):
-            with patch.object(version_service, "get_latest_github_version", return_value={
-                "status": "success",
-                "version": "0.28.0",
-                "tag_name": "v0.28.0",
-                "published_at": None,
-                "html_url": None
-            }):
-                result = await version_service.get_program_full_status("multiroom")
+    @pytest.mark.parametrize("server, client, offered", [
+        ("pin", "pin", False),
+        ("pin", "0.0.1", True),
+        ("0.0.1", "pin", True),
+        ("pin", None, True),
+    ], ids=["both-on-the-pin", "old-client", "old-server", "client-gone"])
+    async def test_half_a_multiroom_install_is_never_up_to_date(
+            self, version_service, server, client, offered):
+        """An update cut between its two packages: read off the one that moved,
+        the row said up to date and no reconciliation ever repaired the other."""
+        pin = version_service.programs["multiroom"]["validated_version"]
 
-        # Should normalize to {"main": "0.28.0"}
-        assert result["installed"]["versions"] == {"main": "0.28.0"}
+        async def exec_(name, *_args, **_kwargs):
+            version = {"snapserver": server, "snapclient": client}[name]
+            if version is None:
+                raise FileNotFoundError(name)
+            version = pin if version == "pin" else version
+            proc = MagicMock(returncode=0)
+            proc.communicate = AsyncMock(return_value=(f"{name} v{version}".encode(), b""))
+            return proc
+
+        with patch("asyncio.create_subprocess_exec", side_effect=exec_), \
+                patch.object(version_service, "get_latest_github_version", return_value={
+                    "status": "success", "version": pin, "tag_name": f"v{pin}",
+                    "published_at": None, "html_url": None}):
+            result = await version_service.get_program_full_status("multiroom")
+
+        assert result["update_available"] is offered
+        assert (version_service.installed_version(result) == pin) is not offered
+        # What the reconciliation of a Milō update skips on.
+        assert not version_service.nothing_installed(result)
 
     @pytest.mark.asyncio
     async def test_github_error_handled(self, version_service):
         with patch.object(version_service, "get_installed_version", return_value={
             "status": "installed",
-            "versions": {"main": "0.28.0"},
+            "versions": {"snapserver": "0.28.0", "snapclient": "0.28.0"},
             "errors": [],
             "name": "Multiroom",
             "description": "updates.multiroom"

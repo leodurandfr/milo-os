@@ -632,6 +632,25 @@ class VersionService:
             for key in ("version", "tag_name", "html_url", "published_at")
         }
 
+    async def _as_one_version(self, program_key: str, installed: Dict[str, Any]) -> None:
+        """Report a program of several components as the one version it runs.
+
+        An install cut between two of them leaves the set half moved, and the
+        component on target would then answer for the other: up to date, nothing
+        offered, skipped by every reconciliation. So the component off target is
+        the one reported, and a missing one makes the whole unreadable, which
+        both read as off the pin.
+        """
+        versions = installed["versions"]
+        if set(versions) < set(self.programs[program_key]["commands"]):
+            installed["versions"] = {}
+            installed["status"] = "unreadable"
+            return
+        target = ((await self.get_forced_versions()).get(program_key)
+                  or self.programs[program_key]["validated_version"])
+        off_target = [version for version in versions.values() if version != target]
+        installed["versions"] = {"main": off_target[0] if off_target else target}
+
     @classmethod
     def nothing_installed(cls, status: Dict[str, Any]) -> bool:
         """Whether a full status describes a program this unit does not have.
@@ -651,7 +670,7 @@ class VersionService:
     def installed_version(status: Dict[str, Any]) -> Optional[str]:
         """The one version a full status reports as installed.
 
-        Multiroom's two components are normalised to a single entry below, so
+        Multiroom's two components are one entry (`_as_one_version`), so
         the first value is the only value for every program.
         """
         return next(iter(status.get("installed", {}).get("versions", {}).values()), None)
@@ -990,12 +1009,8 @@ class VersionService:
             if isinstance(github_result, Exception):
                 github_result = {"status": "error", "message": str(github_result)}
 
-            # For multiroom, normalize to single canonical version (use snapserver)
             if program_key == "multiroom" and installed_result.get("status") == "installed":
-                versions = installed_result.get("versions", {})
-                canonical_version = versions.get("snapserver") or versions.get("snapclient")
-                if canonical_version:
-                    installed_result["versions"] = {"main": canonical_version}
+                await self._as_one_version(program_key, installed_result)
 
             # `update_available` False answers two different things — "asked,
             # nothing newer" and "could not ask" — so the second carries
