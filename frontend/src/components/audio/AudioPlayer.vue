@@ -5,7 +5,8 @@
            transition classes, so the enter/leave would be instant. -->
       <div v-if="visible" class="audio-player glass-shell"
         :class="playerClasses"
-        @click="onBarClick" @touchstart="onTouchStart" @touchmove="onTouchMove" @touchend="onTouchEnd">
+        @click="onBarClick" @touchstart="onTouchStart" @touchmove="onTouchMove" @touchend="onTouchEnd"
+        @touchcancel="onTouchCancel">
         <!-- Background image - heavily zoomed and blurred -->
         <div class="player-art-background">
           <Transition name="cover-fade" :css="fades">
@@ -418,6 +419,16 @@ function onTouchMove(e) {
   // Podcast) there is no neighbour to miss, and the lines follow the finger.
   const towardMissing = carousel.value && (dx < 0 ? !hasNextCell.value : !hasPrevCell.value)
   dragX.value = towardMissing ? dx * 0.25 : dx
+}
+
+// The system took the touch (a swipe on the home bar, a call): it asked for
+// nothing, so the lines go back and no command is sent.
+function onTouchCancel() {
+  touchTracking = false
+  if (!dragging.value) return
+  dragging.value = false
+  settle.value = 'center'
+  dragX.value = 0
 }
 
 function onTouchEnd(e) {
