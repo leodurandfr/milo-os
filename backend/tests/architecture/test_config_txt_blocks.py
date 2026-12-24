@@ -24,8 +24,8 @@ from backend.tests.architecture.test_rootfs_deployment import APPLY_HARDWARE_SCR
 
 BEGIN_RE = re.compile(r"^# BEGIN (.+)$", re.MULTILINE)
 # The config-writing part of an apply script: from its backup to whatever
-# follows the blocks (the server's kiosk switch, the satellite's flush).
-SECTION_RE = re.compile(r"^backup_config\n(.*?)^(?=# Kiosk\b|sync -f )", re.MULTILINE | re.DOTALL)
+# follows the blocks (the server's kiosk switch, the satellite's reboot).
+SECTION_RE = re.compile(r"^backup_config\n(.*?)^(?=# =+\n# (?:Kiosk|Reboot)\b)", re.MULTILINE | re.DOTALL)
 SCRIPT_VARIABLES = {
     "milo-apply-hardware": {
         "AUDIO_OVERLAY": "hifiberry-amp4pro",
@@ -103,6 +103,32 @@ def test_applying_twice_leaves_config_txt_as_applying_once(script, tmp_path):
     assert "\n\n\n" not in applied[0], f"a run of blank lines survived the apply:\n{applied[0]}"
     assert applied[1] == applied[0], f"a second apply changed config.txt:\n{applied[0]!r}\n{applied[1]!r}"
     assert applied[2] == applied[0], f"a third apply changed config.txt:\n{applied[0]!r}\n{applied[2]!r}"
+
+
+@pytest.mark.parametrize("script", APPLY_HARDWARE_SCRIPTS, ids=lambda p: p.name)
+def test_a_cut_apply_leaves_the_old_config_txt_whole(script, tmp_path):
+    """config.txt changes once, by a rename of a draft already on the card.
+
+    Each block was removed and appended in its own write: a power cut between
+    two of them left a config.txt without the card's overlay, so a silent unit.
+    Fails when config.txt is touched before the rename, when the draft is
+    renamed before it is synced, or when nothing flushes the rename.
+    """
+    variables = "; ".join(f"{k}={shlex.quote(v)}" for k, v in SCRIPT_VARIABLES[script.name].items())
+    (tmp_path / "config.txt").write_text(IMAGE_CONFIG, encoding="utf-8")
+    spies = (
+        'say() { echo "$* $(grep -c "BEGIN MILO" config.txt)" >> steps; }; '
+        'sync() { say sync "$@"; }; mv() { say mv; command mv "$@"; }; '
+    )
+
+    result = _bash(_helpers_of(script), f"{spies}{variables}\n{_config_section(script)}", tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    steps = (tmp_path / "steps").read_text().splitlines()
+    blocks = len(BEGIN_RE.findall((tmp_path / "config.txt").read_text(encoding="utf-8")))
+    assert blocks and steps == [
+        "sync config.txt.milo-new 0", "mv 0", f"sync -f config.txt {blocks}", f"sync config.txt {blocks}",
+    ]
 
 
 def _role_blocks(helpers: Path, role: str, cwd: Path) -> list[str]:

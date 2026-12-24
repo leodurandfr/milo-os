@@ -177,14 +177,14 @@ def test_the_managed_blocks_are_read_from_both_writers_of_the_running_slot():
 
 
 # A line that writes config.txt: sed -i, an append, tee, a copy over it. In
-# the writers config.txt is "$CONFIG_FILE" (their "$file" is the EEPROM's
+# the writers config.txt is "$CONFIG_FILE" or its draft (their "$file" is the EEPROM's
 # config); a helper may name it through a local "$file" too.
 _WRITE = r'(?:\bsed\s+-i\b|>>|\btee\b|\bcp\b|\bmv\b).*"\$(?:{0})"|"\$(?:{0})".*>>'
-_CONFIG_WRITE_RE = re.compile(_WRITE.format("CONFIG_FILE"))
-_HELPER_WRITE_RE = re.compile(_WRITE.format("CONFIG_FILE|file"))
+_CONFIG_WRITE_RE = re.compile(_WRITE.format("CONFIG_FILE|CONFIG_DRAFT"))
+_HELPER_WRITE_RE = re.compile(_WRITE.format("CONFIG_FILE|CONFIG_DRAFT|file"))
 # The helper library's own writes, each inside a function that writes a whole
 # MILO block or keeps a copy: nothing else of the file.
-_BLOCK_HELPERS = {"remove_block", "backup_config"}
+_BLOCK_HELPERS = {"begin_config_edit", "commit_config_edit", "remove_block", "backup_config"}
 
 
 def _config_writes(script: str) -> list[str]:

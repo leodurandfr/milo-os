@@ -181,6 +181,7 @@ fi
 # =============================================================================
 
 backup_config
+begin_config_edit
 
 # =============================================================================
 # Audio configuration
@@ -192,7 +193,7 @@ remove_block "MILO AUDIO"
 # (system-manifest.env, milo-deploy-update apply_config_txt): written here,
 # outside a block, they were lost at the first system update.
 
-cat >> "$CONFIG_FILE" << EOF
+cat >> "$CONFIG_DRAFT" << EOF
 
 # BEGIN MILO AUDIO
 dtoverlay=$AUDIO_OVERLAY
@@ -209,7 +210,7 @@ remove_block "MILO SCREEN"
 # Write screen-specific config
 case "$SCREEN_TYPE" in
     waveshare_7_usb)
-        cat >> "$CONFIG_FILE" << EOF
+        cat >> "$CONFIG_DRAFT" << EOF
 
 # BEGIN MILO SCREEN
 hdmi_force_hotplug=1
@@ -223,7 +224,7 @@ framebuffer_height=600
 EOF
         ;;
     waveshare_8_dsi)
-        cat >> "$CONFIG_FILE" << EOF
+        cat >> "$CONFIG_DRAFT" << EOF
 
 # BEGIN MILO SCREEN
 dtoverlay=vc4-kms-dsi-waveshare-panel,8_0_inch
@@ -242,7 +243,7 @@ esac
 remove_block "MILO IR"
 
 if [[ "$IR_ENABLED" == "True" && -n "$IR_GPIO_PIN" ]]; then
-    cat >> "$CONFIG_FILE" << EOF
+    cat >> "$CONFIG_DRAFT" << EOF
 
 # BEGIN MILO IR
 dtoverlay=gpio-ir,gpio_pin=$IR_GPIO_PIN
@@ -260,13 +261,17 @@ fi
 remove_block "MILO POWER LED"
 
 if [[ "$POWER_BUTTON_ENABLED" == "True" ]]; then
-    cat >> "$CONFIG_FILE" << EOF
+    cat >> "$CONFIG_DRAFT" << EOF
 
 # BEGIN MILO POWER LED
 gpio=${POWER_BUTTON_LED_GPIO}=op,dl
 # END MILO POWER LED
 EOF
 fi
+
+# The caller makes setup_completed durable on ext4 as soon as this returns: the
+# boot partition is flushed here, the staged EEPROM image included.
+commit_config_edit
 
 # =============================================================================
 # Kiosk (screen present or not)
@@ -297,14 +302,6 @@ fi
 # =============================================================================
 # Reboot
 # =============================================================================
-
-# /boot/firmware is vfat, with no journal, and the caller makes setup_completed
-# durable on ext4 as soon as this returns: flush the partition first, or a power
-# cut before the shutdown unmounts it keeps the old config.txt under the flag.
-# syncfs writes everything back (pieeprom.upd and the renames included) but sends
-# no cache flush on vfat; the fsync of the file is what flushes the card.
-sync -f "$CONFIG_FILE"
-sync "$CONFIG_FILE"
 
 if ! $REBOOT_WHEN_DONE; then
     echo "Hardware configuration applied. Reboot deferred to the caller."

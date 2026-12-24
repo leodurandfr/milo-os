@@ -176,13 +176,10 @@ repair_bluetooth_name() {
 
 # config.txt keeps no managed block of the role this unit leaves ($1): no apply
 # of the new role removes it, and what each would still load is in
-# hardware-helpers.sh, above remove_role_blocks. Flushed like the apply helpers
-# do, since the reboot that follows is the next thing a power cut can interrupt.
+# hardware-helpers.sh, above remove_role_blocks, which flushes what it wrote.
 clear_role_blocks() {
     resolve_config_file
     remove_role_blocks "$1"
-    sync -f "$CONFIG_FILE"
-    sync "$CONFIG_FILE"
     log "config.txt: $1 blocks removed"
 }
 

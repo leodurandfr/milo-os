@@ -27,21 +27,39 @@ print(val if val is not None else '')
 " "$HARDWARE_FILE" "$1"
 }
 
-# --- Managed-block removal ---
+# --- One rewrite of config.txt ---
+# Every block is taken out of and added to a draft beside config.txt, which
+# replaces it in one rename at the end: a power cut anywhere before leaves the
+# old file whole, never one with its blocks half written (the card's overlay
+# gone, a silent unit). /boot/firmware is vfat, with no journal: the draft is
+# on the card before the rename, and the rename before the caller goes on.
+# syncfs writes everything back but sends no cache flush on vfat; the fsync of
+# the file is what flushes the card.
+begin_config_edit() {
+    CONFIG_DRAFT="$CONFIG_FILE.milo-new"
+    cp "$CONFIG_FILE" "$CONFIG_DRAFT"
+}
+
+commit_config_edit() {
+    sync "$CONFIG_DRAFT"
+    mv -f "$CONFIG_DRAFT" "$CONFIG_FILE"
+    sync -f "$CONFIG_FILE"
+    sync "$CONFIG_FILE"
+}
+
+# --- Managed-block removal, in the draft ---
 # The blank lines before the block go with it, since its writer puts one there,
 # and any other run of blank lines is squeezed to one: removing BEGIN..END alone
-# left one more blank line per apply (38 of the server's 109 lines). Rewritten
-# through a sibling renamed over config.txt, as sed -i does.
+# left one more blank line per apply (38 of the server's 109 lines).
 remove_block() {
-    local tag="$1" tmp="$CONFIG_FILE.milo-tmp"
-    cp "$CONFIG_FILE" "$tmp"
-    awk -v begin="# BEGIN $tag" -v end="# END $tag" '
+    local tag="$1" text
+    text=$(awk -v begin="# BEGIN $tag" -v end="# END $tag" '
         skip { if ($0 == end) skip = 0; next }
         $0 == begin { blank = 0; skip = 1; next }
         $0 == "" { blank = 1; next }
         { if (blank) print ""; blank = 0; print }
-    ' "$CONFIG_FILE" > "$tmp"
-    mv -f "$tmp" "$CONFIG_FILE"
+    ' "$CONFIG_DRAFT")
+    printf '%s\n' "$text" > "$CONFIG_DRAFT"
 }
 
 # --- The managed blocks of each role ---
@@ -62,9 +80,11 @@ remove_role_blocks() {
         client) tags=("${CLIENT_CONFIG_BLOCKS[@]}") ;;
         *) echo "ERROR: Unknown role '$1'" >&2; return 1 ;;
     esac
+    begin_config_edit
     for tag in "${tags[@]}"; do
         remove_block "$tag"
     done
+    commit_config_edit
 }
 
 # --- The config.txt path ---
