@@ -163,6 +163,16 @@ class TestAccents:
         that spells the artist `Rocé`."""
         assert _same_name("Roce", "Rocé")
 
+    @pytest.mark.parametrize("name", ["Кино", "周杰倫", "فيروز", "लता मंगेशकर"])
+    def test_a_name_in_any_script_is_itself(self, name):
+        """Kept to a-z, these had no token and matched nothing: no cover, ever."""
+        assert _same_name(name, name)
+        assert not _same_name(name, "Kino")
+
+    def test_a_title_in_another_script_is_not_reduced_to_its_number(self):
+        """'Песня 2' became '2', and took the cover of any title holding a 2."""
+        assert not set(_tokens("Песня 2")) <= set(_tokens("Song 2"))
+
     def test_punctuation_is_not_a_difference(self):
         assert _same_name("Untitled (Black Is)", "UNTITLED (Black Is)")
 

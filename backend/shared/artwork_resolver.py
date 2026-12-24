@@ -118,7 +118,9 @@ _MATCH_RATIO = 0.6
 
 # Parenthetical annotations dropped from the *query* only (display keeps them).
 _PARENS_RE = re.compile(r"\s*\([^)]*\)")
-_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+# Letters and digits of any script: kept to a-z, a name in Cyrillic or Chinese
+# had no token at all, so it matched nothing, itself included.
+_NON_ALNUM_RE = re.compile(r"[\W_]+")
 
 # The two halves of an artist's catalogue, in the order they are tried when an
 # album is known. An album has one cover; a track can appear on a dozen
@@ -149,8 +151,8 @@ def _fold(text: str) -> str:
 
 
 def _tokens(text: str) -> List[str]:
-    """Lowercase alphanumeric tokens of a string (for loose matching)."""
-    return [t for t in _NON_ALNUM_RE.sub(" ", _fold(text).lower()).split() if t]
+    """Casefolded alphanumeric tokens of a string (for loose matching)."""
+    return [t for t in _NON_ALNUM_RE.sub(" ", _fold(text).casefold()).split() if t]
 
 
 def _same_name(a: str, b: str) -> bool:
