@@ -331,6 +331,9 @@
     "unknownTitle": "Título desconocido",
     "unknownArtist": "Artista desconocido"
   },
+  "dock": {
+    "moreApps": "Más aplicaciones"
+  },
   "volumePanel": {
     "decrease": "Bajar el volumen",
     "increase": "Subir el volumen"
@@ -786,10 +789,10 @@
     "catalogUnavailableHint": "El servicio de catálogo no responde",
     "retry": "Reintentar",
     "noEpisodesInQueue": "No hay episodios en cola",
+    "queueFailed": "No se pudo cargar la cola",
     "noEpisodesInQueueHint": "Comience a escuchar episodios y aparecerán aquí",
     "subscribed": "Suscrito",
     "subscribe": "Suscribirse",
-    "queueFailed": "No se pudo cargar la cola",
     "description": "Descripción",
     "episodesTitle": "Episodios",
     "remaining": "Quedan {time}",
@@ -840,11 +843,11 @@
     "catalogStarting": "Iniciando el catálogo…",
     "catalogStartingHint": "El catálogo musical se está iniciando. Su biblioteca aparecerá en un momento.",
     "loadFailed": "No se pudo cargar la biblioteca",
+    "moreFailed": "No se pudo cargar el resto de los álbumes",
     "catalogUnreachable": "El catálogo no responde",
     "retry": "Reintentar",
     "queueEmpty": "Nada en la cola",
     "queueEmptyHint": "Reproduzca un álbum, una playlist o una pista para crear una cola.",
-    "moreFailed": "No se pudo cargar el resto de los álbumes",
     "playNext": "Reproducir a continuación",
     "addToQueue": "Añadir a la cola",
     "removeFromQueue": "Quitar de la cola",

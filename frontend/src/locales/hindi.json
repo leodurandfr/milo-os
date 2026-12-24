@@ -331,6 +331,9 @@
     "unknownTitle": "अज्ञात शीर्षक",
     "unknownArtist": "अज्ञात कलाकार"
   },
+  "dock": {
+    "moreApps": "अधिक ऐप्स"
+  },
   "volumePanel": {
     "decrease": "वॉल्यूम कम करें",
     "increase": "वॉल्यूम बढ़ाएँ"
@@ -786,10 +789,10 @@
     "catalogUnavailableHint": "पॉडकास्ट कैटलॉग सेवा जवाब नहीं दे रही",
     "retry": "पुनः प्रयास करें",
     "noEpisodesInQueue": "कतार में कोई एपिसोड नहीं",
+    "queueFailed": "कतार लोड नहीं हो सकी",
     "noEpisodesInQueueHint": "एपिसोड सुनना शुरू करें और वे यहां दिखाई देंगे",
     "subscribed": "सदस्यता ली गई",
     "subscribe": "सदस्यता लें",
-    "queueFailed": "कतार लोड नहीं हो सकी",
     "description": "विवरण",
     "episodesTitle": "एपिसोड",
     "remaining": "{time} शेष",
@@ -840,11 +843,11 @@
     "catalogStarting": "कैटलॉग शुरू हो रहा है…",
     "catalogStartingHint": "संगीत कैटलॉग शुरू हो रहा है। आपकी लाइब्रेरी कुछ ही क्षणों में दिखाई देगी।",
     "loadFailed": "लाइब्रेरी लोड नहीं हो सकी",
+    "moreFailed": "बाकी एल्बम लोड नहीं हो सके",
     "catalogUnreachable": "कैटलॉग जवाब नहीं दे रहा है",
     "retry": "पुनः प्रयास करें",
     "queueEmpty": "कतार में कुछ नहीं",
     "queueEmptyHint": "कतार बनाने के लिए कोई एल्बम, प्लेलिस्ट या ट्रैक चलाएं।",
-    "moreFailed": "बाकी एल्बम लोड नहीं हो सके",
     "playNext": "अगला चलाएं",
     "addToQueue": "कतार में जोड़ें",
     "removeFromQueue": "कतार से हटाएं",

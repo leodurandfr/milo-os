@@ -32,7 +32,8 @@
     <div ref="dock" class="dock glass-shell">
       <!-- Volume Controls - the Volume feature in the mobile layout -->
       <div v-if="volumeShown" class="volume-controls mobile-only" :style="{ transitionDelay: getDockItemDelay(0) }">
-        <button v-for="{ icon, delta } in volumeControlsWithSteps" :key="icon"
+        <button v-for="{ icon, delta, label } in volumeControlsWithSteps" :key="icon" :aria-label="label"
+          @click="onVolumeKeyboardClick($event, delta)"
           @pointerdown="(e) => onVolumeHoldStart(delta, e)" @pointerup="onVolumeHoldEnd"
           @pointercancel="onVolumeHoldCancel" @pointerleave="onVolumeHoldCancel" v-press
           class="volume-btn button-interactive-subtle">
@@ -43,7 +44,7 @@
       <!-- App Container -->
       <div class="app-container">
         <!-- Mobile: first 3 dock apps (audio mix + features) -->
-        <button v-for="({ id, icon }, index) in dockApps" :key="`mobile-${id}`"
+        <button v-for="({ id, icon }, index) in dockApps" :key="`mobile-${id}`" :aria-label="getAppTitle(id)"
           :ref="el => { if (el) mobileDockItems[index] = el }" @click="() => handleAppClick(id, index)"
           @pointerdown="(e) => appHold.onAppHoldStart(id, e)"
           :disabled="unifiedStore.systemState.switching" :style="{ transitionDelay: getDockItemDelay(index) }"
@@ -52,7 +53,7 @@
         </button>
 
         <!-- Desktop: Audio Sources -->
-        <button v-for="({ id, icon }, index) in enabledAudioSources" :key="`desktop-audio-${id}`"
+        <button v-for="({ id, icon }, index) in enabledAudioSources" :key="`desktop-audio-${id}`" :aria-label="getAppTitle(id)"
           :ref="el => { if (el) desktopDockItems[index] = el }" @click="() => handleAppClick(id, index)"
           @pointerdown="(e) => appHold.onAppHoldStart(id, e)"
           :disabled="unifiedStore.systemState.switching" :style="{ transitionDelay: getDockItemDelay(index) }"
@@ -69,13 +70,14 @@
 
         <!-- Mobile: Toggle Additional Apps (if more than 3 apps) -->
         <button v-if="additionalDockApps.length > 0" @click="handleToggleClick"
+          :aria-label="t('dock.moreApps')" :aria-expanded="showAdditionalApps"
           :style="{ transitionDelay: getDockItemDelay(dockApps.length) }" v-press
           class="dock-item toggle-btn mobile-only button-interactive">
           <SvgIcon :name="showAdditionalApps ? 'closeDots' : 'threeDots'" :size="32" class="toggle-icon" />
         </button>
 
         <!-- Desktop: Features -->
-        <button v-for="({ id, icon, handler }, index) in enabledFeatures" :key="`desktop-feature-${id}`"
+        <button v-for="({ id, icon, handler }, index) in enabledFeatures" :key="`desktop-feature-${id}`" :aria-label="getAppTitle(id)"
           @click="handler" :style="{ transitionDelay: getDockItemDelay(enabledAudioSources.length + 1 + index) }"
           v-press class="dock-item desktop-only button-interactive-subtle">
           <AppIcon :name="icon" size="tile-lg" class="dock-item-icon" />
@@ -184,8 +186,8 @@ const volumeShown = computed(() =>
 const volumeControlsWithSteps = computed(() => {
   const step = settingsStore.volumeSteps.step_interface_db;
   return [
-    { icon: 'minus', delta: -step },
-    { icon: 'plus', delta: step }
+    { icon: 'minus', delta: -step, label: t('volumePanel.decrease') },
+    { icon: 'plus', delta: step, label: t('volumePanel.increase') }
   ];
 });
 
@@ -348,6 +350,12 @@ const volumeHold = useVolumeHold({
 });
 
 const { onVolumeHoldStart, onVolumeHoldEnd, onVolumeHoldCancel } = volumeHold;
+
+// A keyboard or a screen reader sends a click with no pointer (detail 0); a
+// tap's own click is ignored, its step taken on release.
+function onVolumeKeyboardClick(event, delta) {
+  if (event.detail === 0) unifiedStore.adjustVolume(delta);
+}
 
 // === APP HOLD COMPOSABLE (hold active source's icon → close it) ===
 const appHold = useDockAppHold({

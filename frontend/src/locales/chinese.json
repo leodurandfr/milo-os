@@ -331,6 +331,9 @@
     "unknownTitle": "未知标题",
     "unknownArtist": "未知艺术家"
   },
+  "dock": {
+    "moreApps": "更多应用"
+  },
   "volumePanel": {
     "decrease": "降低音量",
     "increase": "提高音量"
@@ -786,10 +789,10 @@
     "catalogUnavailableHint": "播客目录服务无响应",
     "retry": "重试",
     "noEpisodesInQueue": "队列中没有单集",
+    "queueFailed": "无法加载队列",
     "noEpisodesInQueueHint": "开始收听单集，它们将显示在这里",
     "subscribed": "已订阅",
     "subscribe": "订阅",
-    "queueFailed": "无法加载队列",
     "description": "描述",
     "episodesTitle": "单集",
     "remaining": "剩余 {time}",
@@ -840,11 +843,11 @@
     "catalogStarting": "正在启动音乐目录…",
     "catalogStartingHint": "音乐目录正在启动，您的音乐库稍后显示。",
     "loadFailed": "无法加载音乐库",
+    "moreFailed": "无法加载其余专辑",
     "catalogUnreachable": "音乐目录无响应",
     "retry": "重试",
     "queueEmpty": "播放队列为空",
     "queueEmptyHint": "播放专辑、播放列表或曲目以创建播放队列。",
-    "moreFailed": "无法加载其余专辑",
     "playNext": "下一首播放",
     "addToQueue": "添加到播放队列",
     "removeFromQueue": "从播放队列中移除",

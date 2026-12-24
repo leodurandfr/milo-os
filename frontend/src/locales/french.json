@@ -331,6 +331,9 @@
     "unknownTitle": "Titre inconnu",
     "unknownArtist": "Artiste inconnu"
   },
+  "dock": {
+    "moreApps": "Plus d'applications"
+  },
   "volumePanel": {
     "decrease": "Baisser le volume",
     "increase": "Monter le volume"
@@ -786,10 +789,10 @@
     "catalogUnavailableHint": "Le service de catalogue ne répond pas",
     "retry": "Réessayer",
     "noEpisodesInQueue": "Aucun épisode dans la file d'attente",
+    "queueFailed": "La file d'attente n'a pas pu être chargée",
     "noEpisodesInQueueHint": "Commencez à écouter des épisodes et ils apparaîtront ici",
     "subscribed": "Abonné",
     "subscribe": "S'abonner",
-    "queueFailed": "La file d'attente n'a pas pu être chargée",
     "description": "Description",
     "episodesTitle": "Épisodes",
     "remaining": "Il reste {time}",
@@ -840,11 +843,11 @@
     "catalogStarting": "Démarrage du catalogue…",
     "catalogStartingHint": "Le catalogue musical démarre. Votre bibliothèque réapparaît dans un instant.",
     "loadFailed": "La bibliothèque n'a pas pu être chargée",
+    "moreFailed": "La suite des albums n'a pas pu être chargée",
     "catalogUnreachable": "Le catalogue ne répond pas",
     "retry": "Réessayer",
     "queueEmpty": "File d'attente vide",
     "queueEmptyHint": "Lisez un album, une playlist ou un morceau pour créer une file d'attente.",
-    "moreFailed": "La suite des albums n'a pas pu être chargée",
     "playNext": "Lire ensuite",
     "addToQueue": "Ajouter à la file d'attente",
     "removeFromQueue": "Retirer de la file d'attente",

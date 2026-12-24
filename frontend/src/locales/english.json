@@ -331,6 +331,9 @@
     "unknownTitle": "Unknown Title",
     "unknownArtist": "Unknown Artist"
   },
+  "dock": {
+    "moreApps": "More apps"
+  },
   "volumePanel": {
     "decrease": "Lower the volume",
     "increase": "Raise the volume"
@@ -786,10 +789,10 @@
     "catalogUnavailableHint": "The podcast catalog service is not responding",
     "retry": "Retry",
     "noEpisodesInQueue": "No episodes in queue",
+    "queueFailed": "The queue could not be loaded",
     "noEpisodesInQueueHint": "Start listening to episodes and they will appear here",
     "subscribed": "Subscribed",
     "subscribe": "Subscribe",
-    "queueFailed": "The queue could not be loaded",
     "description": "Description",
     "episodesTitle": "Episodes",
     "remaining": "{time} remaining",
@@ -840,11 +843,11 @@
     "catalogStarting": "Starting the catalog…",
     "catalogStartingHint": "The music catalog is starting. Your library appears in a moment.",
     "loadFailed": "The library could not be loaded",
+    "moreFailed": "The rest of the albums could not be loaded",
     "catalogUnreachable": "The catalog is not responding",
     "retry": "Retry",
     "queueEmpty": "Nothing in the queue",
     "queueEmptyHint": "Play an album, playlist or track to build a queue.",
-    "moreFailed": "The rest of the albums could not be loaded",
     "playNext": "Play next",
     "addToQueue": "Add to queue",
     "removeFromQueue": "Remove from queue",

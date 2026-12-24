@@ -331,6 +331,9 @@
     "unknownTitle": "Unbekannter Titel",
     "unknownArtist": "Unbekannter Künstler"
   },
+  "dock": {
+    "moreApps": "Weitere Apps"
+  },
   "volumePanel": {
     "decrease": "Lautstärke verringern",
     "increase": "Lautstärke erhöhen"
@@ -786,10 +789,10 @@
     "catalogUnavailableHint": "Der Katalogdienst antwortet nicht",
     "retry": "Erneut versuchen",
     "noEpisodesInQueue": "Keine Episoden in der Warteschlange",
+    "queueFailed": "Die Warteschlange konnte nicht geladen werden",
     "noEpisodesInQueueHint": "Beginnen Sie, Episoden anzuhören, und sie werden hier angezeigt",
     "subscribed": "Abonniert",
     "subscribe": "Abonnieren",
-    "queueFailed": "Die Warteschlange konnte nicht geladen werden",
     "description": "Beschreibung",
     "episodesTitle": "Episoden",
     "remaining": "Noch {time}",
@@ -840,11 +843,11 @@
     "catalogStarting": "Katalog wird gestartet…",
     "catalogStartingHint": "Der Musikkatalog startet. Ihre Bibliothek erscheint in Kürze.",
     "loadFailed": "Die Bibliothek konnte nicht geladen werden",
+    "moreFailed": "Die weiteren Alben konnten nicht geladen werden",
     "catalogUnreachable": "Der Katalog antwortet nicht",
     "retry": "Erneut versuchen",
     "queueEmpty": "Warteschlange leer",
     "queueEmptyHint": "Spielen Sie ein Album, eine Playlist oder einen Titel ab, um eine Warteschlange zu erstellen.",
-    "moreFailed": "Die weiteren Alben konnten nicht geladen werden",
     "playNext": "Als Nächstes abspielen",
     "addToQueue": "Zur Warteschlange hinzufügen",
     "removeFromQueue": "Aus der Warteschlange entfernen",

@@ -331,6 +331,9 @@
     "unknownTitle": "Titolo sconosciuto",
     "unknownArtist": "Artista sconosciuto"
   },
+  "dock": {
+    "moreApps": "Altre app"
+  },
   "volumePanel": {
     "decrease": "Abbassa il volume",
     "increase": "Alza il volume"
@@ -786,10 +789,10 @@
     "catalogUnavailableHint": "Il servizio catalogo non risponde",
     "retry": "Riprova",
     "noEpisodesInQueue": "Nessun episodio in coda",
+    "queueFailed": "Impossibile caricare la coda",
     "noEpisodesInQueueHint": "Inizi ad ascoltare degli episodi e appariranno qui",
     "subscribed": "Iscritto",
     "subscribe": "Iscriviti",
-    "queueFailed": "Impossibile caricare la coda",
     "description": "Descrizione",
     "episodesTitle": "Episodi",
     "remaining": "{time} rimanenti",
@@ -840,11 +843,11 @@
     "catalogStarting": "Avvio del catalogo…",
     "catalogStartingHint": "Il catalogo musicale si sta avviando. La sua libreria apparirà tra un istante.",
     "loadFailed": "Impossibile caricare la libreria",
+    "moreFailed": "Impossibile caricare gli altri album",
     "catalogUnreachable": "Il catalogo non risponde",
     "retry": "Riprova",
     "queueEmpty": "Coda vuota",
     "queueEmptyHint": "Riproduca un album, una playlist o un brano per creare una coda.",
-    "moreFailed": "Impossibile caricare gli altri album",
     "playNext": "Riproduci dopo",
     "addToQueue": "Aggiungi alla coda",
     "removeFromQueue": "Rimuovi dalla coda",

@@ -331,6 +331,9 @@
     "unknownTitle": "Título desconhecido",
     "unknownArtist": "Artista desconhecido"
   },
+  "dock": {
+    "moreApps": "Mais aplicações"
+  },
   "volumePanel": {
     "decrease": "Baixar o volume",
     "increase": "Aumentar o volume"
@@ -786,10 +789,10 @@
     "catalogUnavailableHint": "O serviço de catálogo não responde",
     "retry": "Tentar novamente",
     "noEpisodesInQueue": "Nenhum episódio na fila",
+    "queueFailed": "Não foi possível carregar a fila",
     "noEpisodesInQueueHint": "Comece a ouvir episódios e eles aparecerão aqui",
     "subscribed": "Subscrito",
     "subscribe": "Subscrever",
-    "queueFailed": "Não foi possível carregar a fila",
     "description": "Descrição",
     "episodesTitle": "Episódios",
     "remaining": "Restam {time}",
@@ -840,11 +843,11 @@
     "catalogStarting": "A iniciar o catálogo…",
     "catalogStartingHint": "O catálogo musical está a iniciar. A sua biblioteca aparece dentro de momentos.",
     "loadFailed": "Não foi possível carregar a biblioteca",
+    "moreFailed": "Não foi possível carregar os restantes álbuns",
     "catalogUnreachable": "O catálogo não responde",
     "retry": "Tentar novamente",
     "queueEmpty": "Nada na fila",
     "queueEmptyHint": "Reproduza um álbum, playlist ou faixa para criar uma fila.",
-    "moreFailed": "Não foi possível carregar os restantes álbuns",
     "playNext": "Reproduzir a seguir",
     "addToQueue": "Adicionar à fila",
     "removeFromQueue": "Remover da fila",
