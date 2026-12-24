@@ -30,6 +30,10 @@ level reads before NetworkManager has probed, and installs tried then failed
 on name resolution (measured on a fresh card, 2026-12-02: go-librespot and
 qobuz-proxy, retried a minute later at the link's first full). It fails open
 only after UNKNOWN_GRACE_S, for a unit whose NetworkManager never answers.
+They wait for the clock as well: a unit booted on a clock older than GitHub's
+or PyPI's certificate refuses it, and the link is up ~20 s before timesyncd
+answers. The component reads `installing` meanwhile, and a link whose time
+servers never answer fails open after CLOCK_GRACE_S.
 One runs at a time — a unit at its first start must not spend its CPU, card
 and link on three at once while it plays.
 """
@@ -44,12 +48,18 @@ from backend.config.constants import DEPLOY_UPDATE_CMD
 from backend.core.installs.registry import COMPONENTS, Component, Installer
 from backend.core.models.audio_state import AudioSource, ConnectivityLevel
 from backend.shared.background import BackgroundTaskSet
+from backend.shared.clock_sync import TIMESYNC_DIR, clock_synchronized
 
 logger = logging.getLogger(__name__)
 
 # How long an unknown level holds the queue before it fails open: NetworkManager
 # answers within seconds of the backend's start when it answers at all.
 UNKNOWN_GRACE_S = 90.0
+
+# How long an unset clock holds the queue once the link is up, and how often it
+# is read meanwhile.
+CLOCK_GRACE_S = 180.0
+CLOCK_POLL_S = 2.0
 
 # The program key under which UpdateService tells the end of a Milō update.
 MILO_PROGRAM = "milo"
@@ -98,6 +108,7 @@ class InstallService:
         update_service,
         connectivity_service,
         components: Tuple[Component, ...] = COMPONENTS,
+        timesync_dir: Path = TIMESYNC_DIR,
     ):
         self._settings = settings_service
         self._updates = update_service
@@ -109,6 +120,10 @@ class InstallService:
         self._state: Dict[str, InstallState] = {}
         self._queue: List[str] = []
         self._draining = False
+        self._timesync_dir = timesync_dir
+        # Set once the clock was set, or was waited for long enough.
+        self._clock_ready = False
+        self._awaiting_clock = False
         # Set once an unknown level has held the queue for UNKNOWN_GRACE_S.
         self._unknown_failed_open = False
         self._state_machine = None
@@ -261,8 +276,30 @@ class InstallService:
     def _drain(self) -> None:
         if self._draining or not self._queue or not self._online():
             return
+        if not self._clock_ready:
+            if not self._awaiting_clock:
+                self._awaiting_clock = True
+                self._bg.spawn(self._drain_once_clock_is_set(), label="clock")
+            return
         self._draining = True
         self._bg.spawn(self._run_queue(), label="queue")
+
+    async def _drain_once_clock_is_set(self) -> None:
+        """Counted from the link's rise, and given up when it drops: the next
+        rise waits again."""
+        try:
+            began = monotonic()
+            while not await asyncio.to_thread(clock_synchronized, self._timesync_dir):
+                if not self._online():
+                    return
+                if monotonic() - began >= CLOCK_GRACE_S:
+                    logger.warning("Clock still not set %.0f s after the link came up: installing anyway", CLOCK_GRACE_S)
+                    break
+                await asyncio.sleep(CLOCK_POLL_S)
+            self._clock_ready = True
+        finally:
+            self._awaiting_clock = False
+        self._drain()
 
     async def _run_queue(self) -> None:
         try:

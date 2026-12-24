@@ -34,6 +34,7 @@ import jwt
 
 from backend.config.constants import APNS_KEY_DIR, APNS_TEAM_ID, IOS_APP_BUNDLE_ID
 from backend.core.push.models import ApnsEnvironment, PushToken
+from backend.shared.clock_sync import TIMESYNC_DIR, clock_synchronized
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +53,7 @@ JWT_LIFETIME_S = 50 * 60
 # dated from it is already older than APNs' hour: measured 2026-11-25, a unit
 # booted at 11:48 read 10:08 until 11:52, and every push in between answered
 # 403 ExpiredProviderToken — an error banner for a clock nobody had set yet.
-# A host with no timesyncd (a dev host) has no directory, and counts as set.
-TIMESYNC_DIR = Path("/run/systemd/timesync")
+# So a push waits for it (shared/clock_sync.py).
 
 # How long an idle connection is kept for the next push. httpx's default is
 # 5 s, and httpcore retires an expired connection at the next request, so every
@@ -303,10 +303,7 @@ class ApnsClient:
         to a caller that did not ask."""
         if self._clock_set:
             return True
-        directory = self.timesync_dir
-        synchronized = await asyncio.to_thread(
-            lambda: not directory.is_dir() or (directory / "synchronized").exists()
-        )
+        synchronized = await asyncio.to_thread(clock_synchronized, self.timesync_dir)
         if synchronized:
             # Two sends can read it across the same await: one says it.
             if not self._clock_set and self._clock_wait_logged:

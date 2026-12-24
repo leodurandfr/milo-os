@@ -95,14 +95,18 @@ class Updates:
 
 
 def make(tmp_path, mock_settings_service, *, sources=(AudioSource.SPOTIFY,),
-         dock=("spotify",), level=ConnectivityLevel.FULL):
+         dock=("spotify",), level=ConnectivityLevel.FULL, clock_set=True):
     comps = components(tmp_path, *sources)
     mock_settings_service._storage["dock.enabled_apps"] = list(dock)
     installs = Installs(comps)
     updates = Updates(installs)
     installs.updates = updates
     link = Link(level)
-    service = InstallService(mock_settings_service, updates, link, components=comps)
+    timesync = tmp_path / "timesync"
+    timesync.mkdir()
+    if clock_set:
+        (timesync / "synchronized").touch()
+    service = InstallService(mock_settings_service, updates, link, components=comps, timesync_dir=timesync)
     machine = Mock(transition_to_source=AsyncMock(return_value=True), publish_state=AsyncMock())
     service.set_state_machine(machine)
     return service, installs, link, machine
@@ -134,6 +138,34 @@ async def test_the_registry_names_files_the_catalog_installs():
             assert "asset_url" in PROGRAMS[component.key]
         if component.installer is Installer.PYTHON_VENV:
             assert component.marker.startswith(PROGRAMS[component.key]["venv_path"] + "/")
+
+
+async def test_an_install_waits_for_the_clock_and_then_runs(tmp_path, mock_settings_service, monkeypatch):
+    """Tried on the image's date, TLS refuses GitHub's certificate and the app
+    reads "download failed" until its owner selects it, with nothing wrong."""
+    monkeypatch.setattr("backend.core.installs.service.CLOCK_POLL_S", 0.005)
+    service, installs, _, _ = make(tmp_path, mock_settings_service, clock_set=False)
+    await service.initialize()
+    for _ in range(10):
+        await asyncio.sleep(0.005)
+    assert installs.calls == []
+    assert service.reason(AudioSource.SPOTIFY) == "installing"
+
+    (tmp_path / "timesync" / "synchronized").touch()
+    await until(lambda: service.reason(AudioSource.SPOTIFY) is None)
+    assert installs.calls == ["daemon-spotify"]
+    await idle(service)
+
+
+async def test_a_clock_nobody_sets_does_not_hold_the_installs_for_good(
+        tmp_path, mock_settings_service, monkeypatch):
+    """A network that blocks NTP."""
+    monkeypatch.setattr("backend.core.installs.service.CLOCK_POLL_S", 0.005)
+    monkeypatch.setattr("backend.core.installs.service.CLOCK_GRACE_S", 0.02)
+    service, installs, _, _ = make(tmp_path, mock_settings_service, clock_set=False)
+    await service.initialize()
+    await until(lambda: installs.calls == ["daemon-spotify"])
+    await idle(service)
 
 
 async def test_a_missing_component_the_dock_wants_is_installed_at_start(tmp_path, mock_settings_service):
