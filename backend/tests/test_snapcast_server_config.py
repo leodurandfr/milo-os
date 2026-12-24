@@ -533,7 +533,7 @@ class TestTheCaptureMapReconcile:
         service.snapserver_conf.write_text(UNIT_CONF)
         calls, written, _ = deploy
 
-        assert await service.reconcile_conf() is True
+        assert await service.reconcile_conf({}) is True
 
         assert len(calls) == 1
         staged = written[0]
@@ -544,6 +544,30 @@ class TestTheCaptureMapReconcile:
         assert (verb, destination) == ("write-config", str(service.snapserver_conf))
         assert Path(source).parent == staging
 
+    async def test_the_stored_values_are_written_into_the_file_an_update_brought(
+        self, service, deploy, staging
+    ):
+        """The conf is the system slot's: after an update the house ran the
+        image's buffer under its own snapclient setting, and dropped out until
+        the owner found the page again."""
+        service.snapserver_conf.write_text(flashed_conf())
+        _, written, _ = deploy
+
+        assert await service.reconcile_conf({"buffer_ms": 900, "codec": "opus", "chunk_ms": 20}) is True
+
+        stream = [line for line in written[0].splitlines() if line.split(" =")[0] in ("buffer", "codec", "chunk_ms")]
+        assert stream == ["buffer = 900", "codec = opus", "chunk_ms = 20"]
+        assert _source_lines(written[0]) == _source_lines(flashed_conf())
+
+    async def test_a_stored_value_never_chosen_or_unusable_leaves_its_line(self, service, staging):
+        """settings.json hand-edited: snapserver refuses to start on a codec it
+        does not know. The `service` fixture fails the test on a write."""
+        service.snapserver_conf.write_text(flashed_conf())
+
+        assert await service.reconcile_conf(
+            {"buffer_ms": None, "codec": "mp3", "chunk_ms": 4000}
+        ) is False
+
     async def test_the_flashed_conf_is_a_fixed_point(self, service, staging):
         """A card flashed from this tree starts with the lines the rewrite would
         write. Anything but a no-op here restarts snapserver -- a cut in every
@@ -551,7 +575,7 @@ class TestTheCaptureMapReconcile:
         the test if a process is spawned."""
         service.snapserver_conf.write_text(flashed_conf())
 
-        assert await service.reconcile_conf() is False
+        assert await service.reconcile_conf({}) is False
         assert list(staging.iterdir()) == []
 
     async def test_a_refused_write_is_no_change_and_says_why(
@@ -564,7 +588,7 @@ class TestTheCaptureMapReconcile:
         outcome["proc"] = FakeProc(returncode=1, stderr=b"refused: destination not allowed")
 
         with caplog.at_level(logging.ERROR, logger="backend.core.multiroom.snapcast"):
-            assert await service.reconcile_conf() is False
+            assert await service.reconcile_conf({}) is False
 
         assert any("destination not allowed" in r.message for r in caplog.records)
 
@@ -658,14 +682,14 @@ class TestTheControlSurfaces:
         assert _source_lines(service.snapserver_conf.read_text()) == _source_lines(flashed_conf())
         calls, written, _ = deploy
 
-        assert await service.reconcile_conf() is True
+        assert await service.reconcile_conf({}) is True
 
         assert len(calls) == 1
         staged = written[0]
         assert _control(staged) == _control(flashed_conf())
 
         service.snapserver_conf.write_text(staged)
-        assert await service.reconcile_conf() is False
+        assert await service.reconcile_conf({}) is False
         assert len(calls) == 1
 
 

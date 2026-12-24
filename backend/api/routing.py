@@ -20,6 +20,7 @@ from backend.api.responses import MultiroomSetResponse
 from backend.api.route_helpers import CONTRACTED, api_error_handler
 from backend.config.constants import CLIENT_API_PORT
 from backend.core.multiroom.routing import (
+    SERVER_CONFIG_KEYS,
     SNAPCLIENT_LIMITS,
     MultiroomDisabledError,
     SnapclientEnv,
@@ -237,20 +238,24 @@ def create_routing_router(
         # (while remotes are still connected to the OLD snapserver) lets
         # them rewrite their env and restart themselves; they then reconnect
         # to the NEW snapserver with the updated buffer_time already applied.
+        #
+        # 1. Persist to settings.json (source of truth), in one write so a crash
+        # can't split a configuration: snapserver.conf is the system slot's, and
+        # the boot reconcile writes these into the one an update brings.
+        # Strict, because the steps below push these values to every satellite,
+        # to the local snapclient and to snapserver: a swallowed write would
+        # leave the whole fleet running a buffer_time settings.json never took,
+        # and losing it on the next boot — the split-brain set_settings_strict
+        # exists for.
+        updates = {f'multiroom.{key}': config[key] for key in SERVER_CONFIG_KEYS if key in config}
         if snapclient_buffer_time is not None:
-            # 1. Persist to settings.json (source of truth) — buffer_time and
-            # fragments land together so a crash can't split the pair.
-            # Strict, because the three steps below push these values to
-            # every satellite and to the local snapclient: a swallowed write
-            # would leave the whole fleet running a buffer_time settings.json
-            # never took, and losing it on the next boot — the split-brain
-            # set_settings_strict exists for.
-            if settings_service:
-                updates = {'multiroom.snapclient_buffer_time': snapclient_buffer_time}
-                if snapclient_fragments is not None:
-                    updates['multiroom.snapclient_fragments'] = snapclient_fragments
-                await settings_service.set_settings_strict(updates)
+            updates['multiroom.snapclient_buffer_time'] = snapclient_buffer_time
+            if snapclient_fragments is not None:
+                updates['multiroom.snapclient_fragments'] = snapclient_fragments
+        if settings_service and updates:
+            await settings_service.set_settings_strict(updates)
 
+        if snapclient_buffer_time is not None:
             # Resolve the effective fragments through the one clamped read
             # path. An explicit value was validated above; a *stored* one
             # used to be passed through raw, and the two consumers below

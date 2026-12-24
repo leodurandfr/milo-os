@@ -1014,12 +1014,16 @@ class TestAudioRoutingService:
     ):
         """Every boot runs the reconcile; a restart on a no-op would cut every room each time."""
         _seed_multiroom(mock_settings_service, True)
+        mock_settings_service._storage["multiroom.buffer_ms"] = 900
         mock_systemd_manager.is_active = AsyncMock(return_value=True)
         routing_service.snapcast_service = snapcast = self._snapcast(conf_changed=False)
 
         await routing_service._sync_snapcast_state()
 
-        snapcast.reconcile_conf.assert_awaited_once()
+        # What the owner tuned goes with it: the file may be a new system's.
+        snapcast.reconcile_conf.assert_awaited_once_with(
+            {"buffer_ms": 900, "codec": None, "chunk_ms": None}
+        )
         mock_systemd_manager.restart.assert_not_called()
         mock_systemd_manager.start.assert_not_called()
 

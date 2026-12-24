@@ -587,11 +587,16 @@ class SnapcastService:
         return True
 
     @handle_errors(default=False)
-    async def reconcile_conf(self) -> bool:
+    async def reconcile_conf(self, stored: Dict[str, Any]) -> bool:
         """Rewrite the lines of snapserver.conf the backend owns; True iff it changed.
 
-        Those are the captures (the `source =` lines, from the capture map) and
-        the control sections (SNAPSERVER_CONTROL_SECTIONS). snapserver.conf is
+        Those are the captures (the `source =` lines, from the capture map), the
+        control sections (SNAPSERVER_CONTROL_SECTIONS) and the values of `stored`,
+        what the settings hold of SERVER_CONFIG_KEYS: the file is the system
+        slot's, so an update, a repair or a fall-back starts on the image's. A
+        value never chosen (None) or out of range leaves its line as it is.
+
+        snapserver.conf is
         written at image build and no OTA ships it, so a source added, moved or
         retired since a card was flashed, or a control port closed since, reaches
         its conf only through this. Never restarts snapserver: the caller knows
@@ -604,7 +609,11 @@ class SnapcastService:
         async with aiofiles.open(self.snapserver_conf, 'r') as f:
             content = await f.read()
 
-        updated_content = self._modify_config_content(content, {})
+        chosen = {
+            key: value for key, value in stored.items()
+            if value is not None and self.validate_config({key: value})
+        }
+        updated_content = self._modify_config_content(content, chosen)
         if updated_content == content:
             return False
 

@@ -389,6 +389,16 @@ class TestSnapclientBufferSetting:
         (written,), _ = client.snapcast_service.write_server_config.call_args
         assert written == {"buffer_ms": 1000}
 
+    def test_the_snapserver_values_are_kept_for_the_next_system(self, client, settings_service, monkeypatch):
+        """snapserver.conf belongs to the system slot; settings.json does not.
+        Kept with no snapclient value beside them too."""
+        client.put("/api/routing/snapcast/server-config", json={"config": {
+            "buffer_ms": 900, "codec": "opus", "chunk_ms": 20,
+        }})
+
+        kept = {k: v for k, v in settings_service.store.items() if k.startswith("multiroom.")}
+        assert kept == {"multiroom.buffer_ms": 900, "multiroom.codec": "opus", "multiroom.chunk_ms": 20}
+
     def test_an_accepted_value_reaches_the_env_and_the_local_snapclient(
         self, client, settings_service, monkeypatch
     ):

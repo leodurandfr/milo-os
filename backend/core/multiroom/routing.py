@@ -64,6 +64,10 @@ SNAPCLIENT_LIMITS = {
     "fragments": (2, 8),
 }
 
+# What the server-config route tunes in snapserver.conf, kept in settings.json as
+# `multiroom.<key>`.
+SERVER_CONFIG_KEYS = ("buffer_ms", "codec", "chunk_ms")
+
 
 def _clamp_snapclient(key: str, value: Any) -> int:
     """Coerce one snapclient value to an int inside SNAPCLIENT_LIMITS[key].
@@ -440,13 +444,16 @@ class AudioRoutingService:
         (UpdateService), which stops them and starts them back only while
         multiroom is on.
 
-        snapserver.conf's captures and control sections are rewritten first, in
-        either mode: no OTA ships that file, and snapserver reads it only when
-        it starts.
+        snapserver.conf's captures, control sections and tuned values are
+        rewritten first, in either mode: no OTA ships that file, and snapserver
+        reads it only when it starts.
         """
         conf_changed = False
         if self.snapcast_service:
-            conf_changed = await self.snapcast_service.reconcile_conf()
+            conf_changed = await self.snapcast_service.reconcile_conf({
+                key: await self.settings_service.get_setting(f"multiroom.{key}")
+                for key in SERVER_CONFIG_KEYS
+            } if self.settings_service else {})
 
         snapcast_status = await self.get_snapcast_status()
         server_running = snapcast_status.get("server_active", False)
