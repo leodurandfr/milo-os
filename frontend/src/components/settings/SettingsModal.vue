@@ -529,11 +529,16 @@ function handleEditStation(station) {
   push('radio-edit');
 }
 
+// An answer that lands once its form is closed changes no page: the one open
+// by then is another's.
+const isEditing = (station) => currentView.value === 'radio-edit' && stationToEdit.value === station;
+
 async function handleRestoreStation() {
-  if (!stationToEdit.value) return;
+  const station = stationToEdit.value;
+  if (!station) return;
 
   const formData = new FormData();
-  formData.append('station_id', stationToEdit.value.id);
+  formData.append('station_id', station.id);
 
   stationRefusal.value = null;
   const result = await apiCall.post('/api/radio/favorites/restore-metadata', formData, {
@@ -541,6 +546,10 @@ async function handleRestoreStation() {
     message: 'Error restoring station',
     errorRef: stationRefusal
   });
+  if (!isEditing(station)) {
+    stationRefusal.value = null;
+    return;
+  }
 
   // The route raises on failure, so result.ok is the whole verdict.
   // The favorite_modified event carries the restored station, like an edit does.
@@ -551,14 +560,17 @@ async function handleRestoreStation() {
 }
 
 async function handleDeleteStation() {
-  if (!stationToEdit.value) return;
+  const station = stationToEdit.value;
+  if (!station) return;
 
   stationRefusal.value = null;
   // A refusal sets stationRefusal: the store answers with a verdict, never a throw.
-  const success = await radioStore.removeCustomStation(stationToEdit.value.id, { errorRef: stationRefusal });
+  const success = await radioStore.removeCustomStation(station.id, { errorRef: stationRefusal });
+  if (!isEditing(station)) stationRefusal.value = null;
   if (success) {
     logger.info('settings', 'Station deleted');
     await radioStore.loadRadioSettingsData();
+    if (!isEditing(station)) return;
     back();
     stationToEdit.value = null;
   }
