@@ -155,17 +155,41 @@ describe('AudioStateSchema ↔ backend core/models/audio_wire.py', () => {
     expect([...shape.service_error.unwrap().shape.reason.options].sort()).toEqual(reasons.sort());
   });
 
+  const models = {
+    AudioState: AudioStateSchema,
+    SessionView: shape.session.unwrap(),
+    ResumeView: shape.resume.unwrap(),
+    ServiceError: shape.service_error.unwrap(),
+    PositionAnchor: PositionAnchorSchema,
+    Availability: shape.availability,
+  };
+
+  it('takes the type audio_wire.py declares for each scalar field, and no other', () => {
+    // A duration turned float on the backend refuses every state that carries
+    // a fraction; one typed looser here lets a wrong value reach the players.
+    const samples = {
+      bool: true, int: 3, float: 1.5, str: 'text', 'List[str]': ['text'], 'List[int]': [3], 'List[float]': [1.5],
+    };
+    let checked = 0;
+    for (const [className, schema] of Object.entries(models)) {
+      for (const [name, annotation] of Object.entries(fieldAnnotations(wire, className))) {
+        const type = annotation.replace(/^Optional\[(.*)\]$/, '$1');
+        const field = schema.shape[name];
+        expect(field.safeParse(Symbol.for('not-a-wire-value')).success, `${className}.${name} is untyped`).toBe(false);
+        if (!(type in samples)) continue;
+        checked += 1;
+        const taken = Object.keys(samples).filter((t) => field.safeParse(samples[t]).success);
+        // A whole number is a float too.
+        const expected = Object.keys(samples).filter((t) => t === type || t === type.replace('float', 'int'));
+        expect(taken, `${className}.${name}: ${annotation}`).toEqual(expected);
+      }
+    }
+    expect(checked).toBeGreaterThan(15);
+  });
+
   it('accepts null exactly where audio_wire.py declares Optional', () => {
     // A field the backend turns Optional sends a null the strict schema refuses,
     // with the whole state, in unifiedAudioStore.
-    const models = {
-      AudioState: AudioStateSchema,
-      SessionView: shape.session.unwrap(),
-      ResumeView: shape.resume.unwrap(),
-      ServiceError: shape.service_error.unwrap(),
-      PositionAnchor: PositionAnchorSchema,
-      Availability: shape.availability,
-    };
     for (const [className, schema] of Object.entries(models)) {
       for (const [name, annotation] of Object.entries(fieldAnnotations(wire, className))) {
         expect(schema.shape, className).toHaveProperty(name);

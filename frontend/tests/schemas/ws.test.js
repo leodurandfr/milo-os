@@ -17,11 +17,28 @@ import {
   samplePayload,
   requiredKeys,
   literalAliases,
+  literalValues,
+  zodEnumOptions,
+  backendValues,
   WS_EVENTS_PATH,
 } from '../helpers/wsEventModels';
 
 const backendEvents = parseWsEventModels();
 const registryEntries = Object.entries(wsEventRegistry);
+
+// Closed sets the events carry as a plain `str`, each read where the backend
+// declares it.
+const FAN_MODES = () => backendValues('hardware/fan.py', /^VALID_MODES = \(([^)]*)\)/m);
+const STR_VOCABULARIES = {
+  'EqualizerStateChanged.state': () =>
+    backendValues('core/equalizer/service.py', /^class CamillaDspState\(str, Enum\):\n((?: {4}.*\n)+)/m),
+  'MultiroomEqualizerChanged.target_type': () =>
+    backendValues('core/models/ws_events.py', /^class MultiroomEqualizerChanged[\s\S]*?target_type: str\s+#(.*)$/m),
+  'FanConfigChanged.mode': FAN_MODES,
+  'FanStatusChanged.mode': FAN_MODES,
+  'SourcePosition.source': () =>
+    backendValues('core/models/audio_state.py', /^class AudioSource\(Enum\):\n((?: {4}.*\n)+)/m),
+};
 
 describe('WS schema registry ↔ backend ws_events.py', () => {
   it('extracts a non-trivial event surface from the backend', () => {
@@ -89,13 +106,26 @@ describe('WS schema registry ↔ backend ws_events.py', () => {
       }
     });
 
-    it('rejects a payload whose types are wrong', () => {
+    it('rejects a wrong type in any one field', () => {
+      // One at a time: spoiled together, a single typed field was enough.
       const payload = samplePayload(model, schema);
-      const typed = Object.fromEntries(
-        Object.keys(schema.shape).map(key => [key, Symbol.for('not-a-wire-value')]),
-      );
+      for (const key of Object.keys(schema.shape)) {
+        const spoiled = { ...payload, [key]: Symbol.for('not-a-wire-value') };
+        expect(schema.safeParse(spoiled).success, `${eventKey}.${key} is untyped`).toBe(false);
+      }
+    });
 
-      expect(schema.safeParse({ ...payload, ...typed }).success).toBe(false);
+    it('lists the values the backend can send, no fewer', () => {
+      // One the schema does not list refuses the whole event: an update whose
+      // new phase is unknown stops being followed.
+      for (const field of model.fields) {
+        const options = zodEnumOptions(schema.shape[field.name]);
+        if (!options) continue;
+        const values = literalValues(field.type) ?? STR_VOCABULARIES[`${model.className}.${field.name}`]?.();
+        expect(values, `${model.className}.${field.name}: a closed set here, a plain str there; say where its values are declared`)
+          .toBeDefined();
+        expect([...options].sort(), `${eventKey}.${field.name}`).toEqual([...values].sort());
+      }
     });
   });
 });

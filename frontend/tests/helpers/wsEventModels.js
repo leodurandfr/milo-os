@@ -220,6 +220,21 @@ export function zodEnumOptions(schema) {
   return unwrapped?.def?.type === 'enum' ? unwrapped.options : null;
 }
 
+/** The values of a `Literal[...]` annotation, Optional or not; null for any other. */
+export function literalValues(type) {
+  const literal = /^Literal\[(.+)\]$/.exec(unwrapOptional(type).inner);
+  return literal ? literal[1].split(',').map(v => v.trim().replace(/^["']|["']$/g, '')) : null;
+}
+
+/** The quoted values of the declaration `pattern` captures in a backend file. */
+export function backendValues(file, pattern) {
+  const source = readFileSync(resolve(HERE, '../../../backend', file), 'utf8');
+  const text = pattern.exec(source)?.[1].replace(/"""[\s\S]*?"""/g, '').replace(/^(.*=.*?)#.*$/gm, '$1');
+  const values = [...(text ?? '').matchAll(/"([a-z_]+)"/g)].map(m => m[1]);
+  if (values.length < 2) throw new Error(`${file}: ${pattern} gave ${values.length} values; the extractor is broken`);
+  return values;
+}
+
 /** Keys a Zod object requires (reject `undefined`). */
 export function requiredKeys(objectSchema) {
   return Object.entries(objectSchema.shape)
