@@ -20,6 +20,11 @@ Environment=MILO_LOG_LEVEL=INFO
 # root-owned files in the checkout.
 ExecStartPre=-/usr/local/bin/milo-update-guard start
 ExecStart=/home/milo/milo/venv/bin/python3 backend/main.py
+# The backend drives the fan with the kernel's thermal governor off, and hands
+# it back when it stops. Killed, it cannot: the fan would keep its last duty,
+# 0 % included, for as long as the backend stays down. The udev rule
+# 99-milo-fan.rules lets milo write this file.
+ExecStopPost=-/bin/sh -c 'echo enabled > /sys/class/thermal/thermal_zone0/mode'
 
 Restart=always
 # Each automatic restart waits longer than the last, from 10 s to 5 min over
