@@ -1219,10 +1219,11 @@ refused), and the journal records `action: repair` or `factory_reset`, which the
 and the rollback banner read. A repair carries the unit over exactly as an update does. A factory
 reset has the helper carry nothing of the unit (`install --factory-reset`: only this card's
 PARTUUIDs, and the clock) and leave `/etc/milo/factory-reset` in the new slot; that slot's
-`milo-data prepare`, at its trial boot only and before `/data` is mounted, formats p7, drops the
-marker, then commits itself (`milo-system-update commit`), so the unit starts as from a new card.
-A trial that fails before the format comes back to the slot that asked, with its data, and the
-banner says the reset did not finish.
+`milo-data prepare`, at its trial boot and before `/data` is mounted, notes in the marker that the
+reset has begun, commits itself (`milo-system-update commit`), formats p7, then drops the marker,
+so the unit starts as from a new card. A trial that fails before the commit comes back to the slot
+that asked, with its data, and the banner says the reset did not finish; a power cut after it boots
+the new slot again, which finishes the format.
 
 **A satellite's system** moves on its server's order, from the speaker's Multiroom panel
 (`POST /api/programs/satellites/{mac}/system`, `update` while its epoch is below the server's,

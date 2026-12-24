@@ -16,12 +16,12 @@ generator (milo-data-generator) pulls in, both before local-fs.target:
 
 A factory reset (`milo-system-update install --factory-reset`) is the one
 exception, and prepare is where it lands: a slot carrying FACTORY_RESET_MARKER
-formats p7 at its trial boot (the firmware says it is one), before data.mount,
-then drops the marker and commits the slot, so the unit starts as from a new
-card. Anything that stops it before the format sends the firmware back to the
-slot that asked for it, data untouched; a cut after it leaves that slot on an
-empty data partition: whole either way. A marker met outside a trial formats
-nothing.
+commits itself at its trial boot (the firmware says it is one), before
+data.mount, then formats p7 and drops the marker, so the unit starts as from a
+new card. Anything that stops it before the commit sends the firmware back to the
+slot that asked for it, data untouched; a cut after it, the format's seconds
+included, boots this slot again, which finishes the format: the marker says it
+was begun. A marker that does not say so, met outside a trial, formats nothing.
 
 The one rule that keeps data safe: **a partition already in the table is never
 formatted.** p7's filesystem is made through a loop device over its future
@@ -51,6 +51,9 @@ SLOT_ID_FILE = os.path.join(ETC, "slot-id")
 # Left by milo-system-update in a slot a factory reset writes. Restated there,
 # held equal by tests/test_system_update_helper.py.
 FACTORY_RESET_MARKER = os.path.join(ETC, "factory-reset")
+# What the marker holds once the reset has begun. In the same file, so whatever
+# refuses a slot carrying the marker refuses this one too.
+RESET_BEGUN = "formatting\n"
 # Whether the firmware made this boot as a tryboot: a big-endian u32. Restated
 # from milo-system-update.
 TRYBOOT_FLAG = "/proc/device-tree/chosen/bootloader/tryboot"
@@ -243,31 +246,53 @@ def tryboot_flag(path: str = None):
     return int.from_bytes(raw, "big") != 0 if len(raw) == 4 else None
 
 
-def factory_reset(disk: str) -> int:
-    """Format p7 for the factory reset this slot was written for, then commit
-    it. Only in its trial boot: a marker any other boot meets formats nothing."""
-    if tryboot_flag() is not True:
-        log(f"{FACTORY_RESET_MARKER} is here, but this boot is not the slot's trial: data is not formatted")
-        return 0
-    node = partition_node(disk, 7)
-    log(f"factory reset: formatting {node}")
-    subprocess.run(["mkfs.ext4", "-q", "-F", "-L", DATA_LABEL, "-m", "1", "-E", "nodiscard", node], check=True)
-    os.sync()
-    # Dropped before the commit: once the firmware boots this slot for good, no
-    # later boot may meet the marker and format again.
-    os.unlink(FACTORY_RESET_MARKER)
-    fd = os.open(ETC, os.O_RDONLY)
+def sync_directory(path: str) -> None:
+    fd = os.open(path, os.O_RDONLY)
     try:
         os.fsync(fd)
     finally:
         os.close(fd)
-    committed = subprocess.run([SYSTEM_HELPER, "commit"], capture_output=True, text=True)
-    if committed.returncode != 0:
-        # The deadline then sends the firmware back to the slot that asked for
-        # the reset, on the empty data partition: a unit at its wizard.
-        log(f"the factory reset formatted data, and the slot could not be committed: "
-            f"{(committed.stderr or committed.stdout).strip()[-300:]}")
-        return 1
+
+
+def mark_reset_begun() -> None:
+    """Say in the marker that the reset has begun. Raises on a root that cannot
+    be written, where the marker could never be dropped and every boot would
+    format again."""
+    temp = f"{FACTORY_RESET_MARKER}.new"
+    with open(temp, "w") as f:
+        f.write(RESET_BEGUN)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(temp, FACTORY_RESET_MARKER)
+    sync_directory(ETC)
+
+
+def factory_reset(disk: str) -> int:
+    """Commit the slot a factory reset wrote, then format p7. Begun in its trial
+    boot only; finished in any later boot of a slot whose format was cut."""
+    trial = tryboot_flag()
+    with open(FACTORY_RESET_MARKER) as f:
+        begun = f.read() == RESET_BEGUN
+    if trial is not True and not (begun and trial is False):
+        log(f"{FACTORY_RESET_MARKER} is here, but this boot is not the slot's trial: data is not formatted")
+        return 0
+    mark_reset_begun()
+    if trial:
+        committed = subprocess.run([SYSTEM_HELPER, "commit"], capture_output=True, text=True)
+        if committed.returncode != 0:
+            # The deadline then sends the firmware back to the slot that asked
+            # for the reset, its data whole.
+            log(f"the slot could not be committed, data is not formatted: "
+                f"{(committed.stderr or committed.stdout).strip()[-300:]}")
+            return 1
+    node = partition_node(disk, 7)
+    log(f"factory reset: formatting {node}" + ("" if trial else ", cut before its end"))
+    subprocess.run(["mkfs.ext4", "-q", "-F", "-L", DATA_LABEL, "-m", "1", "-E", "nodiscard", node], check=True)
+    os.sync()
+    # Before /data is mounted: a marker that could not be dropped raises, and
+    # the format met again at the next boot finds nothing written since.
+    os.unlink(FACTORY_RESET_MARKER)
+    sync_directory(ETC)
     log("factory reset: data formatted, the firmware boots this slot from now on")
     return 0
 

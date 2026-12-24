@@ -512,25 +512,58 @@ def reset_slot(tmp_path, monkeypatch):
     return types.SimpleNamespace(marker=marker, calls=calls, tryboot=tryboot, run=run)
 
 
-def test_a_factory_reset_formats_data_in_its_trial_then_commits(reset_slot):
-    """The format is the reset; the commit makes it stay. The marker goes
-    between the two: a slot the firmware boots for good must never meet it
-    again, or every later boot would format the unit's data."""
+def _programs(slot):
+    return ["commit" if argv[0] == md.SYSTEM_HELPER else argv[0] for argv, _ in slot.calls]
+
+
+def test_a_factory_reset_commits_its_slot_then_formats_data(reset_slot):
+    """The marker outlives the format and goes right after it: a slot booted
+    for good must never meet it again, or every boot would format the unit's
+    data."""
     reset_slot.tryboot(1)
 
     assert md.factory_reset("mmcblk0") == 0
 
-    argvs = [argv for argv, _ in reset_slot.calls]
-    assert argvs[0][0] == "mkfs.ext4" and argvs[0][-1] == "/dev/mmcblk0p7"
-    assert "-L" in argvs[0] and md.DATA_LABEL in argvs[0]
-    assert reset_slot.calls[1] == ([md.SYSTEM_HELPER, "commit"], False), "commit once the marker is gone"
+    assert _programs(reset_slot) == ["commit", "mkfs.ext4"]
+    mkfs, marked = reset_slot.calls[1]
+    assert mkfs[-1] == "/dev/mmcblk0p7" and "-L" in mkfs and md.DATA_LABEL in mkfs
+    assert marked, "a cut here must find the marker at the next boot"
+    assert not reset_slot.marker.exists()
+
+
+@pytest.mark.parametrize("cut_at", ["mkfs.ext4", "commit"])
+def test_a_reset_cut_by_the_mains_is_finished_or_never_happened(reset_slot, cut_at):
+    """Cut in the format, p7 has no filesystem and nothing else ever makes one:
+    the slot must be booted again and format again. Cut before the commit, the
+    slot that asked for the reset runs, and its data must be whole."""
+    reset_slot.tryboot(1)
+    real_run = md.subprocess.run
+
+    def cut(argv, **kwargs):
+        if cut_at in argv:
+            raise KeyboardInterrupt
+        return real_run(argv, **kwargs)
+
+    md.subprocess.run = cut
+    with pytest.raises(KeyboardInterrupt):
+        md.factory_reset("mmcblk0")
+    md.subprocess.run = real_run
+    assert reset_slot.marker.exists()
+    if cut_at == "commit":
+        assert _programs(reset_slot) == []
+        return
+
+    assert _programs(reset_slot) == ["commit"]
+    reset_slot.tryboot(0)
+    assert md.factory_reset("mmcblk0") == 0
+    assert _programs(reset_slot) == ["commit", "mkfs.ext4"]
     assert not reset_slot.marker.exists()
 
 
 @pytest.mark.parametrize("flag", [0, None], ids=["committed-slot", "firmware-silent"])
 def test_a_marker_met_outside_the_trial_formats_nothing(reset_slot, flag):
-    """Only the reset's own trial may format: a boot the firmware does not call
-    a trial is a slot booted for good, whose data is the unit's."""
+    """Only the reset's own trial may begin it: a boot the firmware does not
+    call a trial is a slot booted for good, whose data is the unit's."""
     reset_slot.tryboot(flag)
 
     assert md.factory_reset("mmcblk0") == 0
@@ -539,12 +572,24 @@ def test_a_marker_met_outside_the_trial_formats_nothing(reset_slot, flag):
     assert reset_slot.marker.exists()
 
 
-def test_a_commit_refused_after_the_format_says_so(reset_slot):
-    """The deadline then sends the firmware back to the slot that asked, on an
-    empty data partition: the unit is at its wizard either way, and the line
-    says why it runs the previous system."""
+def test_a_commit_refused_leaves_data_whole(reset_slot):
+    """The deadline then sends the firmware back to the slot that asked."""
     reset_slot.tryboot(1)
     reset_slot.run.code = 1
 
     assert md.factory_reset("mmcblk0") == 1
-    assert not reset_slot.marker.exists()
+    assert _programs(reset_slot) == ["commit"]
+
+
+def test_a_root_that_cannot_be_written_formats_nothing(reset_slot, monkeypatch):
+    """Its marker could never be dropped: data would be formatted at every boot."""
+    reset_slot.tryboot(0)
+    reset_slot.marker.write_text(md.RESET_BEGUN)
+
+    def read_only(*_args):
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(md.os, "replace", read_only)
+    with pytest.raises(OSError):
+        md.factory_reset("mmcblk0")
+    assert reset_slot.calls == []
