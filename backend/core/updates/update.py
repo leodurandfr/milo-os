@@ -2055,17 +2055,22 @@ class UpdateService(VersionService):
             return self._failure_after_rollback(f"{e}.", rolled_back)
 
     async def install_validated(self, program_key: str) -> Dict[str, Any]:
-        """Install the version `dependencies.env` declares of a program this
-        unit does not have: its first install, which the image left to the unit
-        (`core/installs/`).
+        """Install a program this unit does not have: its first install, which
+        the image left to the unit (`core/installs/`), at the version
+        `dependencies.env` declares.
+
+        Or at the one the owner moved this unit to, past the manifest
+        (`get_forced_versions`): a system update writes a slot without the
+        program and keeps that choice, which this install would otherwise undo
+        in silence. Upstream publishes no digest Milō holds, so none is checked,
+        as when it was forced. One that no longer installs gives way to the
+        validated version: the source must not stay uninstalled over it.
 
         The release archive is downloaded and checked against the manifest's
         digest, then handed to the deploy wrapper, which checks its own copy and
         unpacks the binary from it — the same two steps as an update, without
         what an update owes the program it replaces: there is no binary to back
-        up, and no service runs it yet, so none is stopped or started. Never
-        `target: upstream`: an image carries no trial, so neither does what it
-        left out.
+        up, and no service runs it yet, so none is stopped or started.
 
         A program shipped as one binary in a release archive (an `asset_url`
         in the catalog) installs this way, and so does qobuz-proxy, into the
@@ -2077,10 +2082,21 @@ class UpdateService(VersionService):
         await self._reload_milo_state()
         if self.milo_update_holds_installs:
             return {"success": False, "error": "A Milo update is in progress; it must finish first"}
-        if program_key == "qobuz-proxy":
-            return await self._install_qobuz_proxy(config)
+        install = self._install_qobuz_proxy if program_key == "qobuz-proxy" else self._install_binary_program
+        validated = config["validated_version"]
+        version = (await self.get_forced_versions()).get(program_key, validated)
+        result = await install(config, version)
+        if not result["success"] and version != validated:
+            self.update_logger.warning(
+                f"{program_key}: {version}, which this unit was moved to, could not be installed "
+                f"({result['error']}); installing the validated {validated}"
+            )
+            result = await install(config, validated)
+        return result
 
-        download_result = await self._download_binary_program(config, config["validated_version"])
+    async def _install_binary_program(self, config: Dict[str, Any], version: str) -> Dict[str, Any]:
+        """`install_validated` for a program shipped as one binary in a release archive."""
+        download_result = await self._download_binary_program(config, version)
         if not download_result["success"]:
             return download_result
         try:
@@ -3340,6 +3356,9 @@ class UpdateService(VersionService):
                     "error": "qobuz-proxy updated but its service did not restart. Restart it manually.",
                 }
 
+            # pip flushes nothing: without this, a power cut in the next
+            # seconds leaves a venv of empty files and no backup.
+            await asyncio.to_thread(os.sync)
             await self._cleanup_qobuz_backup(config)
 
             return {"success": True}
@@ -3353,12 +3372,9 @@ class UpdateService(VersionService):
         finally:
             await self._cleanup_temp_files(temp_dir)
 
-    async def _install_qobuz_proxy(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """qobuz-proxy's first install: its venv made, the validated version
+    async def _install_qobuz_proxy(self, config: Dict[str, Any], version: str) -> Dict[str, Any]:
+        """qobuz-proxy's first install: its venv made, `version`
         put in it as its update would (`_qobuz_pip_installs`: the release's
-            # pip flushes nothing: without this, a power cut in the next
-            # seconds leaves a venv of empty files and no backup.
-            await asyncio.to_thread(os.sync)
         lock with hashes, then the checked archive with no dependencies), then
         the launcher's `--check` and the import, as before an update restarts
         the sidecar.
@@ -3370,7 +3386,6 @@ class UpdateService(VersionService):
         and the next attempt starts clean. Its last file is the package's
         console script, which core/installs/ reads as the venv being there.
         """
-        version = config["validated_version"]
         tag = f"v{version}"
         venv = Path(config["venv_path"])
         temp_dir = tempfile.mkdtemp(dir="/tmp")
@@ -3404,6 +3419,9 @@ class UpdateService(VersionService):
             if not verify["success"]:
                 await remove_venv()
                 return verify
+            # core/installs/ reads the console script as the venv being there:
+            # nothing would install again one a power cut emptied.
+            await asyncio.to_thread(os.sync)
             return {"success": True}
         except Exception as e:
             await remove_venv()
@@ -3419,9 +3437,6 @@ class UpdateService(VersionService):
         qobuz-proxy.lock with `--require-hashes`, then the archive goes in with
         `--no-deps`, so pip resolves nothing itself: left to resolve them, it
         installed whatever PyPI served that day, unchecked, for a sidecar that
-            # core/installs/ reads the console script as the venv being there:
-            # nothing would install again one a power cut emptied.
-            await asyncio.to_thread(os.sync)
         holds the account's token. Any other version is what upstream published
         past the manifest (a `target: upstream` install): nothing names its
         archive's digest, no lock was compiled for it, and pip resolves what

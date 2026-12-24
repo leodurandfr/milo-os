@@ -1000,6 +1000,28 @@ class TestInstallValidated:
             mocks[untouched].assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_the_version_the_owner_moved_this_unit_to_is_the_one_installed(
+            self, update_service, mock_settings_service):
+        """A system update writes a slot without the program: installing the
+        validated version there undid the owner's choice in silence."""
+        mock_settings_service._storage["updates.forced_versions"] = {"go-librespot": "99.0.0"}
+        with self._flow(update_service) as mocks:
+            assert await update_service.install_validated("go-librespot") == {"success": True}
+
+        assert [c.args[1] for c in mocks["_download_binary_program"].await_args_list] == ["99.0.0"]
+
+    @pytest.mark.asyncio
+    async def test_a_moved_to_version_upstream_withdrew_gives_way_to_the_validated_one(
+            self, update_service, mock_settings_service):
+        """Spotify would otherwise stay uninstalled, whatever the retries."""
+        mock_settings_service._storage["updates.forced_versions"] = {"go-librespot": "99.0.0"}
+        with self._flow(update_service, download={"success": False, "error": "HTTP 404"}) as mocks:
+            await update_service.install_validated("go-librespot")
+
+        assert [c.args[1] for c in mocks["_download_binary_program"].await_args_list] == [
+            "99.0.0", PROGRAMS["go-librespot"]["validated_version"]]
+
+    @pytest.mark.asyncio
     async def test_a_download_that_fails_reaches_no_root_helper(self, update_service):
         failed = {"success": False, "error": "go-librespot_linux_arm64.tar.gz: checksum mismatch"}
         with self._flow(update_service, download=failed) as mocks:
@@ -2982,7 +3004,6 @@ class TestUpdateShairportSyncFlow:
             "_cleanup_temp_files": None,
         }
         returns.update(overrides or {})
-        written = {}
 
         with ExitStack() as stack:
             mocks = {
