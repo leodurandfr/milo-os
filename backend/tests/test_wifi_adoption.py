@@ -568,16 +568,19 @@ class TestAdoptionOrchestration:
         assert exc.value.code == "hotspot_connect_failed"
         assert any(p.killed for p in spawns.procs), "the hung process was left running"
 
-    async def test_a_refused_restore_falls_back_to_releasing_the_interface(
+    async def test_a_refused_restore_leaves_the_interface_to_autoconnect(
         self, adopting, spawns
     ):
         """The home AP can still be hidden by the speaker's hotspot when we come
-        back. Releasing wlan0 lets NM reconnect on its own once it stops."""
+        back. Disconnecting wlan0 keeps NetworkManager from ever rejoining by
+        itself: a WiFi-only server is then off the network for minutes."""
         spawns.script("connection up Maison", returncode=4, stderr="unavailable")
 
         await _adopt(adopting)
 
-        assert spawns.argv_containing("device", "disconnect", "wlan0")
+        assert spawns.argv_containing("connection", "up", "Maison")
+        assert not spawns.argv_containing("disconnect")
+        assert not spawns.argv_containing("connection", "down")
 
 
 class TestTheAdoptionAndTheRecoveryAccessPoint:
@@ -790,11 +793,10 @@ class TestTheAdoptionDeadline:
         self, adopting, spawns, speaker, monkeypatch
     ):
         """The steps are cut during the association, and the restore stalls
-        under each of its caps down to releasing wlan0: the answer still leaves
-        only after it, and by ADOPTION_DEADLINE."""
+        under each of its caps: the answer still leaves only after it, and by
+        ADOPTION_DEADLINE."""
         self._every_step_at_its_cap(adopting, spawns, speaker)
         spawns.script("connection up Maison", returncode=4, stderr="unavailable", takes=29.9)
-        spawns.script("device disconnect", takes=9.9)
         marks = self._hold_marks(adopting)
 
         async with _Clock(monkeypatch) as clock:
@@ -814,7 +816,6 @@ class TestTheAdoptionDeadline:
             restore = spawns.index_of("connection", "up", "Maison")
             assert spawns.indexes_of("connection", "delete", ADOPTION_PROFILE)[-1] < restore
             assert not spawns.procs[restore].killed
-            assert not spawns.procs[spawns.index_of("device", "disconnect", "wlan0")].killed
 
     async def test_a_speaker_that_accepted_is_reported_adopted_once_home(
         self, adopting, spawns, speaker, monkeypatch

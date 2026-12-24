@@ -79,8 +79,8 @@ BECOME_CLIENT_TIMEOUT = 20.0
 WLAN_INTERFACE = "wlan0"
 
 # The return to the server's own WiFi at its worst: the temporary profile
-# deleted, the home connection brought up, wlan0 released when that fails.
-RESTORE_WORST_CASE = NMCLI_TIMEOUT + RESTORE_CONNECT_TIMEOUT + NMCLI_TIMEOUT
+# deleted, the home connection brought up.
+RESTORE_WORST_CASE = NMCLI_TIMEOUT + RESTORE_CONNECT_TIMEOUT
 
 # The adoption is answered within this, counted from the request: past the
 # client's ADOPT_TIMEOUT_MS (frontend/src/stores/discoveryStore.js, held above
@@ -403,14 +403,14 @@ class WifiAdoptionService:
         )
         if rc == 0:
             return
-        # Connection up failed (home AP still hidden by the speaker hotspot,
-        # corrupted profile, etc.). Force NM to release wlan0 so it autoconnects
-        # to the best known profile once the speaker stops broadcasting.
+        # Left to NetworkManager: it finishes an activation whose nmcli timed
+        # out, and autoconnects the home profile otherwise. Never `device
+        # disconnect` nor `connection down` here: both keep it from
+        # autoconnecting until someone acts (nmcli(1)).
         self.logger.error(
-            "Failed to restore wifi connection '%s': %s — falling back to nmcli device disconnect",
+            "Failed to restore wifi connection '%s': %s — left to NetworkManager's autoconnect",
             name, stderr,
         )
-        await self._run_nmcli("device", "disconnect", WLAN_INTERFACE)
 
     async def _get_active_wifi_name(self) -> Optional[str]:
         rc, stdout, _ = await self._run_nmcli(
