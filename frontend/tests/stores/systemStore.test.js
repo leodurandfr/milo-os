@@ -6,7 +6,7 @@
  * backend first it answered "factory password" and the warning stayed up until
  * the next visit, after a password had been set.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useSystemStore } from '@/stores/systemStore';
 import { apiCall } from '@/services/apiCall';
 import { resetApiCallMock, ok, fail } from '../helpers/apiCallMock';
@@ -210,5 +210,43 @@ describe('systemStore set-aside notices', () => {
     await store.acknowledgeNotices();
 
     expect(store.notices).toEqual([NOTICE_B]);
+  });
+});
+
+/**
+ * The screen the unit goes down behind covers everything, error banner
+ * included. A page that keeps it over a unit still up has no way out: the
+ * kiosk is never reloaded by hand.
+ */
+describe('systemStore — a unit asked to go down', () => {
+  let store;
+  const asked = (action) => store.handlePowerEvent({ data: { action } });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetApiCallMock();
+    store = useSystemStore();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('lets go of the screen when the system refused', () => {
+    asked('restart');
+    expect(store.powerAction).toBe('restart');
+    asked(null);
+    expect(store.powerAction).toBeNull();
+  });
+
+  it('keeps it on a reconnection while the unit is still going down', () => {
+    asked('shutdown');
+    vi.advanceTimersByTime(1000);
+    store.settlePowerAction(false);
+    expect(store.powerAction).toBe('shutdown');
+  });
+
+  it('lets go when the same backend still answers long after', () => {
+    asked('restart');
+    vi.advanceTimersByTime(60_000);
+    store.settlePowerAction(false);
+    expect(store.powerAction).toBeNull();
   });
 });

@@ -13,6 +13,10 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { apiCall } from '@/services/apiCall';
 
+// A unit going down has stopped answering well within this: the request leaves
+// 2 s for its answer, and the power command is given up after 10.
+const POWER_DOWN_GRACE_MS = 15_000;
+
 export const useSystemStore = defineStore('system', () => {
   const hostnameConflict = ref(false);
   const advertisedName = ref(null);
@@ -56,9 +60,11 @@ export const useSystemStore = defineStore('system', () => {
 
   // 'restart' or 'shutdown' once the unit was asked to go down, from this page
   // or another (`system/power_requested`), null otherwise: App.vue draws the
-  // screen it goes down behind. Nothing reads it back from the server — the
-  // backend that comes back clears it with its handshake (clearPowerAction).
+  // screen it goes down behind. Nothing reads it back from the server: a
+  // refusal clears it with a null action, and any handshake that shows the unit
+  // is up does too (settlePowerAction).
   const powerAction = ref(null);
+  let powerRequestedAt = 0;
 
   function applyState(state) {
     if (!state) return;
@@ -208,17 +214,27 @@ export const useSystemStore = defineStore('system', () => {
       message: action === 'restart' ? 'Restart request failed' : 'Shutdown request failed',
       errorRef,
     });
-    if (result.ok) powerAction.value = action;
+    if (result.ok) expectPower(action);
     return result.ok;
   }
 
   function handlePowerEvent(event) {
     const action = event?.data?.action;
-    if (action === 'restart' || action === 'shutdown') powerAction.value = action;
+    if (action === 'restart' || action === 'shutdown') expectPower(action);
+    else if (action === null) powerAction.value = null;
   }
 
-  function clearPowerAction() {
-    powerAction.value = null;
+  function expectPower(action) {
+    powerAction.value = action;
+    powerRequestedAt = Date.now();
+  }
+
+  // On a handshake. A restarted backend is the unit back up. The same one, well
+  // past the moment it should have gone, is a refusal this page did not hear.
+  function settlePowerAction(backendRestarted) {
+    if (backendRestarted || Date.now() - powerRequestedAt > POWER_DOWN_GRACE_MS) {
+      powerAction.value = null;
+    }
   }
 
   function handleConflictEvent(event) {
@@ -253,6 +269,6 @@ export const useSystemStore = defineStore('system', () => {
     powerAction,
     requestPower,
     handlePowerEvent,
-    clearPowerAction,
+    settlePowerAction,
   };
 });

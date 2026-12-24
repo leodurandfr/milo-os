@@ -187,7 +187,7 @@ class TestPower:
         order = []
         state_machine = Mock()
         state_machine.broadcast = AsyncMock(side_effect=lambda event: order.append(event))
-        systemd.power = AsyncMock(side_effect=lambda *args: order.append("power"))
+        systemd.power = AsyncMock(side_effect=lambda *args: order.append("power") or True)
         app = FastAPI()
         app.include_router(create_system_router(systemd, state_machine=state_machine), prefix="/api/system")
 
@@ -196,6 +196,19 @@ class TestPower:
         assert len(order) == 2 and order[1] == "power"
         assert isinstance(order[0], SystemPowerRequested)
         assert order[0].action == route
+
+    @pytest.mark.parametrize("route", ["restart", "shutdown"])
+    def test_a_refused_power_action_takes_the_screen_down_again(self, systemd, route):
+        """logind refuses while apt installs: every page, the kiosk's first,
+        stayed on a black "Restarting" with no way out but the plug."""
+        state_machine = Mock(broadcast=AsyncMock())
+        systemd.power = AsyncMock(return_value=False)
+        app = FastAPI()
+        app.include_router(create_system_router(systemd, state_machine=state_machine), prefix="/api/system")
+
+        TestClient(app).post(f"/api/system/{route}")
+
+        assert [c.args[0].action for c in state_machine.broadcast.await_args_list] == [route, None]
 
     def test_restart_and_shutdown_do_not_answer_for_each_other(self, client, systemd):
         """Two routes, two literals, one argument apart — and the wrong one

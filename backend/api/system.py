@@ -122,12 +122,20 @@ def create_system_router(
 ):
     router = APIRouter()
 
-    async def _announce_power(action: Literal["restart", "shutdown"]) -> None:
+    async def _announce_power(action: Optional[Literal["restart", "shutdown"]]) -> None:
         """Every page open on the unit draws the screen it goes down behind —
         the kiosk's, when a phone pressed the button. Sent before the answer,
-        so the page that asked hears it while its socket still stands."""
+        so the page that asked hears it while its socket still stands. None
+        takes that screen down again."""
         if state_machine is not None:
             await state_machine.broadcast(SystemPowerRequested(action=action))
+
+    async def _go_down(verb: Literal["reboot", "poweroff"]) -> None:
+        """After the response: the 2 s let it flush before the box goes down.
+        logind refuses while a package install holds the shutdown; `power` has
+        logged why, and no page may stay behind a screen that covers it."""
+        if not await systemd_manager.power(verb, 2.0):
+            await _announce_power(None)
 
     @router.post("/restart")
     async def restart_system(background_tasks: BackgroundTasks):
@@ -135,8 +143,7 @@ def create_system_router(
         refuse_while_milo_updates(update_service, "restart")
         logger.info("System restart requested")
         await _announce_power("restart")
-        # 2s delay lets the HTTP response flush before the box goes down.
-        background_tasks.add_task(systemd_manager.power, "reboot", 2.0)
+        background_tasks.add_task(_go_down, "reboot")
         return {"status": "success"}
 
     @router.post("/shutdown")
@@ -145,7 +152,7 @@ def create_system_router(
         refuse_while_milo_updates(update_service, "shutdown")
         logger.info("System shutdown requested")
         await _announce_power("shutdown")
-        background_tasks.add_task(systemd_manager.power, "poweroff", 2.0)
+        background_tasks.add_task(_go_down, "poweroff")
         return {"status": "success"}
 
     @router.get("/status")

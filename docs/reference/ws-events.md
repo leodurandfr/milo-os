@@ -124,11 +124,11 @@ The files Milō could not read and set aside, as far as the owner has not acknow
 
 ### system/power_requested
 
-The unit is about to restart (`restart`) or shut down (`shutdown`), as asked by `POST /api/system/restart` or `POST /api/system/shutdown`. It is sent before the request is answered and about two seconds before the unit goes down.
+The unit is about to restart (`restart`) or shut down (`shutdown`), as asked by `POST /api/system/restart` or `POST /api/system/shutdown`. It is sent before the request is answered and about two seconds before the unit goes down. `action` is null when the system then refused (a package install holds the shutdown, say): the unit stays up, and what was drawn on the first event is undone.
 
 | Field | Type |
 |---|---|
-| `action` | "restart" \| "shutdown" |
+| `action` | "restart" \| "shutdown" \| null |
 
 ### system/backend_error
 

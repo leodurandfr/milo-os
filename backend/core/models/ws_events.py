@@ -142,7 +142,9 @@ class SystemPowerRequested(WsEvent):
     """The unit is about to restart (`restart`) or shut down (`shutdown`), as
     asked by `POST /api/system/restart` or `POST /api/system/shutdown`. It is
     sent before the request is answered and about two seconds before the unit
-    goes down.
+    goes down. `action` is null when the system then refused (a package install
+    holds the shutdown, say): the unit stays up, and what was drawn on the first
+    event is undone.
 
     App.vue → systemStore.powerAction, which draws the screen the unit goes
     down behind (PowerOffView) on every page open on it, the kiosk included,
@@ -151,7 +153,7 @@ class SystemPowerRequested(WsEvent):
     """
     CATEGORY = "system"
     TYPE = "power_requested"
-    action: Literal["restart", "shutdown"]
+    action: Optional[Literal["restart", "shutdown"]]
 
 
 class SystemBackendError(WsEvent):

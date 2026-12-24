@@ -279,8 +279,9 @@ function processInitialState(event) {
   // from the background must not get it thrown up); a restarted one reveals
   // it as the boot does.
   if (backendRestarted && isBootComplete.value) revealDockFn?.();
-  // The unit a restart took down is back (a shut-down one, switched on again).
-  if (backendRestarted) systemStore.clearPowerAction();
+  // The unit a restart took down is back (a shut-down one, switched on again),
+  // or never went.
+  systemStore.settlePowerAction(backendRestarted);
   if (backendRestarted && import.meta.env.PROD) reloadIfBuildChanged();
 }
 
