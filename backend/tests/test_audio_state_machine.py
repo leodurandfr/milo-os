@@ -763,8 +763,13 @@ class TestFailedTransition:
         assert state["session"]["phase"] == phase
         source.stop.assert_not_awaited()
 
-        # The same clock once the session is gone: the sweep fires.
+        # The 12 h run from the end of the session, not from its opening: a Mac
+        # that drops for a minute after a long day comes back to its receiver.
         await sm.update_source_view(selected, SourceView())
+        await sm._check_inactivity()
+        assert sm.get_current_state()["source"] == selected.value
+
+        clock[0] += sm.INACTIVITY_TIMEOUT + 1
         await sm._check_inactivity()
 
         assert sm.get_current_state()["source"] == "none"

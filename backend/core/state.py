@@ -695,11 +695,12 @@ class AudioStateMachine:
                 logger.debug(f"Ignoring a publish from {source.value}: its start failed")
                 return
 
-            self.system_state.view = view
-
-            # Reset inactivity timer while a session is live
-            if view.session is not None:
+            # A live session is activity, and so is its end: one that published
+            # nothing for hours (a Mac, a station with no titles) would otherwise
+            # be found idle since it opened, seconds after it ended.
+            if view.session is not None or self.system_state.view.session is not None:
                 self._last_activity_time = monotonic()
+            self.system_state.view = view
 
         await self.publish_state()
 
@@ -1037,7 +1038,7 @@ class AudioStateMachine:
         produce audio from, a failed start included: without it, a failed
         source would stay selected forever — the one outcome the 12 h sweep
         exists to prevent. The 12 h are counted from the last selection,
-        settled failure, or publish carrying a session.
+        settled failure, publish carrying a session, or end of one.
 
         The decision is taken on a snapshot, and the transition that carries it
         out waits for the lock: it is skipped when the source or the activity
