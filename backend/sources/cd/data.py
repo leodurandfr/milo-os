@@ -290,7 +290,7 @@ class CdDataService:
         it does not. Runs to its end whether or not anyone still waits."""
         try:
             result = await asyncio.get_running_loop().run_in_executor(
-                None, self._lookup_musicbrainz_sync, disc_id, toc_string)
+                None, self._lookup_musicbrainz_sync, disc_id, toc_string, len(tracks))
         except Exception as e:
             logger.warning(f"MusicBrainz lookup failed: {e}")
             return None
@@ -332,7 +332,7 @@ class CdDataService:
             logger.error(f"MusicBrainz lookup could not be completed: {done.exception()}")
 
     def _lookup_musicbrainz_sync(
-        self, disc_id: str, toc_string: str
+        self, disc_id: str, toc_string: str, track_count: int
     ) -> Optional[Tuple[str, str, str, str, str, List[Dict[str, Any]]]]:
         """
         Synchronous MusicBrainz lookup (runs in thread).
@@ -354,7 +354,7 @@ class CdDataService:
             )
             release = self._extract_release(result)
             if release:
-                return self._parse_release(release)
+                return self._parse_release(release, disc_id, track_count)
         except musicbrainzngs.ResponseError:
             logger.debug(f"No exact match for disc ID {disc_id}")
 
@@ -365,7 +365,7 @@ class CdDataService:
             )
             release = self._extract_release(result)
             if release:
-                return self._parse_release(release)
+                return self._parse_release(release, disc_id, track_count)
         except musicbrainzngs.ResponseError:
             logger.debug("No fuzzy match for disc TOC")
 
@@ -385,8 +385,29 @@ class CdDataService:
 
         return None
 
+    @staticmethod
+    def _inserted_medium(release: Dict, disc_id: str, track_count: int) -> Dict:
+        """The disc of the release that is in the drive.
+
+        The answer lists every disc of a set, whichever one was asked for: the
+        one whose own disc list holds this id, else (a match by TOC) the one
+        with as many tracks. Neither: no medium, and the tracks stay untitled
+        rather than carry another disc's titles. A release of one disc leaves
+        no choice.
+        """
+        media = release.get("medium-list", [])
+        if len(media) == 1:
+            return media[0]
+        for medium in media:
+            if any(disc.get("id") == disc_id for disc in medium.get("disc-list", [])):
+                return medium
+        for medium in media:
+            if len(medium.get("track-list", [])) == track_count:
+                return medium
+        return {}
+
     def _parse_release(
-        self, release: Dict
+        self, release: Dict, disc_id: str, track_count: int
     ) -> Tuple[Optional[str], Optional[str], str, str, str, List[Dict[str, Any]]]:
         """Parse a MusicBrainz release into structured data. What it does not
         name stays None: the screen names it in the listener's language."""
@@ -404,22 +425,17 @@ class CdDataService:
         date = release.get("date", "")
         year = date[:4] if date else ""
 
-        # Tracks from medium list
         tracks = []
-        medium_list = release.get("medium-list", [])
-        if medium_list:
-            track_list = medium_list[0].get("track-list", [])
-            for i, track in enumerate(track_list):
-                recording = track.get("recording", {})
-                title = recording.get("title")
-                # MusicBrainz duration is in milliseconds
-                length_ms = recording.get("length")
-                duration = int(int(length_ms) / 1000) if length_ms else 0
-                tracks.append({
-                    "number": i + 1,
-                    "title": title,
-                    "duration": duration,
-                })
+        medium = self._inserted_medium(release, disc_id, track_count)
+        for i, track in enumerate(medium.get("track-list", [])):
+            recording = track.get("recording", {})
+            # MusicBrainz duration is in milliseconds
+            length_ms = recording.get("length")
+            tracks.append({
+                "number": i + 1,
+                "title": recording.get("title"),
+                "duration": int(int(length_ms) / 1000) if length_ms else 0,
+            })
 
         return album, artist, year, release_mbid, release_group_mbid, tracks
 

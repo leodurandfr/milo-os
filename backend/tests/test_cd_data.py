@@ -209,7 +209,7 @@ class TestTheMusicBrainzQuery:
         calls = self._mb(monkeypatch,
                          exact={"disc": {"release-list": [self.RELEASE]}},
                          fuzzy=None)
-        album, artist, year, rel, rg, tracks = service._lookup_musicbrainz_sync("d1", "toc")
+        album, artist, year, rel, rg, tracks = service._lookup_musicbrainz_sync("d1", "toc", 2)
 
         assert [c["toc"] for c in calls] == [None], "the TOC query ran despite an exact hit"
         assert (album, artist, year, rel, rg) == ("Spaces", "Nils Frahm", "2013", "rel-1", "rg-1")
@@ -222,7 +222,7 @@ class TestTheMusicBrainzQuery:
             exact=musicbrainzngs.ResponseError("404"),
             fuzzy={"disc": {"release-list": [self.RELEASE]}},
         )
-        result = service._lookup_musicbrainz_sync("d1", "1 2 190000 150 20000")
+        result = service._lookup_musicbrainz_sync("d1", "1 2 190000 150 20000", 2)
 
         assert [c["toc"] for c in calls] == [None, "1 2 190000 150 20000"]
         assert result[0] == "Spaces"
@@ -232,7 +232,7 @@ class TestTheMusicBrainzQuery:
         self._mb(monkeypatch,
                  exact=musicbrainzngs.ResponseError("404"),
                  fuzzy=musicbrainzngs.ResponseError("404"))
-        assert service._lookup_musicbrainz_sync("d1", "toc") is None
+        assert service._lookup_musicbrainz_sync("d1", "toc", 2) is None
 
     def test_an_answer_carrying_no_release_falls_through_to_the_toc(self, service, monkeypatch):
         """A 200 with an empty release-list is not an error, and taking it for
@@ -240,7 +240,7 @@ class TestTheMusicBrainzQuery:
         calls = self._mb(monkeypatch,
                          exact={"disc": {"release-list": []}},
                          fuzzy={"release-list": [self.RELEASE]})
-        result = service._lookup_musicbrainz_sync("d1", "toc")
+        result = service._lookup_musicbrainz_sync("d1", "toc", 2)
 
         assert len(calls) == 2
         assert result[0] == "Spaces"
@@ -253,29 +253,58 @@ class TestParsingARelease:
 
     def test_the_fields_the_player_shows_are_carried_across(self, service):
         album, artist, year, rel, rg, tracks = service._parse_release(
-            TestTheMusicBrainzQuery.RELEASE)
+            TestTheMusicBrainzQuery.RELEASE, "d1", 2)
         assert (album, artist, year, rel, rg) == \
             ("Spaces", "Nils Frahm", "2013", "rel-1", "rg-1")
 
     def test_a_duration_arrives_in_milliseconds_and_is_shown_in_seconds(self, service):
         _a, _ar, _y, _r, _rg, tracks = service._parse_release(
-            TestTheMusicBrainzQuery.RELEASE)
+            TestTheMusicBrainzQuery.RELEASE, "d1", 2)
         # 83000 ms and 521000 ms — a track shown as 83 minutes is the tell.
         assert [t["duration"] for t in tracks] == [83, 521]
 
     def test_a_release_with_nothing_filled_in_still_parses(self, service):
         """What the release does not name stays unnamed: the screen labels it
         in the listener's language, never an English word written here."""
-        album, artist, year, rel, rg, tracks = service._parse_release({})
+        album, artist, year, rel, rg, tracks = service._parse_release({}, "disc-1", 2)
         assert (album, artist, year, rel, rg) == (None, None, "", "", "")
         assert tracks == []
 
     def test_a_recording_with_no_title_stays_untitled(self, service):
         _a, _ar, _y, _r, _rg, tracks = service._parse_release(
-            {"medium-list": [{"track-list": [{"recording": {}}, {"recording": {}}]}]})
+            {"medium-list": [{"track-list": [{"recording": {}}, {"recording": {}}]}]}, "d1", 2)
         assert [t["title"] for t in tracks] == [None, None]
         assert [t["number"] for t in tracks] == [1, 2]
         assert [t["duration"] for t in tracks] == [0, 0]
+
+    @staticmethod
+    def _set(*media):
+        """A release of several discs: (disc ids, titles) for each."""
+        return {"medium-list": [{
+            "position": str(i),
+            "disc-list": [{"id": disc_id} for disc_id in ids],
+            "track-list": [{"recording": {"title": title}} for title in titles],
+        } for i, (ids, titles) in enumerate(media, 1)]}
+
+    @pytest.mark.parametrize("release, titles", [
+        # Asked for by its id: the answer lists the whole set all the same.
+        ([(["d1"], ["A1", "A2"]), (["other", "d2"], ["B1", "B2"])], ["B1", "B2"]),
+        # Matched by its TOC: the id is on no disc.
+        ([(["d1"], ["A1", "A2", "A3"]), ([], ["B1", "B2"])], ["B1", "B2"]),
+        # Nothing says which: untitled, never another disc's names.
+        ([(["d1"], ["A1"]), ([], ["B1", "B2", "B3"])], []),
+    ], ids=["by-id", "by-track-count", "unknown"])
+    def test_the_titles_are_those_of_the_disc_in_the_drive(self, service, release, titles):
+        """The first disc's titles over the second one's audio, and cached with
+        no expiry, is what breaks here."""
+        *_, tracks = service._parse_release(self._set(*release), "d2", 2)
+        assert [t["title"] for t in tracks] == titles
+
+    def test_a_medium_without_tracks_is_no_failure(self, service):
+        """A set's DVD: MusicBrainz may give it no track list at all."""
+        release = {"medium-list": [{"format": "DVD"}, *self._set(([], ["B1", "B2"]))["medium-list"]]}
+        *_, tracks = service._parse_release(release, "d2", 2)
+        assert [t["title"] for t in tracks] == ["B1", "B2"]
 
     def test_a_release_under_disc_is_preferred_to_a_bare_release_list(self, service):
         """The disc-keyed list is the one that matched *this* disc; the bare
