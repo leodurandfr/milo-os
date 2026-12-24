@@ -608,7 +608,7 @@
     "factoryResetFailedTitle": "恢复出厂设置已取消",
     "factoryResetFailedDetail": "恢复出厂设置未完成：Milō 已回到之前使用的系统，设置和数据均保留。详情请见“设置 › 更新”。",
     "fellBackTitle": "Milō 已在另一套系统上重新启动",
-    "fellBackDetail": "系统连续 {count} 次未能启动，Milō 已回到存储卡上的另一套系统。可在“设置 › 系统 › 维护”中修复系统。"
+    "fellBackDetail": "系统连续 {count} 次未能启动，Milō 已回到存储卡上的另一套系统。请检查声卡（设置 › 硬件）和 SSH 密码，它们可能是旧的设置，然后在“设置 › 系统 › 维护”中修复系统。"
   },
   "info": {
     "temperature": "温度",

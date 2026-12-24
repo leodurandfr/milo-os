@@ -608,7 +608,7 @@
     "factoryResetFailedTitle": "Zurücksetzen abgebrochen",
     "factoryResetFailedDetail": "Das Zurücksetzen auf Werkseinstellungen wurde nicht abgeschlossen: Milō ist mit seinen Einstellungen und Daten zum zuvor verwendeten System zurückgekehrt. Details unter Einstellungen › Aktualisierungen.",
     "fellBackTitle": "Milō wurde mit dem anderen System neu gestartet",
-    "fellBackDetail": "Das System ist {count}-mal hintereinander nicht gestartet: Milō ist zum anderen System auf der Karte zurückgekehrt. System reparieren unter Einstellungen › System › Wartung."
+    "fellBackDetail": "Das System ist {count}-mal hintereinander nicht gestartet: Milō ist zum anderen System auf der Karte zurückgekehrt. Prüfen Sie die Audiokarte (Einstellungen › Hardware) und das SSH-Passwort, die veraltet sein können, und reparieren Sie dann das System unter Einstellungen › System › Wartung."
   },
   "info": {
     "temperature": "Temperatur",

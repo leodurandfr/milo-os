@@ -608,7 +608,7 @@
     "factoryResetFailedTitle": "Ripristino di fabbrica annullato",
     "factoryResetFailedDetail": "Il ripristino di fabbrica non è terminato: Milō è tornato al sistema che stava usando, con le sue impostazioni e i suoi dati. Dettagli in Impostazioni › Aggiornamenti.",
     "fellBackTitle": "Milō si è riavviato sull'altro sistema",
-    "fellBackDetail": "Il sistema non si è avviato {count} volte di seguito: Milō è tornato all'altro sistema della scheda. Ripara il sistema in Impostazioni › Sistema › Manutenzione."
+    "fellBackDetail": "Il sistema non si è avviato {count} volte di seguito: Milō è tornato all'altro sistema della scheda. Verifichi la scheda audio (Impostazioni › Hardware) e la password SSH, che possono essere quelle precedenti, poi ripari il sistema in Impostazioni › Sistema › Manutenzione."
   },
   "info": {
     "temperature": "Temperatura",

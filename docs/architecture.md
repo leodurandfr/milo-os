@@ -1250,7 +1250,10 @@ own `boot-ok` as soon as it listens (`core/system/boot_count.py`,
 boot, and a slot whose app crashes after listening is not one the counter leaves. At three in a row, `milo-system-update fall-back` points
 `autoboot.txt` at the other slot if it holds a system, and the unit reboots into it, once (a slot
 fallen back to that fails too keeps running). `system-fallback.json` beside each `boot-ok` makes
-the banner offer Repair while that slot runs.
+the banner offer Repair while that slot runs. That slot boots with the sound card and the passwords
+of the day it was left, and nothing is written to it: the banner says to check both, and Apply stays
+available in Settings › Hardware meanwhile. A satellite says it in its log, and the counter removes
+its app's identity, so the server pushes its app again.
 
 ### Configuration files in /var/lib/milo/
 

@@ -140,7 +140,7 @@
     <div class="sticky-footer">
       <SettingsRefusal :detail="volumeControlRefusal" />
       <SettingsRefusal :detail="applyRefusal">{{ t('hardwareSettings.applyFailed') }}</SettingsRefusal>
-      <Button v-if="isDirty || isRebooting" :variant="confirmReboot ? 'important' : 'brand'" class="apply-button" floating
+      <Button v-if="canApply || isRebooting" :variant="confirmReboot ? 'important' : 'brand'" class="apply-button" floating
         :loading="isApplying || isRebooting" :disabled="isApplying || isRebooting || unsetPins.length > 0"
         @click="handleApply">
         {{ applyButtonLabel }}
@@ -171,9 +171,11 @@ import NoticeBox from '@/components/ui/NoticeBox.vue';
 import FanSection from '@/components/settings/categories/FanSection.vue';
 import SettingsRefusal from '@/components/settings/SettingsRefusal.vue';
 import { useFanStore } from '@/stores/fanStore';
+import { useUpdatesStore } from '@/stores/updatesStore';
 
 const { t } = useI18n();
 const fanStore = useFanStore();
+const updatesStore = useUpdatesStore();
 const { loadHardwareConfig, hardwareConfig } = useHardwareConfig();
 const timer = useTimer();
 
@@ -306,6 +308,10 @@ function syncFromData(data) {
   gpioPinOptions.value = data.options.gpio_pins;
   powerButtonSupported.value = data.options.power_button_supported;
 }
+
+// The system slot fallen back to boots with the card it was left with, whatever
+// is saved: what is on screen can then be applied again as it stands.
+const canApply = computed(() => isDirty.value || (savedConfig.value && updatesStore.systemFallback));
 
 const applyButtonLabel = computed(() => {
   if (isRebooting.value) return t('hardwareSettings.rebooting');

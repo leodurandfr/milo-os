@@ -608,7 +608,7 @@
     "factoryResetFailedTitle": "Restablecimiento de fábrica cancelado",
     "factoryResetFailedDetail": "El restablecimiento de fábrica no ha terminado: Milō ha vuelto al sistema que estaba usando, con sus ajustes y sus datos. Detalles en Ajustes › Actualizaciones.",
     "fellBackTitle": "Milō se ha reiniciado en su otro sistema",
-    "fellBackDetail": "Su sistema no ha arrancado {count} veces seguidas: Milō ha vuelto al otro sistema de su tarjeta. Reparar el sistema en Ajustes › Sistema › Mantenimiento."
+    "fellBackDetail": "Su sistema no ha arrancado {count} veces seguidas: Milō ha vuelto al otro sistema de su tarjeta. Compruebe la tarjeta de audio (Ajustes › Hardware) y la contraseña SSH, que pueden ser anteriores, y después repare el sistema en Ajustes › Sistema › Mantenimiento."
   },
   "info": {
     "temperature": "Temperatura",

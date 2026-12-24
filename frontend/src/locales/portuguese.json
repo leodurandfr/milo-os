@@ -608,7 +608,7 @@
     "factoryResetFailedTitle": "Reposição de fábrica cancelada",
     "factoryResetFailedDetail": "A reposição de fábrica não terminou: o Milō voltou ao sistema que estava a usar, com as suas definições e os seus dados. Detalhes em Definições › Atualizações.",
     "fellBackTitle": "O Milō reiniciou no outro sistema",
-    "fellBackDetail": "O sistema não arrancou {count} vezes seguidas: o Milō voltou ao outro sistema do cartão. Reparar o sistema em Definições › Sistema › Manutenção."
+    "fellBackDetail": "O sistema não arrancou {count} vezes seguidas: o Milō voltou ao outro sistema do cartão. Verifique a placa de áudio (Definições › Hardware) e a palavra-passe SSH, que podem ser as anteriores, e depois repare o sistema em Definições › Sistema › Manutenção."
   },
   "info": {
     "temperature": "Temperatura",

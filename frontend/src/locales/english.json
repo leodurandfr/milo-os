@@ -608,7 +608,7 @@
     "factoryResetFailedTitle": "Factory reset canceled",
     "factoryResetFailedDetail": "The factory reset did not finish: Milō went back to the system it was running, with its settings and data. Details in Settings › Updates.",
     "fellBackTitle": "Milō restarted on its other system",
-    "fellBackDetail": "Its system did not start {count} times in a row, so Milō went back to the other system on its card. Repair the system in Settings › System › Maintenance."
+    "fellBackDetail": "Its system did not start {count} times in a row, so Milō went back to the other system on its card. Check the sound card (Settings › Hardware) and the SSH password: they may date from before. Then repair the system in Settings › System › Maintenance."
   },
   "info": {
     "temperature": "Temperature",

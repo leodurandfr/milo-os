@@ -608,7 +608,7 @@
     "factoryResetFailedTitle": "Réinitialisation d'usine annulée",
     "factoryResetFailedDetail": "La réinitialisation d'usine n'a pas abouti : Milō est revenu au système qu'il utilisait, avec ses réglages et ses données. Détails dans Paramètres › Mises à jour.",
     "fellBackTitle": "Milō a redémarré sur son autre système",
-    "fellBackDetail": "Son système n'a pas démarré {count} fois de suite : Milō est revenu à l'autre système de sa carte. Réparer le système dans Paramètres › Système › Maintenance."
+    "fellBackDetail": "Son système n'a pas démarré {count} fois de suite : Milō est revenu à l'autre système de sa carte. Vérifiez la carte audio (Paramètres › Matériel) et le mot de passe SSH, qui peuvent dater d'avant, puis réparez le système dans Paramètres › Système › Maintenance."
   },
   "info": {
     "temperature": "Température",
