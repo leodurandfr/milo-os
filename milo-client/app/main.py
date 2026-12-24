@@ -180,6 +180,7 @@ async def _record_boot_reached() -> None:
     every boot, trial or not, as soon as it listens. No hold: a speaker that
     works and is unplugged soon after its start is no failed boot."""
     await asyncio.to_thread(boot_ok.record_boot_reached)
+    await asyncio.to_thread(boot_ok.report_fallback)
 
 
 async def _once_listening(listening: asyncio.Event) -> None:

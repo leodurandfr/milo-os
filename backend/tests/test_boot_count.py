@@ -49,6 +49,8 @@ class Unit:
         self.helper_code = 0
         for name, value in {
             "SLOT_ID_FILE": str(etc / "slot-id"), "STATE_FILE": str(self.state),
+            "SATELLITE_IDENTITY": tuple(
+                str(self.apps[1] / os.path.basename(p)) for p in mbc.SATELLITE_IDENTITY),
             "OK_FILES": tuple(str(d / mbc.OK_NAME) for d in self.apps),
             "TRYBOOT_FLAG": str(self.flag), "CMDLINE": str(self.cmdline), "BOOT_ID": str(self.boot_id),
         }.items():
@@ -113,6 +115,21 @@ def test_three_boots_that_never_reach_the_app_fall_back_to_the_other_slot(unit, 
     for directory in unit.apps:
         notice = json.loads((directory / mbc.FELL_BACK_NAME).read_text())
         assert (notice["from_root"], notice["to_root"], notice["failed_boots"]) == (6, 5, 3)
+
+
+def test_a_satellite_that_falls_back_no_longer_names_the_app_it_left(unit):
+    """The app is on the slot, its identity on data: kept, the server reads its
+    own payload on a satellite running an older app, and never pushes it."""
+    unit.apps[1].mkdir()
+    for name in ("app-payload", "app-version"):
+        (unit.apps[1] / name).write_text("newest\n")
+    for _ in range(3):
+        unit.boot()
+    assert (unit.apps[1] / "app-payload").exists()
+    unit.boot()
+    assert unit.rebooted
+    assert not (unit.apps[1] / "app-payload").exists()
+    assert not (unit.apps[1] / "app-version").exists()
 
 
 def test_a_boot_that_holds_starts_the_count_over(unit):
@@ -196,6 +213,10 @@ def test_the_counter_reads_the_files_the_apps_write():
     assert os.path.join(os.path.dirname(boot_count.OK_FILE), mbc.FELL_BACK_NAME) == boot_count.FELL_BACK_FILE
     assert os.path.join(os.path.dirname(satellite.OK_FILE), mbc.FELL_BACK_NAME) == satellite.FELL_BACK_FILE
     assert mbc.BOOT_ID == boot_count.BOOT_ID_PATH == satellite.BOOT_ID_PATH
+    updater = (REPO / "milo-client" / "app" / "services" / "app_update.py").read_text()
+    for path in mbc.SATELLITE_IDENTITY:
+        assert os.path.dirname(path) == os.path.dirname(satellite.OK_FILE)
+        assert f'_NAME = "{os.path.basename(path)}"' in updater
 
 
 # ── the backend's half ───────────────────────────────────────────────────────

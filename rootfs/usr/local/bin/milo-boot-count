@@ -45,6 +45,9 @@ STATE_FILE = "/data/boot-count.json"
 OK_FILES = ("/var/lib/milo/boot-ok", "/var/lib/milo-client/boot-ok")
 OK_NAME = "boot-ok"
 FELL_BACK_NAME = "system-fallback.json"
+# What a satellite says it runs, on data, while the app is on the slot. Restated
+# in milo-client/app/services/app_update.py.
+SATELLITE_IDENTITY = ("/var/lib/milo-client/app-payload", "/var/lib/milo-client/app-version")
 MAX_FAILED_BOOTS = 3
 # Within milo-boot-count.service's TimeoutStartSec.
 FALL_BACK_TIMEOUT_S = 90
@@ -150,6 +153,19 @@ def leave_notice(root: int, other: int, failed: int) -> None:
             log(f"the fallback could not be recorded in {directory}: {e}")
 
 
+def forget_satellite_identity() -> None:
+    """The slot fallen back to runs the app it was left with, not the one the
+    identity names. With none, the server sees a satellite that differs from it
+    and pushes its own app at the next admission."""
+    for path in SATELLITE_IDENTITY:
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            log(f"{path} could not be removed: {e}")
+
+
 def main() -> int:
     if not os.path.exists(SLOT_ID_FILE):
         return 0
@@ -198,6 +214,7 @@ def main() -> int:
     except OSError as e:
         log(f"the fallback could not be recorded: {e}")
     leave_notice(root, other, failed)
+    forget_satellite_identity()
     os.sync()
     os.execv("/usr/bin/systemctl", ["systemctl", "reboot", "--no-block"])
     return 0
