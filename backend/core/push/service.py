@@ -45,7 +45,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Collection, Dict, List, Optional, Set, Tuple
 
 from backend.core.models.ws_events import (
     AudioStateChanged,
@@ -53,7 +53,7 @@ from backend.core.models.ws_events import (
     VolumeChanged,
     WsEvent,
 )
-from backend.core.push.models import PushTokenKind
+from backend.core.push.models import PushToken, PushTokenKind
 from backend.core.push.presence import POLL_S as PRESENCE_POLL_S, DevicePresence
 from backend.core.push.payloads import (
     NowPlayingDevice,
@@ -91,6 +91,16 @@ TRIGGERS: Tuple[type, ...] = (VolumeChanged, AudioStateChanged, SourcePosition)
 # several wakes. Nothing is lost by waiting — updates to a session with no token
 # go nowhere either way.
 START_REPORT_GRACE_S = 60.0
+
+# How many times a session with no token is re-announced at that pace, and how
+# far apart the re-announcements get after that, doubling. With no phone at home
+# none is ever answered: at one a minute for as long as anything played, 658
+# high-priority pushes left for nothing in four sessions (2026-12-20 to 12-23).
+# Never given up, because one that finally lands is the card of a phone whose
+# registration kept missing; the phone coming home does not wait for it, it is
+# noticed (`_device_moved`). Back to the first pace on anything a device says.
+KNOCKS_AT_FIRST_PACE = 3
+KNOCK_MAX_S = 300.0
 
 # How long nothing may be playing before the session is closed.
 #
@@ -252,6 +262,12 @@ class PushService:
         self._session_id: Optional[str] = None
         self._session_started_at: float = 0.0
         self._session_renewed_at: float = 0.0
+        # Re-announcements since the session began or a device last called.
+        # See `_knock_spacing`.
+        self._knocks = 0
+        # Devices back on the LAN with no card, and the earliest (monotonic)
+        # each may be sent one. See `_welcome_back`.
+        self._returned: Dict[str, float] = {}
         self._session_cleared_at: float = 0.0
         self._idle_since: float = 0.0
         # The card last taken while nothing plays, per session token, so an
@@ -267,8 +283,8 @@ class PushService:
         # must be a `start`. See `_adopt_reported_session`.
         self._unconfirmed: Optional[str] = None
         self._widget_signature: Optional[tuple] = None
-        # Whether the devices holding the card are still on the LAN, which
-        # only this side can notice while their extension sleeps. See
+        # Whether the devices are still on the LAN, or back on it, which only
+        # this side can notice while their extension sleeps. See
         # `presence.py` and `_device_moved`.
         self._presence = DevicePresence(on_change=self._device_moved)
 
@@ -460,7 +476,7 @@ class PushService:
             return
 
         async with self._session_lock:
-            self._adopt_reported_session()
+            self._adopt_unless_quiet(state)
             self._let_go_if_reported_gone()
 
             if self._has_active_source(state):
@@ -520,14 +536,25 @@ class PushService:
     # =========================================================================
 
     def note_device_address(self, device_id: str, host: Optional[str]) -> None:
-        """A device's request came from `host`. Called by the push routes."""
+        """A device's request came from `host`. Called by the push routes.
+
+        A device that calls is awake and reaches Milō, so a re-announcement can
+        be answered again: they go back to their first pace.
+        """
         self._presence.note(device_id, host)
+        if self._knocks:
+            self._hasten_knocks()
 
     async def _watch_presence(self) -> None:
-        """Probe the devices holding the card, for as long as one is held."""
+        """Probe the devices for as long as a session is held: those showing
+        its card, and those that could and do not, to see them come home."""
         while True:
             try:
                 devices = self._session_devices()
+                if self._session_id is not None:
+                    devices |= {
+                        t.device_id for t in self._registry.tokens_for(PushTokenKind.PUSH_TO_START)
+                    }
                 if devices:
                     await self._presence.check(devices)
             except asyncio.CancelledError:
@@ -537,10 +564,10 @@ class PushService:
             await asyncio.sleep(PRESENCE_POLL_S)
 
     def _device_moved(self, device_id: str, here: bool) -> None:
-        """A device holding the card left the LAN, or came back: send it its
-        card again, to wake its extension.
+        """A device left the LAN, or came back: send it its card.
 
-        The push carries nothing new. What matters is that the extension runs:
+        **Holding one, it is sent it again**, to wake its extension. The push
+        carries nothing new. What matters is that the extension runs:
         woken, it finds its Wi-Fi gone, or Milō out of reach, and empties the
         card, which iOS then takes off the Lock Screen at once (measured
         2026-11-25 at 15:19:20.444); back on the LAN, it fills it again. Asleep,
@@ -551,18 +578,48 @@ class PushService:
         Done by forgetting what the device was last sent, so the next cycle
         sends it the card through the usual path, to it alone, spacing and
         refusals included.
+
+        **Holding none, it is sent one when it comes back** (`_welcome_back`):
+        the `start` it was sent while away found its extension out of Milō's
+        reach, so no token came of it.
         """
-        logger.info(
-            f"Device {device_id} {'back on' if here else 'left'} the LAN "
-            "— sending its card again to wake it"
-        )
+        moved = f"Device {device_id} {'back on' if here else 'left'} the LAN"
         if self._session_id is None:
             return
-        for token in self._registry.tokens_for_session(self._session_id):
-            if token.device_id == device_id:
+        held = [t for t in self._cards() if t.device_id == device_id]
+        if held:
+            logger.info(f"{moved} — sending its card again to wake it")
+            for token in held:
                 self._playing_card.pop(token.token, None)
                 self._idle_card.pop(token.token, None)
+        elif here:
+            logger.info(f"{moved}, without a card — sending it one")
+            self._returned[device_id] = float("-inf")
+        else:
+            self._returned.pop(device_id, None)
+            return
         self._dirty.set()
+
+    async def _welcome_back(self, state: Dict[str, Any]) -> None:
+        """Open the card on the devices that came home without one.
+
+        A `start` to that device alone, under the id of the session held, so
+        the others are not woken for it. Refused, it goes again with a later
+        cycle, spaced like a refused card.
+        """
+        carded = self._session_devices()
+        now = time.monotonic()
+        for device_id, not_before in list(self._returned.items()):
+            if device_id in carded:
+                del self._returned[device_id]
+            elif now >= not_before:
+                if await self._announce(self._session_id, state, only={device_id}):
+                    del self._returned[device_id]
+                    # It counts as this minute's re-announcement.
+                    self._session_renewed_at = time.time()
+                    self._knocks = 0
+                else:
+                    self._returned[device_id] = now + UPDATE_RETRY_S
 
     def _session_devices(self) -> Set[str]:
         """The devices the live session's `end` would be addressed to.
@@ -570,12 +627,41 @@ class PushService:
         A session with no token registered for it belongs to nobody this side
         can name, and an `end` for it would reach no one — so it is not this
         device's to close. A phone knows its own sessions and nobody else's,
-        exactly as `drop_sessions_absent_from` is scoped. Several devices can
-        hold the same session: see `tokens_for_session`.
+        exactly as `drop_sessions_absent_from` is scoped.
+        """
+        return {t.device_id for t in self._cards()}
+
+    def _cards(self) -> List[PushToken]:
+        """The session token to address on each device: the newest it
+        registered, whichever session it names. Empty while the session held
+        has none.
+
+        `_session_id` is the session this side opens, re-announces and dates
+        things by; it is not the only one shown. Two devices can each hold
+        their own — the app opens one, or registers again one it still holds —
+        and feeding the held one alone left the other device's card on its last
+        track, buttons included, with no `end` when the music stopped (ten
+        minutes on 2026-12-19, an iPad waking beside the phone). Whichever one
+        rule picks, one of the two is starved.
+
+        Per device only the newest counts, for the reason `_adopt_reported_
+        session` gives; and nothing registered before the last ending does,
+        which is the same guard.
         """
         if self._session_id is None:
-            return set()
-        return {t.device_id for t in self._registry.tokens_for_session(self._session_id)}
+            return []
+        cards: Dict[str, PushToken] = {}
+        for token in self._registry.tokens_for_session(self._session_id):
+            cards.setdefault(token.device_id, token)
+        if not cards:
+            return []
+        for token in self._registry.newest_session_tokens(exclude=self._endings.keys()):
+            held = cards.get(token.device_id)
+            if token.registered_at >= self._session_cleared_at and (
+                held is None or token.registered_at > held.registered_at
+            ):
+                cards[token.device_id] = token
+        return list(cards.values())
 
     # =========================================================================
     # THE LOOP
@@ -687,38 +773,19 @@ class PushService:
         """
         async with self._session_lock:
             await self._retry_endings(state)
+            self._adopt_unless_quiet(state)
             if not self._has_active_source(state):
-                # The session the phone holds, when this side holds none —
-                # after a restart, it is the only way `none` or the grace
-                # reaches the card still up. Not over a session already held
-                # with a token: swapping it here would drop it without an
-                # `end`.
-                #
-                # Over a TOKENLESS one, yes. No `end` could reach it anyway,
-                # and holding it is what stranded the phone on 2026-10-30: the
-                # app and this side each opened a session for the same
-                # playback start (11:34:10-11), the radio stopped seven
-                # seconds later, and this path never looked again — five
-                # minutes of re-announcing a session iOS never issued a token
-                # for, while the app's session, token registered, got not one
-                # `update`. A level changed on Milo-Mac never reached the
-                # lock screen, and the next press there started from a stale
-                # bar. `_adopt_reported_session` keeps its own guards.
-                if self._session_id is None or not self._registry.tokens_for_session(
-                    self._session_id
-                ):
-                    self._adopt_reported_session()
                 await self._consider_ending(state)
                 return
 
             self._idle_since = 0.0
-            self._adopt_reported_session()
             if self._session_id is not None and self._registry.tokens_for_session(self._session_id):
                 self._session_had_token = True
 
             if self._session_id is None:
                 await self._start_session(state)
             else:
+                await self._welcome_back(state)
                 await self._update_session(state)
 
     async def _consider_ending(self, state: Dict[str, Any]) -> None:
@@ -840,31 +907,44 @@ class PushService:
         """
         if self._session_id is None:
             return
-        targets = self._registry.tokens_for_session(self._session_id)
-        if not targets:
+        cards = self._cards()
+        if not cards:
             await self._knock(state)
             return
         self._session_had_token = True
-
-        attributes = await self._build_attributes(self._session_id, state)
-        # Forced, never read off the state. This function has one thing to say
-        # and a source that is not active can still carry `is_playing` —
-        # Bluetooth's AVRCP feed publishes a transport whether or not BlueALSA
-        # calls the source active — which would put a card the music has left
-        # back into playing, with a position iOS extrapolates.
-        attributes["isPlaying"] = False
-
-        card = {k: v for k, v in attributes.items() if k != "timestamp"}
-        await self._send_changed(
-            targets, card, self._idle_card,
-            now_playing_payload("update", self._session_id, attributes),
-        )
+        await self._send_cards(cards, state, self._idle_card, paused=True)
 
     async def _wake_after(self, delay: float) -> None:
         """Stir the coalescer once, `WAKE_MARGIN_S` past `delay`. See
         `_consider_ending`."""
         await asyncio.sleep(delay + WAKE_MARGIN_S)
         self._dirty.set()
+
+    def _adopt_unless_quiet(self, state: Dict[str, Any]) -> None:
+        """`_adopt_reported_session`, for both seams, unless nothing plays and
+        the session held has a token.
+
+        Quiet with none held: after a restart, adopting is the only way `none`
+        or the grace reaches the card still up. Quiet over one held with a
+        token there is nothing to gain: the newer session is fed and ended
+        beside it (`_cards`), and swapping would hand it what is left of a
+        grace that is not its own.
+
+        Over a TOKENLESS one, yes. No `end` could reach it anyway, and holding
+        it is what stranded the phone on 2026-10-30: the app and this side each
+        opened a session for the same playback start (11:34:10-11), the radio
+        stopped seven seconds later, and this path never looked again — five
+        minutes of re-announcing a session iOS never issued a token for, while
+        the app's session, token registered, got not one `update`. A level
+        changed on Milo-Mac never reached the lock screen, and the next press
+        there started from a stale bar.
+        """
+        if (
+            self._has_active_source(state)
+            or self._session_id is None
+            or not self._registry.tokens_for_session(self._session_id)
+        ):
+            self._adopt_reported_session()
 
     def _adopt_reported_session(self) -> None:
         """Follow the session the device holds, whoever opened it.
@@ -950,6 +1030,7 @@ class PushService:
         self._session_id = newest.session_id
         self._session_started_at = newest.registered_at
         self._session_renewed_at = 0.0
+        self._knocks = 0
         self._session_had_token = True
         self._unconfirmed = newest.session_id if unconfirmed else None
 
@@ -1004,6 +1085,7 @@ class PushService:
             self._session_id = session_id
             self._session_started_at = decided_at
             self._session_renewed_at = 0.0
+            self._knocks = 0
             self._session_had_token = False
             self._unconfirmed = None
             self._bg.spawn(self._wake_if_tokenless(session_id), label="token-wait")
@@ -1025,8 +1107,8 @@ class PushService:
             if await self._renew_start(state, now_due=self._session_renewed_at == 0.0):
                 self._unconfirmed = None
             return
-        targets = self._registry.tokens_for_session(self._session_id)
-        if not targets:
+        cards = self._cards()
+        if not cards:
             # No token yet. Keep the session, and knock again — unless the
             # phone that held it rebooted, and the session died with it.
             #
@@ -1063,25 +1145,47 @@ class PushService:
             # the one it already knows.
             await self._knock(state)
             return
-        attributes = await self._build_attributes(self._session_id, state)
-        # Nothing on the card moved: no push. A satellite dropping and
-        # rejoining the multiroom every two seconds (Sofa, 2026-11-08, 17:18 to
-        # 17:22) emits a `volume_changed` each time with the level unchanged,
-        # and each one was an update identical to the last: ~30 pushes a
-        # minute of the budget the module docstring is about, and a next press
-        # landing after one waited out the window. The timestamp counts only
-        # with an anchor; without one it is the moment of building. Compared
-        # per device (`_send_changed`): one that just registered gets its first
-        # one, and one Apple refused gets it again once spaced.
-        anchored = bool((state.get("session") or {}).get("position"))
-        card = (
-            self._session_id,
-            attributes if anchored else {k: v for k, v in attributes.items() if k != "timestamp"},
-        )
-        await self._send_changed(
-            targets, card, self._playing_card,
-            now_playing_payload("update", self._session_id, attributes),
-        )
+        await self._send_cards(cards, state, self._playing_card)
+
+    async def _send_cards(self, cards: List[PushToken], state: Dict[str, Any],
+                          taken: Dict[str, Any], *, paused: bool = False) -> None:
+        """Send each device the card of the session it shows (`_cards`), if it
+        moved. `paused` for the quiet path (`_publish_paused`).
+
+        Nothing on the card moved: no push. A satellite dropping and
+        rejoining the multiroom every two seconds (Sofa, 2026-11-08, 17:18 to
+        17:22) emits a `volume_changed` each time with the level unchanged,
+        and each one was an update identical to the last: ~30 pushes a
+        minute of the budget the module docstring is about, and a next press
+        landing after one waited out the window. The timestamp counts only
+        with an anchor on a playing card; without one it is the moment of
+        building. Compared per device (`_send_changed`): one that just
+        registered gets its first one, and one Apple refused gets it again once
+        spaced.
+
+        What was kept for tokens no longer addressed is dropped here, so a
+        session's tokens do not pile up after it ends.
+        """
+        addressed = {t.token for t in cards}
+        for kept in (taken, self._update_refused):
+            for token in [k for k in kept if k not in addressed]:
+                del kept[token]
+        anchored = not paused and bool((state.get("session") or {}).get("position"))
+        for session_id in dict.fromkeys(t.session_id for t in cards):
+            attributes = await self._build_attributes(session_id, state)
+            if paused:
+                # Forced, never read off the state. The quiet path has one
+                # thing to say and a source that is not active can still carry
+                # `is_playing` — Bluetooth's AVRCP feed publishes a transport
+                # whether or not BlueALSA calls the source active — which would
+                # put a card the music has left back into playing, with a
+                # position iOS extrapolates.
+                attributes["isPlaying"] = False
+            card = {k: v for k, v in attributes.items() if anchored or k != "timestamp"}
+            await self._send_changed(
+                [t for t in cards if t.session_id == session_id], card, taken,
+                now_playing_payload("update", session_id, attributes),
+            )
 
     async def _send_changed(self, targets, card, taken: Dict[str, Any],
                             payload: Dict[str, Any]) -> None:
@@ -1107,14 +1211,7 @@ class PushService:
         each, a device answering 429 got a push per report. So a refused
         device is sent the card it refused no sooner than `UPDATE_RETRY_S`
         after the refusal, whoever calls in; a card that changed goes at once.
-
-        Kept to the tokens addressed now, so a session's tokens do not pile up
-        here after it ends.
         """
-        addressed = {t.token for t in targets}
-        for kept in (taken, self._update_refused):
-            for token in [k for k in kept if k not in addressed]:
-                del kept[token]
         now = time.monotonic()
         due = []
         for target in targets:
@@ -1145,7 +1242,7 @@ class PushService:
             if refused.count > UPDATE_ATTEMPTS:
                 if refused.count == UPDATE_ATTEMPTS + 1:
                     logger.warning(
-                        f"Now Playing session {self._session_id}: update never "
+                        f"Now Playing session {target.session_id}: update never "
                         f"taken by device {target.device_id} after "
                         f"{UPDATE_ATTEMPTS} retries ({reasons[target.token]}) "
                         "— left to the next cycle"
@@ -1156,7 +1253,7 @@ class PushService:
             refused.armed = True
             self._bg.spawn(self._retry_update_when_due(refused), label="update-retry")
             logger.warning(
-                f"Now Playing session {self._session_id}: update refused for "
+                f"Now Playing session {target.session_id}: update refused for "
                 f"device {target.device_id} ({reasons[target.token]}), retrying "
                 f"in {UPDATE_RETRY_S:.0f}s (attempt {refused.count}/{UPDATE_ATTEMPTS})"
             )
@@ -1200,12 +1297,28 @@ class PushService:
         extra cycle. An ended session being knocked on counts too
         (`_send_end`).
         """
-        await asyncio.sleep(START_REPORT_GRACE_S + WAKE_MARGIN_S)
+        held = session_id == self._session_id
+        await asyncio.sleep(
+            (self._knock_spacing() if held else START_REPORT_GRACE_S) + WAKE_MARGIN_S
+        )
         waiting = session_id == self._session_id or (
             session_id in self._endings and self._endings[session_id].knock
         )
         if waiting and not self._registry.tokens_for_session(session_id):
             self._dirty.set()
+
+    def _knock_spacing(self) -> float:
+        """How long after the last `start` the session held may be sent
+        another. See `KNOCKS_AT_FIRST_PACE`."""
+        doublings = max(0, self._knocks - KNOCKS_AT_FIRST_PACE + 1)
+        return min(START_REPORT_GRACE_S * 2 ** doublings, KNOCK_MAX_S)
+
+    def _hasten_knocks(self) -> None:
+        """Take the re-announcements back to their first pace, with a wake of
+        their own: the one pending may be minutes away."""
+        self._knocks = 0
+        if self._session_id is not None and not self._cards():
+            self._bg.spawn(self._wake_if_tokenless(self._session_id), label="token-wait")
 
     async def _renew_start(self, state: Dict[str, Any], now_due: bool = False) -> bool:
         """Re-send `start` for the session we hold, to shake a token loose —
@@ -1214,18 +1327,29 @@ class PushService:
 
         Spaced rather than sent every cycle: each one wakes an app extension and
         spends APNs budget, and the token it is fishing for needs a moment to
-        come back. `START_REPORT_GRACE_S` is the same window `_adopt_reported_
-        session` gives a fresh start before letting a leftover overrule it, so a
-        renewal cannot be mistaken for a session the device chose. A session
+        come back. `START_REPORT_GRACE_S`, the first pace, is the same window
+        `_adopt_reported_session` gives a fresh start before letting a leftover
+        overrule it, so a renewal cannot be mistaken for a session the device
+        chose; unanswered, they space out (`_knock_spacing`). A session
         adopted across a restart is re-announced at once: it has had all the
         time it needed.
         """
         now = time.time()
         waited_since = max(self._session_renewed_at, self._session_started_at)
-        if not now_due and now - waited_since < START_REPORT_GRACE_S:
+        if not now_due and now - waited_since < self._knock_spacing():
             return False
         self._session_renewed_at = now
-        if not await self._announce(self._session_id, state):
+        self._knocks += 1
+        # Each device under the session it shows: another's would raise a
+        # second card beside its own.
+        shown = {t.device_id: t.session_id for t in self._cards()}
+        taken = False
+        for session_id in dict.fromkeys((self._session_id, *shown.values())):
+            others = {d for d, other in shown.items() if other != session_id}
+            only = None if session_id == self._session_id else set(shown) - others
+            if await self._announce(session_id, state, only=only, but=others):
+                taken = True
+        if not taken:
             return False
         logger.info(
             f"Now Playing session {self._session_id} re-announced — "
@@ -1234,25 +1358,30 @@ class PushService:
         )
         return True
 
-    async def _announce(self, session_id: str, state: Dict[str, Any]) -> bool:
-        """Send `start` under an id the phone may already hold. True when Apple
-        took it.
+    async def _announce(self, session_id: str, state: Dict[str, Any], *,
+                        only: Optional[Set[str]] = None,
+                        but: Collection[str] = ()) -> bool:
+        """Send `start` under an id the phone may already hold, to every device
+        that takes one, or `only` some, `but` some. True when Apple took it.
 
         The phone rebuilds a session it holds and opens one it does not, and
         either way the extension wakes and registers the session's token. Not
         playing when nothing is, whatever the state carries: Bluetooth's AVRCP
         feed can publish a transport while the source is not active (see
         `_publish_paused`), and a `start` saying playing puts a position iOS
-        extrapolates on a card the music has left. Nor for a session other
-        than the one held — an ended one knocked on (`_send_end`): what plays
+        extrapolates on a card the music has left. Nor for an ended session
+        knocked on (`_send_end`): what plays
         now is the next session's, and saying so raised a second card,
         playing, beside the real one.
         """
-        targets = self._registry.tokens_for(PushTokenKind.PUSH_TO_START)
+        targets = [
+            t for t in self._registry.tokens_for(PushTokenKind.PUSH_TO_START)
+            if (only is None or t.device_id in only) and t.device_id not in but
+        ]
         if not targets:
             return False
         attributes = await self._build_attributes(session_id, state)
-        if session_id != self._session_id or not self._has_active_source(state):
+        if session_id in self._endings or not self._has_active_source(state):
             attributes["isPlaying"] = False
         if not await self._send_all(
             targets, now_playing_payload("start", session_id, attributes), "nowplaying"
@@ -1273,6 +1402,8 @@ class PushService:
         self._session_had_token = False
         self._session_started_at = 0.0
         self._session_renewed_at = 0.0
+        self._knocks = 0
+        self._returned.clear()
         self._session_cleared_at = time.time()
         self._idle_since = 0.0
         self._idle_card.clear()
@@ -1291,8 +1422,12 @@ class PushService:
         The session is forgotten at once, whatever Apple answers and whether or
         not its token has landed: the next playback opens a new one for every
         device. Delivering its `end` is `_send_end`'s business, apart from it.
+
+        A device showing another session than the one held (`_cards`) gets the
+        `end` of its own.
         """
         session_id, knock = self._session_id, not self._session_had_token
+        others = {t.session_id for t in self._cards()} - {session_id}
         self._forget_session()
         if session_id:
             now = time.time()
@@ -1304,8 +1439,11 @@ class PushService:
             self._bg.spawn(self._wake_after(END_WATCH_S), label="end-watch")
             if knock:
                 self._bg.spawn(self._wake_if_tokenless(session_id), label="token-wait")
-            await self._send_end(session_id, state)
-        logger.info(f"Now Playing session {session_id} ended")
+            for other in others:
+                self._endings[other] = _Ending(until=now + END_WATCH_S, knock=False)
+            for ended in (session_id, *others):
+                await self._send_end(ended, state)
+        logger.info(f"Now Playing session {', '.join(filter(None, (session_id, *others)))} ended")
 
     async def _send_end(self, session_id: str, state: Dict[str, Any]) -> None:
         """Deliver an ended session's `end` to every token it has, for as long

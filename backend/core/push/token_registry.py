@@ -168,16 +168,34 @@ class PushTokenRegistry:
         thing a running install always re-registers, which makes it the record
         of which names are still answered to.
         """
+        return max(
+            self._live_session_tokens(exclude), key=lambda t: t.registered_at, default=None
+        )
+
+    def _live_session_tokens(self, exclude: Collection[str]) -> List[PushToken]:
         live_devices = {
             t.device_id for t in self._tokens.values()
             if t.kind == PushTokenKind.PUSH_TO_START
         }
-        sessions = [
+        return [
             t for t in self._tokens.values()
             if t.kind == PushTokenKind.SESSION and t.device_id in live_devices
             and t.session_id not in exclude
         ]
-        return max(sessions, key=lambda t: t.registered_at, default=None)
+
+    def newest_session_tokens(self, exclude: Collection[str] = ()) -> List[PushToken]:
+        """`newest_session_token`, asked of each device: one token per device.
+
+        Two devices can hold different sessions — the app opens one of its own
+        while the other device keeps the one Milō started — and each shows its
+        own, so each is addressed by its own.
+        """
+        newest: Dict[str, PushToken] = {}
+        for token in self._live_session_tokens(exclude):
+            held = newest.get(token.device_id)
+            if held is None or token.registered_at > held.registered_at:
+                newest[token.device_id] = token
+        return list(newest.values())
 
     # =========================================================================
     # WRITE

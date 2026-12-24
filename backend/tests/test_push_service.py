@@ -120,19 +120,21 @@ def registry():
     reg.gone = set()
     reg.was_reported_gone = lambda sid: sid in reg.gone
 
-    def _newest_session_token(exclude=()):
+    def _live_sessions(exclude):
         """Mirrors the real rule: a session belonging to a device that no longer
-        holds a push-to-start token is an orphan, not a session."""
+        holds a push-to-start token is an orphan, not a session. Oldest first."""
         live = {t.device_id for t in held.values()
                 if t.kind == PushTokenKind.PUSH_TO_START}
-        return max(
+        return sorted(
             (t for t in held.values()
              if t.kind == PushTokenKind.SESSION and t.device_id in live
              and t.session_id not in exclude),
-            key=lambda t: t.registered_at, default=None
+            key=lambda t: t.registered_at,
         )
 
-    reg.newest_session_token = _newest_session_token
+    reg.newest_session_token = lambda exclude=(): next(reversed(_live_sessions(exclude)), None)
+    reg.newest_session_tokens = lambda exclude=(): list(
+        {t.device_id: t for t in _live_sessions(exclude)}.values())
     # Tokens read from the file at boot: none unless a test says so.
     reg.from_disk = set()
     reg.registered_before_start = lambda token: token in reg.from_disk
@@ -980,9 +982,9 @@ class TestSessionAdoption:
     async def test_a_session_that_had_a_token_is_swapped_not_ended(
         self, service, registry, apns
     ):
-        """Only a start nothing ever answered is watched for its end. A session
-        with a token can still be the iPad's live card when the iPhone reports
-        a newer one."""
+        """Only a start nothing ever answered is watched for its end. The phone
+        replaced its own session here: the one it shows now is fed, and an
+        `end` for the other is not this side's to send while music plays."""
         registry.held["pts"] = tok(PushTokenKind.PUSH_TO_START, "pts")
         registry.held["old"] = tok(PushTokenKind.SESSION, "old", session_id="APP-1")
         await service._publish()
@@ -996,6 +998,97 @@ class TestSessionAdoption:
         assert service._session_id == "APP-2"
         assert "APP-1" not in service._endings
         assert "end" not in sent_events(apns)
+
+
+class TestADeviceWithItsOwnSession:
+    """Two devices can each show a session of their own: the app opens one, or
+    registers again one it still holds, while the other device keeps Milō's.
+    With one session followed for all, whichever it was left the other card on
+    its last track, live-looking buttons included, and with no `end` (ten
+    minutes on 2026-12-19)."""
+
+    @staticmethod
+    async def _an_ipad_joins(service, registry, apns):
+        """The phone shows the session Milō started; then an iPad registers one
+        of its own."""
+        registry.held["pts"] = tok(PushTokenKind.PUSH_TO_START, "pts")
+        registry.held["pts-ipad"] = tok(PushTokenKind.PUSH_TO_START, "pts-ipad",
+                                        device_id="ipad-1")
+        await service._publish()
+        phones = service._session_id
+        registry.held["phone"] = tok(PushTokenKind.SESSION, "phone", session_id=phones)
+        registry.held["phone"].registered_at = time.time()
+        await service._publish()
+        registry.held["ipad"] = tok(PushTokenKind.SESSION, "ipad", session_id="PAD",
+                                    device_id="ipad-1")
+        registry.held["ipad"].registered_at = time.time() + 0.01
+        apns.send.reset_mock()
+        return phones
+
+    @staticmethod
+    def _sent(apns):
+        """(token, session named, event) of each push."""
+        return {
+            (c.args[0].token, c.args[1]["aps"]["attributes"]["id"], c.args[1]["aps"]["event"])
+            for c in apns.send.await_args_list
+        }
+
+    async def test_each_device_is_sent_the_track_under_its_own_session(
+        self, service, registry, apns
+    ):
+        phones = await self._an_ipad_joins(service, registry, apns)
+        service.machine.get_current_state.return_value = playing_with(title="Next")
+
+        await service._publish()
+
+        assert self._sent(apns) == {
+            ("phone", phones, "update"), ("ipad", "PAD", "update")}
+
+    async def test_leaving_the_source_ends_both(self, service, registry, apns):
+        phones = await self._an_ipad_joins(service, registry, apns)
+        await service._publish()
+        service.machine.get_current_state.return_value = dict(STOPPED)
+        apns.send.reset_mock()
+
+        await service._publish()
+
+        assert self._sent(apns) == {("phone", phones, "end"), ("ipad", "PAD", "end")}
+        assert "phone" not in registry.held and "ipad" not in registry.held
+
+    async def test_a_report_in_the_grace_leaves_both_an_end(self, service, registry, apns):
+        """The iPad wakes after the music stopped: its report took the session
+        over, and the phone's card was never closed."""
+        phones = await self._an_ipad_joins(service, registry, apns)
+        service.machine.get_current_state.return_value = dict(READY)
+        await service.align_session_to_playback("ipad-1")
+        assert service._session_id == phones
+        assert self._sent(apns) == {
+            ("phone", phones, "update"), ("ipad", "PAD", "update")}
+        past_the_grace(service)
+        apns.send.reset_mock()
+
+        await service.align_session_to_playback("ipad-1")
+
+        assert self._sent(apns) == {("phone", phones, "end"), ("ipad", "PAD", "end")}
+
+    async def test_after_a_restart_each_is_re_announced_under_its_own(
+        self, service, registry, apns
+    ):
+        """A `start` naming the other's session would raise a second card
+        beside the one the device shows."""
+        registry.from_disk = {"phone", "ipad"}
+        for name, device, session_id in (("phone", "phone-1", "OURS"), ("ipad", "ipad-1", "PAD")):
+            registry.held[f"pts-{name}"] = tok(
+                PushTokenKind.PUSH_TO_START, f"pts-{name}", device_id=device)
+            registry.held[name] = tok(
+                PushTokenKind.SESSION, name, session_id=session_id, device_id=device)
+
+        await service._publish()
+
+        assert self._sent(apns) == {
+            ("pts-phone", "OURS", "start"), ("pts-ipad", "PAD", "start")}
+        assert all(c.args[1]["aps"]["attributes"]["isPlaying"]
+                   for c in apns.send.await_args_list)
 
 
 class TestSourceTransitions:
@@ -2029,6 +2122,56 @@ class TestDevicePresence:
 
         assert TestSessionLifecycle._addressed(apns) == []
 
+    async def test_a_phone_coming_home_is_sent_a_card_alone_and_at_once(
+        self, service, registry, apns
+    ):
+        """Away, its extension could not register a token for the `start` it
+        was sent; home again, nothing told Milō, and the card waited for the
+        app to be opened. The iPad, which has its card, is not woken for it."""
+        await TestSessionLifecycle._two_devices_on_one_session(
+            TestSessionLifecycle(), service, registry, apns)
+        del registry.held["sess-phone"]
+        await service._publish()
+        apns.send.reset_mock()
+
+        service._device_moved("phone-1", here=False)
+        await service._publish()
+        assert "start" not in sent_events(apns)
+
+        service._device_moved("phone-1", here=True)
+        await service._publish()
+        await service._publish()
+
+        starts = [c for c in apns.send.await_args_list if c.args[1]["aps"]["event"] == "start"]
+        assert [c.args[0].token for c in starts] == ["pts-phone"]
+        assert starts[0].args[1]["aps"]["attributes"]["id"] == service._session_id
+
+    async def test_a_phone_without_a_card_is_watched_while_a_session_is_held(
+        self, service, registry, monkeypatch
+    ):
+        """Only the devices showing the card were: the one coming home was the
+        one never looked at."""
+        checked = []
+
+        async def check(devices):
+            checked.append(set(devices))
+
+        monkeypatch.setattr("backend.core.push.service.PRESENCE_POLL_S", 0.01)
+        service._presence.check = check
+        registry.held["pts"] = tok(PushTokenKind.PUSH_TO_START, "pts")
+        watch = asyncio.create_task(service._watch_presence())
+        try:
+            await asyncio.sleep(0.05)
+            assert checked == []
+            await service._publish()
+            for _ in range(300):
+                if checked:
+                    break
+                await asyncio.sleep(0.01)
+        finally:
+            watch.cancel()
+        assert checked[0] == {"phone-1"}
+
 
 class TestDeviceReboot:
     """A restart destroys every session on the phone and tells nobody."""
@@ -2111,6 +2254,63 @@ class TestDeviceReboot:
         await service._publish()
 
         assert sent_events(apns) == ["start"]
+
+    async def _an_evening_away(self, service, clock, hours):
+        """The `start`s of `hours` of playback, a cycle a minute."""
+        for _ in range(int(hours * 60)):
+            clock.wall += START_REPORT_GRACE_S + 1
+            await service._publish()
+
+    async def test_an_evening_with_no_phone_at_home_is_a_few_starts_an_hour(
+        self, service, registry, apns, monkeypatch
+    ):
+        """One a minute for as long as anything played: 658 high-priority
+        pushes for nothing in four evenings, on a budget whose abuse degrades
+        delivery for good. Yet never given up: a card may still come of one."""
+        clock = _ShiftedClock()
+        monkeypatch.setattr("backend.core.push.service.time", clock)
+        registry.held["pts"] = tok(PushTokenKind.PUSH_TO_START, "pts")
+
+        await self._an_evening_away(service, clock, hours=0.1)
+        first_minutes = len(sent_events(apns))
+        await self._an_evening_away(service, clock, hours=7.9)
+
+        assert set(sent_events(apns)) == {"start"}
+        assert first_minutes >= 4
+        assert 8 * 10 <= len(sent_events(apns)) <= 8 * 13
+
+    async def test_a_device_that_calls_brings_the_first_pace_back(
+        self, service, registry, apns, monkeypatch
+    ):
+        clock = _ShiftedClock()
+        monkeypatch.setattr("backend.core.push.service.time", clock)
+        registry.held["pts"] = tok(PushTokenKind.PUSH_TO_START, "pts")
+        await self._an_evening_away(service, clock, hours=1)
+        clock.wall += START_REPORT_GRACE_S + 1
+        apns.send.reset_mock()
+
+        service.note_device_address("phone-1", "192.168.1.179")
+        await service._publish()
+
+        assert sent_events(apns) == ["start"]
+
+    async def test_the_wake_spaces_out_with_the_knocks(
+        self, service, registry, apns, monkeypatch
+    ):
+        """With nothing on the bus the wakes alone make the cycles; left at the
+        first pace, they stirred the loop each minute."""
+        for name, value in (("START_REPORT_GRACE_S", 0.02), ("KNOCK_MAX_S", 0.32),
+                            ("WAKE_MARGIN_S", 0.0), ("MIN_PUSH_INTERVAL_S", 0.0)):
+            monkeypatch.setattr(f"backend.core.push.service.{name}", value)
+        registry.held["pts"] = tok(PushTokenKind.PUSH_TO_START, "pts")
+        await service.initialize()
+        try:
+            service.on_event(a_state_event())
+            await asyncio.sleep(1.2)
+        finally:
+            await service.cleanup()
+
+        assert 4 <= len(sent_events(apns)) <= 12
 
     async def test_a_session_nobody_reports_is_let_go(
         self, service, registry, apns

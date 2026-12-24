@@ -95,6 +95,24 @@ class TestPersistence:
         assert registry.newest_session_token().session_id == "B"
         assert registry.newest_session_token(exclude={"B"}).session_id == "A"
 
+    async def test_each_device_has_its_own_newest_session(self, registry):
+        """One newest for the household left the other device's card unfed. An
+        install that holds no push-to-start token any more has none."""
+        await registry.register("pts-1", PTS, ApnsEnvironment.SANDBOX, "phone-1")
+        await registry.register("pts-2", PTS, ApnsEnvironment.SANDBOX, "ipad-1")
+        for token, device, session_id in (
+            ("a", "phone-1", "A"), ("b", "phone-1", "B"), ("c", "ipad-1", "C"),
+            ("d", "gone-1", "D"),
+        ):
+            await registry.register(
+                token, SESSION, ApnsEnvironment.SANDBOX, device, session_id=session_id)
+
+        def newest(**kwargs):
+            return {t.device_id: t.session_id for t in registry.newest_session_tokens(**kwargs)}
+
+        assert newest() == {"phone-1": "B", "ipad-1": "C"}
+        assert newest(exclude={"B", "C"}) == {"phone-1": "A"}
+
     async def test_a_fresh_install_writes_nothing(self, registry):
         """An empty registry is a valid state. Seeding the file at boot would
         create something to back up and restore for no information."""
