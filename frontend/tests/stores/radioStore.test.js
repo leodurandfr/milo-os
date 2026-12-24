@@ -781,3 +781,41 @@ describe('radioStore', () => {
     });
   });
 });
+
+describe('radioStore — an edit saved with an image', () => {
+  let store;
+  const image = new File(['x'], 'small.png', { type: 'image/png' });
+  const sent = () => apiCall.post.mock.calls.map(([, body]) => [body.get('name'), body.has('image')]);
+
+  beforeEach(() => {
+    resetApiCallMock();
+    store = useRadioStore();
+  });
+
+  it('is kept when the server refuses the image, and says why it did', async () => {
+    // The refusal covers the whole request: every later edit carried the same
+    // image and was lost with it, the one sent on leaving included.
+    apiCall.post.mockImplementation(async (url, body) =>
+      (body.has('image') ? fail('Image too small', 400) : ok({ station: {} })));
+
+    const outcome = await store.saveStation({ name: 'FIP Jazz' }, image);
+
+    expect(sent()).toEqual([['FIP Jazz', true], ['FIP Jazz', false]]);
+    expect(outcome).toEqual({ success: true, imageRefusal: 'Image too small' });
+  });
+
+  it('does not blame the image for a refusal of the fields', async () => {
+    apiCall.post.mockResolvedValue(fail('Invalid URL', 400));
+
+    expect(await store.saveStation({ name: 'FIP' }, image)).toEqual({ success: false, imageRefusal: null });
+  });
+
+  it('keeps the image for the next save when the write itself failed', async () => {
+    apiCall.post.mockResolvedValue(fail('Disk full', 500));
+    const errorRef = { value: null };
+
+    expect(await store.saveStation({ name: 'FIP' }, image, { errorRef })).toEqual({ success: false, imageRefusal: null });
+    expect(sent()).toHaveLength(1);
+    expect(errorRef.value).toBe('Disk full');
+  });
+});

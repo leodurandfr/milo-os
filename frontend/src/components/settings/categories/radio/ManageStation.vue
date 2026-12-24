@@ -88,6 +88,7 @@
       <NoticeBox v-if="saveRefusal !== null" :detail="saveRefusal">
         {{ isEditMode ? t('settings.writeRefused') : t('radio.manageStation.addFailed') }}
       </NoticeBox>
+      <NoticeBox v-if="imageRefusal !== null" :detail="imageRefusal">{{ t('settings.writeRefused') }}</NoticeBox>
       <NoticeBox v-if="actionRefusal !== null" :detail="actionRefusal">{{ t('settings.actionFailed') }}</NoticeBox>
 
       <!-- Add mode: explicit "Create station" button. Edit mode auto-saves via watchers. -->
@@ -115,7 +116,6 @@ import ListItemButton from '@/components/ui/ListItemButton.vue';
 import SvgIcon from '@/components/ui/SvgIcon.vue';
 import LazyImage from '@/components/ui/LazyImage.vue';
 import { getFaviconUrl } from '@/utils/faviconUrl';
-import { apiCall } from '@/services/apiCall';
 import SectionCard from '@/components/ui/SectionCard.vue';
 import SettingItem from '@/components/settings/SettingItem.vue';
 import NoticeBox from '@/components/ui/NoticeBox.vue';
@@ -183,6 +183,8 @@ const currentImageUrl = ref('');
 const isSubmitting = ref(false);
 const errorMessage = ref('');
 const saveRefusal = ref(null);
+// Its own ref: it outlives the saves that follow, up to the next image picked.
+const imageRefusal = ref(null);
 
 const formData = reactive({
   name: '',
@@ -238,6 +240,7 @@ const countryCode = computed({
 function initializeForm() {
   selectedFile.value = null;
   imagePreview.value = null;
+  imageRefusal.value = null;
   currentImageUrl.value = '';
 
   if (props.station && isEditMode.value) {
@@ -296,33 +299,26 @@ async function saveEdit() {
   saveRefusal.value = null;
 
   try {
-    const formDataToSend = new FormData();
-    formDataToSend.append('station_id', props.station.id);
-    formDataToSend.append('name', formData.name.trim());
-    formDataToSend.append('url', formData.url.trim());
-    formDataToSend.append('country', countryNameForIso(formData.countrycode));
-    formDataToSend.append('countrycode', formData.countrycode);
-    formDataToSend.append('genre', formData.genre);
-    formDataToSend.append('codec', formData.codec);
-    formDataToSend.append('bitrate', parseInt(formData.bitrate, 10) || 0);
-    formDataToSend.append('remove_image', 'false');
-    formDataToSend.append('shazam_enabled', formData.shazam_enabled.toString());
-    if (selectedFile.value) {
-      formDataToSend.append('image', selectedFile.value);
-    }
+    const image = selectedFile.value;
+    // A failure sets saveRefusal.
+    const { imageRefusal: refused, favicon } = await radioStore.saveStation({
+      station_id: props.station.id,
+      name: formData.name.trim(),
+      url: formData.url.trim(),
+      country: countryNameForIso(formData.countrycode),
+      countrycode: formData.countrycode,
+      genre: formData.genre,
+      codec: formData.codec,
+      bitrate: parseInt(formData.bitrate, 10) || 0,
+      remove_image: 'false',
+      shazam_enabled: formData.shazam_enabled.toString(),
+    }, image, { errorRef: saveRefusal });
 
-    const result = await apiCall.post('/api/radio/favorites/modify-metadata', formDataToSend, {
-      category: 'radio',
-      message: 'Auto-save failed',
-      errorRef: saveRefusal,
-    });
-
-    // The route raises on failure, so result.ok is the whole verdict, and a
-    // failure has set saveRefusal.
-    if (result.ok && selectedFile.value && result.data.station?.favicon) {
-      // After an image upload, swap the local preview for the server-side URL
-      // so subsequent saves don't re-upload the same file.
-      currentImageUrl.value = result.data.station.favicon;
+    // The image is settled, uploaded or refused: the preview gives way to the
+    // server's, and the next saves do not send it again. Not one picked since.
+    if ((favicon || refused !== null) && selectedFile.value === image) {
+      if (favicon) currentImageUrl.value = favicon;
+      imageRefusal.value = refused;
       selectedFile.value = null;
       imagePreview.value = null;
     }
@@ -389,6 +385,7 @@ function handleFileSelect(event) {
 
   selectedFile.value = file;
   errorMessage.value = '';
+  imageRefusal.value = null;
 
   const reader = new FileReader();
   reader.onload = (e) => {

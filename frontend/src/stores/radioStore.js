@@ -457,6 +457,42 @@ export const useRadioStore = defineStore('radio', () => {
   /**
    * Remove a custom station
    */
+  /**
+   * Save a station's edit. `fields` go as they are; `image` is the one just
+   * picked, or null.
+   *
+   * The backend refuses the whole request over an image it cannot use (under
+   * 50 px, corrupted), so a refused one is sent again without it: the edit is
+   * saved, and `imageRefusal` says why the image was not. A second refusal is
+   * the fields' own, and the image is not to blame. Only on a 400: a 500 is the
+   * write failing, where the image is still good.
+   */
+  async function saveStation(fields, image, { errorRef } = {}) {
+    const send = (withImage, options) => {
+      const formData = new FormData();
+      for (const [name, value] of Object.entries(fields)) formData.append(name, value);
+      if (withImage) formData.append('image', image);
+      return apiCall.post('/api/radio/favorites/modify-metadata', formData, {
+        category: 'radio',
+        message: 'Auto-save failed',
+        ...options,
+      });
+    };
+
+    if (!image) return { success: (await send(false, { errorRef })).ok, imageRefusal: null };
+
+    const result = await send(true);
+    if (result.ok) {
+      return { success: true, imageRefusal: null, favicon: result.data.station?.favicon };
+    }
+    if (result.error?.status !== 400) {
+      if (errorRef) errorRef.value = result.error?.detail ?? null;
+      return { success: false, imageRefusal: null };
+    }
+    const { ok } = await send(false, { errorRef });
+    return { success: ok, imageRefusal: ok ? result.error.detail : null };
+  }
+
   async function removeCustomStation(stationId, { errorRef } = {}) {
     const result = await apiCall.delete(`/api/radio/custom/${stationId}`, {
       category: 'radio',
@@ -665,6 +701,7 @@ export const useRadioStore = defineStore('radio', () => {
     stopPlayback,
     toggleFavorite,
     addCustomStation,
+    saveStation,
     removeCustomStation,
     setLoading,
     leaveSearch,
