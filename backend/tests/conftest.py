@@ -15,7 +15,7 @@ from pathlib import Path
 
 import aiofiles.threadpool
 import pytest
-from unittest.mock import Mock, AsyncMock
+from unittest.mock import Mock, AsyncMock, patch
 from backend.config.constants import ERROR_LOG_FILE, MILO_DATA_DIR
 from backend.core.equalizer.camilladsp_client import CamillaDspError
 from typing import Any, Dict, List
@@ -70,6 +70,20 @@ def keep_the_suite_out_of_the_live_env_files(tmp_path_factory):
         mp.setattr(MacEnv, "PATH", str(tmp / "mac.env"))
         mp.setattr(SnapclientEnv, "PATH", str(tmp / "snapclient.env"))
         mp.setattr(ScreenController, "KIOSK_ENV_PATH", str(tmp / "kiosk.env"))
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def a_host_that_is_no_ab_unit(tmp_path_factory):
+    """No system epoch, as on a CI runner, whatever this host's /etc/milo says.
+
+    On a unit it names the system that runs, and every release the update tests
+    build is then refused as made for an older one: fifty failures that hide a
+    real one. A test that needs an epoch patches the path itself."""
+    from backend.core.updates import version
+
+    absent = tmp_path_factory.mktemp("no-epoch") / "system-epoch"
+    with patch.object(version, "SYSTEM_EPOCH_PATH", absent):
         yield
 
 
