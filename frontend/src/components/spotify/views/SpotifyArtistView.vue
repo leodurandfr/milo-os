@@ -203,10 +203,8 @@ function load() {
 
 onBeforeUnmount(() => controller?.abort());
 
-// The store forgot the page (another language): asked again in this one.
-watch(() => store.artists[props.uri], (now, before) => {
-  if (before && !now) load();
-});
+// The store forgot every page (another language), the one on its way included.
+watch(() => store.artistsGeneration, load);
 
 load();
 </script>

@@ -233,6 +233,23 @@ describe('spotifyStore', () => {
     i18n.currentLanguage.value = 'english';
   });
 
+  it('drops a home asked in the language the interface left, and asks again', async () => {
+    publish({ details: details() });
+    const answers = [];
+    apiCall.get.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    i18n.currentLanguage.value = 'french';
+    const first = store.loadHome();
+
+    i18n.currentLanguage.value = 'portuguese';
+    await vi.waitFor(() => expect(homeLocales()).toEqual(['fr', 'pt-PT']));
+    answers[0](ok({ ...HOME, shelves: ['en français'] }));
+    await first;
+    expect(store.home).toBeNull();
+    answers[1](ok(HOME));
+    await vi.waitFor(() => expect(store.home).toEqual(HOME));
+    i18n.currentLanguage.value = 'english';
+  });
+
   it("asks a track's radio once for two presses, and again after a failure", async () => {
     // Every ⋯ press asks before its menu opens: a second press must wait on the
     // first request, and a failed one must not leave the radio out for good.

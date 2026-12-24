@@ -96,7 +96,7 @@ export const useSpotifyStore = defineStore('spotify', () => {
   const homeLoading = ref(false);
   // 'not_signed_in' | 'unavailable' | null
   const homeError = ref(null);
-  // Moved by a change of account: a home asked before it is the last one's.
+  // Moved by a change of account or language: a home asked before it is the last one's.
   let homeGeneration = 0;
   // The account the home was read for, and when: it outlives a stop of the
   // source, so opening Spotify again shows it at once instead of waiting
@@ -187,12 +187,13 @@ export const useSpotifyStore = defineStore('spotify', () => {
   const artistErrors = ref({});
   let artistsLoading = new Set();
   // Moved by a change of account or language: an answer asked before it is
-  // the last one's, and dropped.
-  let artistsGeneration = 0;
+  // the last one's, and dropped. The pages on screen ask again when it moves,
+  // the one still waiting for its first answer included.
+  const artistsGeneration = ref(0);
 
   async function loadArtist(uri, { force = false } = {}) {
     if (artistsLoading.has(uri) || (artists.value[uri] && !force)) return;
-    const generation = artistsGeneration;
+    const generation = artistsGeneration.value;
     artistsLoading.add(uri);
     const result = await apiCall.get(`${BASE}/artists/${encodeURIComponent(uri)}`, {
       // Spotify titles the page's sections in the language asked for.
@@ -201,7 +202,7 @@ export const useSpotifyStore = defineStore('spotify', () => {
       message: 'Error loading a Spotify artist',
       logLevel: 'warn',
     });
-    if (generation !== artistsGeneration) return;
+    if (generation !== artistsGeneration.value) return;
     artistsLoading.delete(uri);
     if (!result.ok) {
       artistErrors.value = {
@@ -217,10 +218,10 @@ export const useSpotifyStore = defineStore('spotify', () => {
 
   // Every artist page asked so far is forgotten; the one on screen asks again.
   function forgetArtists() {
-    artistsGeneration += 1;
     artistsLoading = new Set();
     artists.value = {};
     artistErrors.value = {};
+    artistsGeneration.value += 1;
   }
 
   // =========================================================================
@@ -591,11 +592,15 @@ export const useSpotifyStore = defineStore('spotify', () => {
   // in the last one.
   // A home kept across a stop is only marked stale: with no account signed in
   // there is no daemon to ask, and the next sign-in reads it again.
+  // Synchronous, so a read asked right after the change is already in it.
   watch(i18n.currentLanguage, () => {
-    if (home.value && account.value) loadHome({ force: true });
-    else homeReadAt = 0;
+    if ((home.value || homeLoading.value) && account.value) {
+      homeGeneration += 1;
+      homeLoading.value = false;
+      loadHome({ force: true });
+    } else homeReadAt = 0;
     forgetArtists();
-  });
+  }, { flush: 'sync' });
 
   // =========================================================================
   // COMMANDS
@@ -628,7 +633,7 @@ export const useSpotifyStore = defineStore('spotify', () => {
     // contexts
     contexts, contextErrors, loadContext,
     // artists
-    artists, artistErrors, loadArtist,
+    artists, artistErrors, artistsGeneration, loadArtist,
     // search
     searchTerm, searchResults, searchLoading, hasSearched, lastSearchTerm, searchError, searchEmpty,
     completions, search, suggest, dropCompletions, clearSearch,
