@@ -39,6 +39,8 @@ class _Host:
 
     def __init__(self, files):
         self.files = files
+        # The most bytes one read returns: what has arrived, not what was asked.
+        self.piece = 1 << 20
 
     def session(self, *args, **kwargs):
         host = self
@@ -54,9 +56,10 @@ class _Host:
 
                 class _Content:
                     async def read(self, n):
-                        return body[:n]
+                        return body[:min(n, host.piece)]
 
                     async def iter_chunked(self, size):
+                        size = min(size, host.piece)
                         for start in range(0, len(body), size):
                             yield body[start:start + size]
 
@@ -225,6 +228,31 @@ def test_an_order_from_another_host_than_the_release_host_is_refused(unit):
     order["manifest_url"] = "http://192.168.1.10/milo-release-v0.2.0.manifest"
     with pytest.raises(su.Refused, match="not a release asset"):
         unit.service.start(order)
+
+
+@pytest.mark.asyncio
+async def test_a_manifest_that_arrives_in_pieces_is_read_whole(unit):
+    """Half a manifest does not verify: the release was refused as unsigned."""
+    unit.publish(3)
+    unit.host.piece = 100
+
+    await unit.run(unit.order())
+
+    assert unit.last() is None
+    assert unit.helper[-1] == ("tryboot",)
+
+
+@pytest.mark.asyncio
+async def test_a_reboot_that_kills_its_own_helper_keeps_the_trial_open(unit):
+    """The reboot can end the helper before it exits. Read as a refusal, it
+    closed the journal, and the new system could never commit."""
+    unit.publish(3)
+    unit.helper_code["tryboot"] = -15
+
+    await unit.run(unit.order())
+
+    assert unit.journal()["step"] == "trial"
+    assert unit.last() is None
 
 
 @pytest.mark.asyncio

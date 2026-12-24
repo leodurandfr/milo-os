@@ -255,7 +255,10 @@ class SystemUpdateService:
         )
         out, _ = await proc.communicate()
         code, output = proc.returncode, out.decode(errors="replace")
-        if code != 0:
+        # Below 0, a signal: the reboot it asked for ended it first. The journal
+        # stays, or the new slot could not commit; if this boot goes on after
+        # all, settle() says so at the app's next start.
+        if code > 0:
             # The slot is written and stays so; nothing boots it.
             raise_detail = f"the reboot into the new system was refused: {_last_line(output) or output}"
             logger.error(raise_detail)
@@ -268,9 +271,13 @@ class SystemUpdateService:
         async with session.get(url) as response:
             if response.status != 200:
                 raise Refused(f"{url.rsplit('/', 1)[-1]}: HTTP {response.status}")
-            body = await response.content.read(64 * 1024 + 1)
-            if len(body) > 64 * 1024:
-                raise Refused(f"{url.rsplit('/', 1)[-1]} is larger than a manifest")
+            # To its end: one read() returns what has arrived, and half a
+            # manifest does not verify.
+            body = b""
+            async for chunk in response.content.iter_chunked(8192):
+                body += chunk
+                if len(body) > 64 * 1024:
+                    raise Refused(f"{url.rsplit('/', 1)[-1]} is larger than a manifest")
             return body
 
     @staticmethod
