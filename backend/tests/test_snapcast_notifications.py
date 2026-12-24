@@ -32,6 +32,7 @@ from backend.tests.conftest import drain_background_tasks
 from backend.tests.snapserver_world import BUREAU, CANAPE, CLIENT_IPS, FakeSnapserver
 from backend.config.constants import DEFAULT_VOLUME_DB
 from backend.core.multiroom.client_registry import ClientRegistryService
+from backend.core.multiroom.models import RegistryEventType
 from backend.core.multiroom.websocket import SnapcastWebSocketService
 from backend.core.multiroom.snapcast import SnapcastRequestError, SnapcastService
 
@@ -145,6 +146,27 @@ class TestNotificationDispatch:
         assert client is not None, "the frame never reached _handle_client_connect"
         assert client.name == "Kitchen"
         assert client.ip == IP
+
+    async def test_a_client_back_before_it_was_missed_is_announced_again(self, ws_service, registry):
+        """A power cut closes no socket: the registry holds the client online
+        until the sweep. Back before it, the client is admitted again, and
+        CLIENT_CONNECTED is what drains the crossover changes queued while it
+        did not answer. Unannounced, it plays on without its bass."""
+        await registry.register_client(MAC, "Kitchen", IP, host=HOST)
+        await registry.set_client_online(MAC, True)
+        announced = []
+
+        async def listen(event_type, data):
+            if event_type == RegistryEventType.CLIENT_CONNECTED:
+                announced.append(data["mac_id"])
+
+        registry.subscribe(listen)
+
+        await ws_service._handle_message(_frame("Client.OnConnect", _client_params()))
+        await drain_background_tasks()
+
+        assert announced == [MAC]
+        assert registry.get_client(MAC).online is True
 
     async def test_a_disconnect_frame_takes_the_client_offline(self, ws_service, registry):
         """Without it a speaker that is gone keeps offering controls in the UI."""

@@ -841,6 +841,14 @@ class SnapcastWebSocketService:
         self.logger.debug(f"[{time.time():.3f}] CLIENT_CONNECT: New client {client_id} (mac_id: {mac_id}){local_marker}")
         self.logger.debug(f"  - Name: {client_name}, Host: {client_host}, IP: {client_ip}")
 
+        # A new connection proves the old one ended, even one snapserver never saw
+        # close (a power cut, for up to LAST_SEEN_FRESHNESS_S + a sweep). Left
+        # online, the admission's flip would announce nothing, and what was
+        # queued while the client did not answer drains on that announcement
+        # alone: a highpass turned off meanwhile stayed on.
+        if self.registry and mac_id not in self._syncing_mac_ids:
+            await self.registry.set_client_online(mac_id, False)
+
         # Register client (but don't set online yet — the sync does that once the
         # hardware confirmed).
         await self._register_snapclient(
