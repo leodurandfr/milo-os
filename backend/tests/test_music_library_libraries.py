@@ -235,3 +235,21 @@ class TestARetryThatLandsIsAnnounced:
             announced.assert_not_awaited()
         finally:
             await service.cleanup()
+
+
+class TestTheLastSpaceIsRemoved:
+
+    async def test_its_library_goes_with_it(self, service, admin):
+        """Its rows stayed in Navidrome's index until another space was added."""
+        admin.list_libraries = AsyncMock(side_effect=[[{"id": 7, "path": NAS, "name": "NAS"}], []])
+
+        assert await service.reconcile({}, set(), removed=True) is True
+        admin.delete_library.assert_awaited_once_with(7)
+
+    async def test_an_empty_set_nobody_asked_for_deletes_nothing(self, service, admin):
+        """The storage list set aside as unreadable reads the same: a wrong
+        deletion costs a full re-index."""
+        admin.list_libraries = AsyncMock(return_value=[{"id": 7, "path": NAS, "name": "NAS"}])
+
+        await service.reconcile({}, set())
+        admin.delete_library.assert_not_awaited()

@@ -52,7 +52,9 @@ class ShareLoginNeedsPassword(Exception):
 # answer, milo-mount refuses after its reachability probe (a few seconds) and
 # never creates the mountpoint: an empty one is a library Navidrome marks
 # missing, and these attempts never end while the NAS stays away.
-_SHARE_REMOUNT_RETRY_DELAYS_S = (15, 30, 60)
+# The first retry is short: at most boots the first attempt runs before the
+# network answers, and the link comes up within seconds.
+_SHARE_REMOUNT_RETRY_DELAYS_S = (4, 15, 30, 60)
 _SHARE_REMOUNT_PLATEAU_S = 300
 
 # The periodic rescan, the backstop behind every scan Milō asks for on an event
@@ -279,7 +281,8 @@ class NetworkShareService:
         plateau, until every configured share is mounted, so a NAS that comes
         back late reconnects without a manual re-save. Every pass reads the
         config again, so a share removed or mounted by an edit in the meantime
-        drops out. One warning when the ramp ends; past it, failures are quiet.
+        drops out. One warning when the ramp ends; past it, failures are quiet,
+        and so is the boot's first attempt, which may only be ahead of the network.
         Each successful mount triggers a Navidrome rescan via mount_share.
         """
         ramp = _SHARE_REMOUNT_RETRY_DELAYS_S
@@ -298,8 +301,8 @@ class NetworkShareService:
                         attempt = 0
                         continue
                     attempt += 1
+                quiet = first or attempt > len(ramp)
                 first = False
-                quiet = attempt > len(ramp)
                 try:
                     pending = await self._remount_pass(quiet=quiet)
                 except Exception as e:
@@ -933,7 +936,7 @@ class NetworkShareService:
     # WRITES
     # =========================================================================
 
-    async def _sync_libraries(self) -> None:
+    async def _sync_libraries(self, removed: bool = False) -> None:
         """Bring Navidrome's libraries in line with the storage spaces there are.
 
         The hook StorageManager calls after every mount and unmount, and the one
@@ -951,6 +954,7 @@ class NetworkShareService:
         await self._libraries.reconcile(
             {entry["mountpoint"]: entry["name"] for entry in entries},
             {entry["mountpoint"] for entry in entries if entry["mounted"]},
+            removed=removed,
         )
         # A mount change is a catalog change: a key that just appeared (or left)
         # invalidates the per-storage album lists cached for the grid, and with
@@ -992,7 +996,7 @@ class NetworkShareService:
             return False
         if not await self._data.forget_usb(uuid):
             return False
-        await self._sync_libraries()
+        await self._sync_libraries(removed=True)
         self._on_catalog_changed()
         return True
 
@@ -1105,7 +1109,7 @@ class NetworkShareService:
             # The unmount's own sync still saw the share in the config (config
             # is dropped after, so a failed unmount can't orphan it); this is the
             # pass that actually retires its library.
-            await self._sync_libraries()
+            await self._sync_libraries(removed=True)
             self._on_catalog_changed()
             return True
 

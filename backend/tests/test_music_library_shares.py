@@ -273,9 +273,10 @@ class TestBootRemountRetry:
 
     @pytest.mark.asyncio
     async def test_only_the_plateau_attempts_are_quiet(self, remounting):
-        """milo-mount's failure is an error, which reaches every screen's
-        banner. Past the ramp a NAS that stays away would raise one every five
-        minutes for as long as it is off, so those attempts ask for quiet."""
+        """milo-mount's failure is an error in errors.log. Past the ramp a NAS
+        that stays away would write one every five minutes for as long as it is
+        off, and at boot the first attempt usually runs before the network
+        answers: both ask for quiet."""
         remounting._storage.mount_share = remounting.answering(
             None, None, None, None, None, "/media/milo/a"
         )
@@ -290,7 +291,7 @@ class TestBootRemountRetry:
         assert [
             c.kwargs.get("quiet", False)
             for c in remounting._storage.mount_share.await_args_list
-        ] == [False, False, False, False, True, True]
+        ] == [True, False, False, False, True, True]
 
     @pytest.mark.asyncio
     async def test_try_mount_is_fail_open(self, shares):
@@ -597,6 +598,7 @@ class TestUnmountRunsNoScan:
         share would keep its library, and with it every track it indexed."""
         await removable.remove("nas")
 
+        assert removable._libraries.reconcile.await_args.kwargs == {"removed": True}
         removable._libraries.reconcile.assert_awaited_once()
         assert "/media/milo/nas" not in removable._libraries.reconcile.await_args[0][0]
 
@@ -712,7 +714,7 @@ class TestBoot:
 
         await bootable.initialize()
 
-        bootable._libraries.reconcile.assert_awaited_once_with({}, set())
+        bootable._libraries.reconcile.assert_awaited_once_with({}, set(), removed=False)
 
     @pytest.mark.asyncio
     async def test_boot_starts_both_watchers(self, bootable):
@@ -1543,7 +1545,7 @@ class TestUsbWrites:
         keys._data.forget_usb = AsyncMock(return_value=True)
 
         assert await keys.forget_usb("AAAA") is True
-        keys._libraries.reconcile.assert_awaited_once_with({}, set())
+        keys._libraries.reconcile.assert_awaited_once_with({}, set(), removed=True)
         keys._on_catalog_changed.assert_called()
 
 

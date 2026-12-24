@@ -85,6 +85,8 @@ class NavidromeLibraryService:
         # Of those, the ones whose directory is there right now. Only these can
         # be created; the rest are kept, renamed and never asked for.
         self._mounted: Set[str] = set()
+        # An empty desired set is the owner's doing, not an unread config.
+        self._emptied = False
         # Library ids the service account is known to have been granted. Kept so
         # a grant that failed is retried even once nothing else needs changing.
         self._granted: set = set()
@@ -160,7 +162,9 @@ class NavidromeLibraryService:
     # RECONCILE
     # =========================================================================
 
-    async def reconcile(self, desired: Dict[str, str], mounted: Set[str]) -> bool:
+    async def reconcile(
+        self, desired: Dict[str, str], mounted: Set[str], *, removed: bool = False
+    ) -> bool:
         """Converge Navidrome's libraries on ``desired`` (mountpoint → name).
 
         ``mounted`` is the subset of those paths whose directory exists right
@@ -169,6 +173,9 @@ class NavidromeLibraryService:
         see. Both are held for the retry loop, so a key plugged in while a
         reconcile was failing is picked up on the next pass.
 
+        ``removed`` says the owner just removed a storage space: only then does
+        an empty ``desired`` mean there is none left, and the last library goes.
+
         Returns True when the two sets match afterwards. On failure a bounded
         retry is scheduled and False returned — never raises, so a mount path can
         call it inline.
@@ -176,6 +183,7 @@ class NavidromeLibraryService:
         async with self._lock:
             self._desired = dict(desired)
             self._mounted = set(mounted)
+            self._emptied = removed and not desired
             ok = await self._converge()
         if not ok:
             self._schedule_retry()
@@ -196,10 +204,10 @@ class NavidromeLibraryService:
         by_path = {lib.get("path"): lib for lib in existing if lib.get("path")}
         changed = False
 
-        # Deletions are skipped entirely while nothing is mounted: an empty
-        # desired set is far more likely to mean "storage not up yet" than "the
-        # user removed everything", and a wrong deletion costs a full re-index.
-        if desired:
+        # Nothing desired deletes nothing unless the owner just removed the last
+        # storage space: the storage file set aside as unreadable gives the same
+        # empty set, and a wrong deletion costs a full re-index.
+        if desired or self._emptied:
             for path, lib in by_path.items():
                 if path in desired or not self._is_managed(path):
                     continue
