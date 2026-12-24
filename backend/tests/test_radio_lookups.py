@@ -325,6 +325,14 @@ class TestImageUpload:
             await images.validate_and_save_image(_png(size=(32, 32)), "s.png")
 
     @pytest.mark.asyncio
+    async def test_an_image_that_would_fill_the_memory_is_refused(self, images):
+        """A few KB of flat PNG can unpack to hundreds of MB."""
+        body = io.BytesIO()
+        Image.new("1", (8000, 8000)).save(body, format="PNG")
+        with pytest.raises(StationRefused, match="too large"):
+            await images.validate_and_save_image(body.getvalue(), "s.png")
+
+    @pytest.mark.asyncio
     async def test_a_large_image_is_scaled_down_rather_than_refused(self, images):
         """A phone photo is 4000 px wide. Storing it whole is megabytes per
         station on a Pi's SD card, re-decoded on every list render."""

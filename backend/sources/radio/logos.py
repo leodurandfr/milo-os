@@ -84,6 +84,9 @@ MAX_RETRY_AFTER_S = 2
 MAX_BYTES = ImageManager.MAX_FILE_SIZE_BYTES
 # Below this a logo upscales into a smear; the generated avatar reads better.
 MIN_LOGO_PX = 48
+# What a decode may cost in memory, two at once in a backend capped at 512 MB:
+# a flat 13000x13000 PNG weighs 500 KB and decodes to 676 MB.
+MAX_LOGO_PIXELS = 25_000_000
 # Decodes, resizes and encodes (or renders an SVG) at once. A search page opens ~40 uncached logos
 # together; unbounded, that is every core of the Pi busy with PIL while the
 # multiroom stream needs it.
@@ -379,6 +382,8 @@ def _process(body: bytes) -> Optional[bytes]:
     """
     try:
         with Image.open(io.BytesIO(body)) as source:
+            if source.width * source.height > MAX_LOGO_PIXELS:
+                return None
             source.load()
             if min(source.size) < MIN_LOGO_PX:
                 return None

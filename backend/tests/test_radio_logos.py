@@ -478,6 +478,15 @@ class TestWhatIsALogo:
 
         assert await StationLogos().get(LOGO_URL, BROWSER) is None
 
+    async def test_an_image_that_would_fill_the_memory_is_not_decoded(self, fetches, public):
+        """A flat 13000 px PNG weighs 500 KB, passes the download cap and
+        decodes to more memory than the backend is allowed."""
+        body = io.BytesIO()
+        Image.new("1", (6000, 6000)).save(body, format="PNG")
+        fetches(_Resp(200, body.getvalue()))
+
+        assert await StationLogos().get(LOGO_URL, BROWSER) is None
+
     async def test_a_large_logo_is_bounded(self, fetches, public):
         fetches(_Resp(200, _png(2000, 2000)))
 

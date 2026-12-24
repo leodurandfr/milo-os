@@ -114,6 +114,9 @@ class ImageManager:
     MAX_FILE_SIZE_MB = 5
     MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
     MAX_DIMENSIONS = (1024, 1024)
+    # What one decode may cost in memory (4 bytes each): past any phone's
+    # default photo, far under a small file that unpacks to hundreds of MB.
+    MAX_PIXELS = 50_000_000
 
     def __init__(self):
         self.logger = logging.getLogger("source.radio.images")
@@ -175,6 +178,8 @@ class ImageManager:
         width, height = image.size
         if width < 50 or height < 50:
             raise StationRefused(f"Image too small ({width}x{height}). Minimum: 50x50px")
+        if width * height > self.MAX_PIXELS:
+            raise StationRefused(f"Image too large ({width}x{height})")
 
         try:
             image.thumbnail(self.MAX_DIMENSIONS, Image.Resampling.LANCZOS)
