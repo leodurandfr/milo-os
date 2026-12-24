@@ -1286,6 +1286,32 @@ describe('equalizerStore', () => {
       expect(equalizerStore.isPresetEdited).toBe(false);
     });
 
+    it('a mono the speaker refused shows what the record kept', async () => {
+      // The backend stores it, tells every screen, then answers 502: put back,
+      // this screen alone read "off" over a speaker about to go mono.
+      const remote = { mono: false };
+      answerTwoTargets({ remote });
+      await equalizerStore.loadStatus();
+      const put = holdNext('put');
+
+      const writing = equalizerStore.updateMono(true);
+      answerTwoTargets({ remote: { mono: true } });
+      put.answer(fail('speaker unreachable', 502));
+
+      expect(await writing).toBe(false);
+      expect(equalizerStore.mono).toBe(true);
+    });
+
+    it('a refused mono goes back when nothing can be read', async () => {
+      answerTwoTargets({ remote: { mono: false } });
+      await equalizerStore.loadStatus();
+      apiCall.get.mockResolvedValue(fail());
+      apiCall.put.mockResolvedValueOnce(fail());
+
+      expect(await equalizerStore.updateMono(true)).toBe(false);
+      expect(equalizerStore.mono).toBe(false);
+    });
+
     it('a refused mono answered after a tab switch restores nothing on the tab now shown', async () => {
       answerTwoTargets({ remote: { mono: true } });
       await equalizerStore.loadStatus();

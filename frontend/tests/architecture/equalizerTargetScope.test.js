@@ -193,14 +193,16 @@ describe('equalizerStore target scoping', () => {
       .filter(f => stripComments(f.body).includes('fetchTargetRecord('))
       .map(f => f.name);
 
-    // The one other reader is a refused effect write reading back what the
+    // The other readers are a refused effect or mono write reading back what the
     // target still holds (the view wrote the dragged value into the store before
-    // the write). It may take its own effect object and nothing else, through
+    // the write). Each may take its own field and nothing else, an effect through
     // loadStatus' merge, so the two cannot disagree about any other field.
-    expect(readers).toEqual(['fetchTargetRecord', 'loadStatus', '_updateEffect']);
-    const readBack = stripComments(FUNCTIONS.find(f => f.name === '_updateEffect').body);
-    expect([...readBack.matchAll(/\brecord\b[^\s;)]*/g)].map(m => m[0]))
-      .toEqual(['record', 'record?.[name]', 'record[name]']);
+    expect(readers).toEqual(['fetchTargetRecord', 'loadStatus', '_updateEffect', 'updateMono']);
+    const readBack = (name) => [
+      ...stripComments(FUNCTIONS.find(f => f.name === name).body).matchAll(/\brecord\b[^\s;)]*/g),
+    ].map(m => m[0]);
+    expect(readBack('_updateEffect')).toEqual(['record', 'record?.[name]', 'record[name]']);
+    expect(readBack('updateMono')).toEqual(['record', 'record?.mono']);
   });
 
   it('the pattern catches the shapes it exists for', () => {

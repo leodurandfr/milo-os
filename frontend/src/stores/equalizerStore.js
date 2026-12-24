@@ -766,10 +766,13 @@ export const useEqualizerStore = defineStore('equalizer', () => {
     });
     write.settle(result.ok);
     if (result.ok) return true;
-    // Restored only on the view it was taken from: elsewhere `previous` is
-    // another target's value, or one a later toggle the target took has
-    // already replaced.
-    if (write.current()) mono.value = previous;
+    // Only on the view it was taken from: elsewhere `previous` is another
+    // target's value, or one a later toggle the target took has already
+    // replaced. Read back as _updateEffect does: a satellite that did not take
+    // it leaves the new value in the record, resent when it answers again.
+    if (!write.current()) return false;
+    const record = await fetchTargetRecord();
+    if (write.current()) mono.value = record?.mono ?? previous;
     return false;
   }
 
