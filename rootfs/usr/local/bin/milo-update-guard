@@ -48,6 +48,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # Held equal to backend/core/updates/milo_journal.py by
@@ -452,18 +453,30 @@ def _step_data(journal: dict) -> None:
     _say(f"{restored} data file(s) put back")
 
 
+def _run_root(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
+    """A `sudo -n` command, waited for at most `timeout` seconds and never signalled.
+
+    sudo runs as root, so the kill `subprocess.run` answers a timeout with is
+    refused (EPERM) and it then waits for the end anyway. Past the limit the
+    command goes on, until systemd ends this start's processes; its output is a
+    file, since a pipe closed on it would kill it at its next line."""
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as out:
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
+                                stdout=out, stderr=subprocess.STDOUT)
+        code = proc.wait(timeout=timeout)
+        out.seek(0)
+        return subprocess.CompletedProcess(argv, code, out.read(), "")
+
+
 def _step_system_files(journal: dict) -> None:
     # Files the new release added stay: this installs the previous release's
     # set over them, it removes nothing.
     try:
-        result = subprocess.run(
-            ["sudo", "-n", DEPLOY_UPDATE, "sync-system-files"],
-            capture_output=True, text=True, timeout=DEPLOY_TIMEOUT_S, check=False,
-        )
+        result = _run_root(["sudo", "-n", DEPLOY_UPDATE, "sync-system-files"], timeout=DEPLOY_TIMEOUT_S)
     except subprocess.TimeoutExpired as e:
         raise StepFailed(f"sync-system-files still running after {DEPLOY_TIMEOUT_S} s") from e
     if result.returncode != 0:
-        why = _last_line(result.stderr) or _last_line(result.stdout) or f"exit code {result.returncode}"
+        why = _last_line(result.stdout) or f"exit code {result.returncode}"
         raise StepFailed(f"sync-system-files: {why}")
     _say(f"system files: {_last_line(result.stdout) or 'synced'}")
 
@@ -704,13 +717,12 @@ def _fall_back(reason: str) -> int:
     _error(f"{reason}: rebooting into the previous system")
     os.sync()
     try:
-        result = subprocess.run(["sudo", "-n", "/usr/bin/systemctl", "reboot"],
-                                capture_output=True, text=True, timeout=30, check=False)
+        result = _run_root(["sudo", "-n", "/usr/bin/systemctl", "reboot"], timeout=30)
     except (OSError, subprocess.TimeoutExpired) as e:
         _error(f"the reboot was refused: {type(e).__name__}: {e}")
         return 1
     if result.returncode != 0:
-        _error(f"the reboot was refused: {_last_line(result.stderr) or result.returncode}")
+        _error(f"the reboot was refused: {_last_line(result.stdout) or result.returncode}")
         return 1
     return 0
 
@@ -757,13 +769,12 @@ def _system_commit(journal: dict) -> int | None:
     # cut between the two leaves a slot that boots, on trial, which commits
     # again (the helper's write is idempotent).
     try:
-        result = subprocess.run(["sudo", "-n", SYSTEM_HELPER, "commit"],
-                                capture_output=True, text=True, timeout=DEPLOY_TIMEOUT_S, check=False)
+        result = _run_root(["sudo", "-n", SYSTEM_HELPER, "commit"], timeout=DEPLOY_TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired) as e:
         _error(f"the system {target} could not be made the one that boots: {type(e).__name__}: {e}")
         return 1
     if result.returncode != 0:
-        why = _last_line(result.stderr) or f"exit code {result.returncode}"
+        why = _last_line(result.stdout) or f"exit code {result.returncode}"
         _error(f"the system {target} could not be made the one that boots: {why}")
         return 1
     return None

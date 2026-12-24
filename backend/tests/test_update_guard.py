@@ -16,8 +16,10 @@ real sudo, whose grant would install system files as root.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -39,6 +41,7 @@ JOURNAL_LINES = [
 GIT = shutil.which("git")
 CAT = shutil.which("cat")
 RM = shutil.which("rm")
+SLEEP = shutil.which("sleep")
 
 pytestmark = pytest.mark.skipif(os.geteuid() == 0, reason="the guard refuses to run as root")
 
@@ -953,3 +956,29 @@ def test_a_committed_slot_whose_journal_cannot_be_written_never_reboots(server, 
     assert server.calls_to("sudo") == []
     assert restore.returncode == 1 and "a reboot would come back to it" in restore.stderr
     assert server.journal()[mj.KEY_STEP] == mj.TRIAL_STEP
+
+
+def test_a_system_files_restore_past_its_limit_is_left_running_and_said(server, tmp_path):
+    """sudo runs as root and cannot be killed by this account: the limit raised
+    a PermissionError after the full wait, and closing the pipe killed the
+    root helper at its next line, its files half installed."""
+    slow = tmp_path / "milo-update-guard"
+    text, count = re.subn(r"^DEPLOY_TIMEOUT_S = \d+$", "DEPLOY_TIMEOUT_S = 1", GUARD.read_text(), flags=re.M)
+    assert count == 1
+    slow.write_text(text)
+    slow.chmod(0o755)
+    done = server.calls / "sudo.done"
+    server._stub("sudo", f'"{SLEEP}" 2\necho installed\necho finished > "{done}"\n')
+    server.on_trial()
+    for _ in range(2):
+        server.guard("start")
+
+    subprocess.run([str(slow), "start"], env=server.env, capture_output=True, text=True, timeout=60, check=False)
+
+    outcome = json.loads((server.state / mj.LAST_UPDATE_NAME).read_text())
+    assert outcome["outcome"] == "rollback_failed"
+    assert "still running after 1 s" in json.dumps(outcome)
+    deadline = time.monotonic() + 20
+    while not done.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert done.exists(), "the helper was cut before its end"
