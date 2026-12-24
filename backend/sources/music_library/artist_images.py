@@ -311,6 +311,9 @@ class ArtistImageService:
             return None
 
         async with self._lock:
+            # Again: a search ahead of this one in the queue may have failed.
+            if time.monotonic() < self._backoff_until:
+                return None
             await self._space_out()
             try:
                 timeout = aiohttp.ClientTimeout(total=_HTTP_TIMEOUT)

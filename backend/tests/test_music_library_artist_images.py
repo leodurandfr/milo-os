@@ -214,6 +214,23 @@ class TestBackoff:
         assert svc._missing == set()
 
 
+    async def test_one_failure_parks_the_searches_already_waiting(self, monkeypatch, tmp_path):
+        """The Artists tab starts dozens at once, each waiting its turn: they had
+        read the pause before it was set, and each one paid its own timeout."""
+        monkeypatch.setattr(
+            "backend.sources.music_library.artist_images.ARTIST_IMAGES_DIR", tmp_path
+        )
+        svc = ArtistImageService(get_client=lambda: asyncio.sleep(0, result=None))
+        monkeypatch.setattr(svc, "_space_out", lambda: asyncio.sleep(0))
+        session = FakeSession([{"error": {"code": 4}}] * 3)
+        install_session(monkeypatch, session)
+
+        photos = await asyncio.gather(*(svc.get_image(n) for n in ("Sade", "Nas", "Moussa")))
+
+        assert photos == [None, None, None]
+        assert session.calls == 1
+
+
 class TestServesFromDisk:
     async def test_a_resolved_photo_is_cached_and_not_searched_again(
         self, monkeypatch, service, tmp_path
