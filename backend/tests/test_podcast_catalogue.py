@@ -879,6 +879,31 @@ class TestMergingSubscriptions:
         assert await api.get_latest_episodes([]) == {"results": [], "total": 0}
         session.get.assert_not_called()
 
+    @pytest.mark.parametrize("encoding", ["gb2312", "shift_jis", "not-a-charset"])
+    async def test_a_feed_in_an_encoding_the_parser_lacks_costs_only_itself(self, api, encoding):
+        """expat raises ValueError or LookupError there, not ParseError: one
+        such subscription and the whole screen answered 500, every time."""
+        bodies = {
+            "111": _feed_bytes("a", "b", title="A"),
+            "222": f'<?xml version="1.0" encoding="{encoding}"?><rss><channel/></rss>'.encode(),
+        }
+
+        def _get(url, **kw):
+            if "itunes.apple.com/lookup" in url:
+                return _FakeResponse(200, text=json.dumps({"results": [
+                    {"collectionId": int(i), "feedUrl": f"https://cdn/{i}.xml"}
+                    for i in kw["params"]["id"].split(",")
+                ]}))
+            return _FakeResponse(200, body=bodies["111" if "/111." in url else "222"])
+
+        session = MagicMock(closed=False, get=MagicMock(side_effect=_get))
+        api.session = session
+        api.resolver.session = session
+
+        result = await api.get_latest_episodes(["111", "222"])
+
+        assert {e["guid"] for e in result["results"]} == {"a", "b"}
+
     async def test_every_feed_failing_is_reported_as_a_catalogue_outage(self, api):
         """One dead feed among several is not worth telling the user the
         catalogue is down; all of them is."""

@@ -773,9 +773,15 @@ class PodcastCatalog:
         # subscriptions screen stalls every other client for a second; and so
         # is the walk that weighs what is kept. On `_FEED_PARSER`, whose comment
         # says why it is one thread of its own.
-        kept, size = await asyncio.get_running_loop().run_in_executor(
-            _FEED_PARSER, _parse
-        )
+        try:
+            kept, size = await asyncio.get_running_loop().run_in_executor(
+                _FEED_PARSER, _parse
+            )
+        except Exception as exc:
+            # One publisher's feed must not take the others down with it: the
+            # latest episodes gather every subscription.
+            self.logger.error("Feed at %s could not be read: %s", feed_url, exc)
+            return _upstream_error(), 0
         if kept is None:
             self.logger.error("Feed at %s did not parse as a podcast", feed_url)
             return _upstream_error(), 0

@@ -126,8 +126,10 @@ def _text(parent, name: str, prefer_plain: bool = False) -> str:
 def _channel(raw: bytes):
     try:
         root = ElementTree.fromstring(raw)
-    except ElementTree.ParseError as exc:
-        logger.error("Feed is not well-formed XML: %s", exc)
+    except (ElementTree.ParseError, ValueError, LookupError) as exc:
+        # The last two are an encoding expat does not read (gb2312, shift_jis)
+        # and one no codec is named after.
+        logger.error("Feed is not XML that can be read: %s", exc)
         return None
     if _local(root.tag) == "channel":
         return root
