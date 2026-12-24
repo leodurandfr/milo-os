@@ -137,6 +137,9 @@ async function toggleLiked() {
     await store.setSongFavorite(id, on);
   }
   busy.value = false;
+  // A like knows a track's id, not its row: the page kept behind this window
+  // would count it and not list it.
+  if (on && store.likedSongsLoaded) store.loadLikedSongs({ force: true });
 }
 
 const modalRequestHeightDelta = inject('modalRequestHeightDelta', null);

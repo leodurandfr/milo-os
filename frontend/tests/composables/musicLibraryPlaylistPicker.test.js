@@ -21,6 +21,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { apiCall } from '@/services/apiCall';
 import { resetApiCallMock, ok, fail } from '../helpers/apiCallMock';
+import { useMusicLibraryStore } from '@/stores/musicLibraryStore';
 import AddToPlaylistModal from '@/components/music-library/AddToPlaylistModal.vue';
 import ListItemButton from '@/components/ui/ListItemButton.vue';
 import MessageContent from '@/components/ui/MessageContent.vue';
@@ -73,6 +74,29 @@ describe('Music Library playlist picker', () => {
     const [url, body] = apiCall.put.mock.calls.at(-1);
     expect(url).toBe(`/api/music-library/playlist/${PLAYLIST.id}`);
     expect(body).toEqual({ song_ids_to_add: ['second'] });
+  });
+
+  it('a like from the picker is listed in Liked Songs, not only counted', async () => {
+    // The Liked Songs page kept behind the picker draws its rows from what was
+    // read, and its count from the ids: one more was counted than listed.
+    const store = useMusicLibraryStore();
+    await store.loadLikedSongs();
+    const liked = { id: 'first', title: 'First' };
+    apiCall.post.mockResolvedValue(ok({ status: 'success' }));
+    apiCall.get.mockImplementation((url) => Promise.resolve(
+      ok(url.endsWith('/starred') ? { songs: [liked] } : { playlists: [PLAYLIST], playlist_ids: [] })));
+    wrapper = mount(AddToPlaylistModal, {
+      props: { isOpen: true, songIds: [liked.id] },
+      attachTo: document.body,
+      global: { directives: { press: {} } },
+    });
+    await flushPromises();
+
+    wrapper.findAllComponents(ListItemButton)[0].vm.$emit('click');
+    await flushPromises();
+
+    expect(store.likedSongs).toEqual([liked]);
+    expect(store.likedSongsCount).toBe(1);
   });
 
   it('reads the playlists again on Retry, not only the membership', async () => {
