@@ -40,8 +40,8 @@ MERGED_ID_PREFIX = "mdisc:"
 _MEMBER_SEP = "~"
 
 # The disc word for the marker tier (English + the French forms a NAS commonly
-# carries). Word-boundary anchored so it never fires mid-word.
-_DISC_WORD = r"(?:cd|disc|disque|disk)"
+# carries). Never after a letter: "LCD 1" is a title, not disc 1 of "L".
+_DISC_WORD = r"(?<![^\W\d_])(?:cd|disc|disque|disk)"
 # A base that is *only* a disc word ("CD 1" → base "CD") is degenerate — the title
 # carries no real album name — so it's left intact rather than collapsing unrelated
 # discs into a "CD"-named blob.

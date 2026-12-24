@@ -57,10 +57,16 @@ class TestParseDiscSuffix:
         "Greatest Hits Vol. 2",
         "Kill Bill Vol 1",
         "Part 2", "Chapter 1", "Book 2", "Live Pt. 2",
+        "Zodisc 1x", "LCD Soundsystem",
         "CD 1", "Disc 2",              # only-a-marker → base would be empty
     ])
     def test_no_disc_suffix(self, title):
         assert parse_disc_suffix(title).disc is None
+
+    def test_a_disc_word_ending_another_word_is_not_a_marker(self):
+        """'LCD 1' and 'LCD 2' were merged into one album named 'L'."""
+        assert parse_disc_suffix("LCD 1").base == "LCD"
+        assert parse_disc_suffix("LCD 1").tier != "marker"
 
     def test_only_marker_keeps_full_title(self):
         # "CD 1" must not collapse to an empty base (which would merge unrelated
