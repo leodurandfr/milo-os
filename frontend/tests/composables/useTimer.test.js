@@ -123,4 +123,19 @@ describe('useTimer', () => {
     timer.clear(id);
     expect(cb).toHaveBeenCalledTimes(1);
   });
+
+  it('arms nothing once its component is gone', () => {
+    // A settings page left while it awaited its first read then started its
+    // poll, on nobody's behalf, for as long as the tab stayed open.
+    const cb = vi.fn();
+    let timer;
+    mount(makeHost(() => { timer = useTimer(); })).unmount();
+
+    timer.clear(timer.setInterval(cb, 100));
+    timer.setInterval(cb, 100);
+    timer.setTimeout(cb, 100);
+    vi.advanceTimersByTime(1000);
+
+    expect(cb).not.toHaveBeenCalled();
+  });
 });

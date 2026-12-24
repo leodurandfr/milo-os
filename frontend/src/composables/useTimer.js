@@ -11,6 +11,9 @@
  * lifecycle (e.g. from a plain module init) — the handles would never
  * be cleared.
  *
+ * Past the unmount it arms nothing: a component left while it awaited its first
+ * read would otherwise start, after the cleanup, an interval nothing clears.
+ *
  * Usage:
  *   const timer = useTimer();
  *   const handle = timer.setTimeout(() => { ... }, 600);
@@ -24,8 +27,10 @@ import { onUnmounted } from 'vue';
 export function useTimer() {
   const timeouts = new Set();
   const intervals = new Set();
+  let disposed = false;
 
   function setTimeoutInternal(fn, delay) {
+    if (disposed) return null;
     const id = window.setTimeout(() => {
       timeouts.delete(id);
       fn();
@@ -35,6 +40,7 @@ export function useTimer() {
   }
 
   function setIntervalInternal(fn, delay) {
+    if (disposed) return null;
     const id = window.setInterval(fn, delay);
     intervals.add(id);
     return id;
@@ -58,7 +64,10 @@ export function useTimer() {
     intervals.clear();
   }
 
-  onUnmounted(clearAll);
+  onUnmounted(() => {
+    disposed = true;
+    clearAll();
+  });
 
   return {
     setTimeout: setTimeoutInternal,
