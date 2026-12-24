@@ -596,7 +596,13 @@ async def initialize_services() -> None:
     # This is also the boot's first read of settings.json, through the sync
     # reader — so an unreadable file is set aside here, and the env files are
     # derived from the defaults rather than from a shape nobody validated.
-    await routing_service.regenerate_env_files()
+    #
+    # A card that refuses the write must not cost the whole unit: without this,
+    # the backend never starts, and nothing is left to say why.
+    try:
+        await routing_service.regenerate_env_files()
+    except Exception as e:
+        logger.error(f"Env files not brought up to date, sources may start with their previous settings: {e}")
 
     # =========================================================================
     # STEP 4: Parallel async initialization

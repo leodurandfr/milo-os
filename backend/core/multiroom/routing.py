@@ -107,8 +107,12 @@ def _write_atomically(path: str, content: str, temp_path: str) -> None:
     Twin of ``shared/persistence.py::_write_bytes_atomically`` for the three plain-text
     env files, which carry no schema and cannot go through the versioned-JSON
     primitive. Every syscall runs on the same (worker) thread — see
-    :func:`_atomic_write`.
+    :func:`_atomic_write`. A file that already holds the content is left alone:
+    that is nearly every boot, and a card gone read-only then changes nothing.
     """
+    with contextlib.suppress(OSError, UnicodeDecodeError), open(path) as f:
+        if f.read() == content:
+            return
     try:
         with open(temp_path, "w") as f:
             f.write(content)
@@ -907,23 +911,27 @@ class AudioRoutingService:
         - Multiroom-only transitions still call `RoutingEnv.regenerate(enabled)`
           directly from `_apply_transition` (targeted single-file write —
           mac.env / snapclient.env are unchanged by a mode toggle).
+
+        Raises the first failure, once each file was tried.
         """
-        if not self.settings_service:
-            await RoutingEnv.regenerate(False)
-            await MacEnv.regenerate(None)
-            await SnapclientEnv.regenerate(None, None)
-            return
+        multiroom, mac_config, buffer_time, fragments = False, None, None, None
+        if self.settings_service:
+            multiroom = self._to_bool(
+                self.settings_service.get_setting_sync('routing.multiroom_enabled')
+            )
+            mac_config = self.settings_service.get_setting_sync('mac')
+            buffer_time = self.settings_service.get_setting_sync('multiroom.snapclient_buffer_time')
+            fragments = self.settings_service.get_setting_sync('multiroom.snapclient_fragments')
 
-        multiroom = self._to_bool(
-            self.settings_service.get_setting_sync('routing.multiroom_enabled')
+        outcomes = await asyncio.gather(
+            RoutingEnv.regenerate(multiroom),
+            MacEnv.regenerate(mac_config),
+            SnapclientEnv.regenerate(buffer_time, fragments),
+            return_exceptions=True,
         )
-        mac_config = self.settings_service.get_setting_sync('mac')
-        buffer_time = self.settings_service.get_setting_sync('multiroom.snapclient_buffer_time')
-        fragments = self.settings_service.get_setting_sync('multiroom.snapclient_fragments')
-
-        await RoutingEnv.regenerate(multiroom)
-        await MacEnv.regenerate(mac_config)
-        await SnapclientEnv.regenerate(buffer_time, fragments)
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException):
+                raise outcome
 
     async def _wait_snapserver_ready(self, timeout: float = 10.0) -> bool:
         """Wait for snapserver's JSON-RPC to answer (real-condition, wall-clock).

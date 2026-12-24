@@ -347,6 +347,17 @@ class TestEnvFilesBeforeAnything:
 
         assert order[0] == "env"
 
+    async def test_env_files_that_cannot_be_written_do_not_stop_the_start(self, registry):
+        """A data partition full or gone read-only: the backend raised there at
+        every start, and the unit had no screen left to say why."""
+        registry["audio_routing_service"].regenerate_env_files = AsyncMock(
+            side_effect=RuntimeError("Failed to write mac.env")
+        )
+
+        await _run_init(registry)
+
+        registry["audio_routing_service"].initialize.assert_awaited_once()
+
 
 class TestAsyncInit:
     """STEP 4 — the parallel gather, and what it does with what comes back."""

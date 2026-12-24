@@ -413,3 +413,42 @@ class TestRegenerateEnvFilesBootstrap:
         assert "MILO_MODE=direct" in _read(env_paths["routing"])
         assert os.path.exists(env_paths["mac"])
         assert os.path.exists(env_paths["snapclient"])
+
+
+class TestACardThatRefusesWrites:
+    """A data partition full or gone read-only, met at every start."""
+
+    @pytest.fixture
+    def service(self, env_paths):
+        from backend.core.multiroom import AudioRoutingService
+        return AudioRoutingService(settings_service=None)
+
+    @staticmethod
+    def _refuse(monkeypatch, *names):
+        real = os.replace
+
+        def replace(src, dst):
+            if os.path.basename(dst) in names:
+                raise OSError(30, "Read-only file system")
+            return real(src, dst)
+
+        monkeypatch.setattr("backend.core.multiroom.routing.os.replace", replace)
+
+    async def test_files_that_already_say_it_are_not_written_again(self, service, monkeypatch):
+        await service.regenerate_env_files()
+        monkeypatch.delenv("MILO_MODE", raising=False)
+        self._refuse(monkeypatch, "routing.env", "mac.env", "snapclient.env")
+
+        await service.regenerate_env_files()
+
+        # In-process ALSA resolution reads it, written or not.
+        assert os.environ["MILO_MODE"] == "direct"
+
+    async def test_one_file_refused_does_not_cost_the_two_others(self, service, env_paths, monkeypatch):
+        self._refuse(monkeypatch, "routing.env")
+
+        with pytest.raises(RuntimeError, match="routing.env"):
+            await service.regenerate_env_files()
+
+        assert "ROC_TARGET_LATENCY" in _read(env_paths["mac"])
+        assert "MILO_SNAPCLIENT_FRAGMENTS" in _read(env_paths["snapclient"])
